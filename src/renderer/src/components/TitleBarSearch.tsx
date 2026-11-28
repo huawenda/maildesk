@@ -25,13 +25,22 @@ interface TitleBarSearchProps {
   onScopeChange: (scope: SearchScope) => void
   /** 每次都自增：Ctrl+K / / 时把焦点送回输入框 */
   focusToken: number
+  /** 范围浮层开合：标题栏据此在浮层打开期间退出拖动区，好让点标题栏能收起它 */
+  onOpenChange?: (open: boolean) => void
 }
 
 /**
  * 标题栏常驻的搜索组合胶囊：左侧范围下拉（发件人 / 收件人 / 标题 / 正文），右侧输入框。
  * 结果不用浮层，直接在邮件列表里以筛选后的形式呈现。
  */
-export function TitleBarSearch({ query, onQueryChange, scope, onScopeChange, focusToken }: TitleBarSearchProps) {
+export function TitleBarSearch({
+  query,
+  onQueryChange,
+  scope,
+  onScopeChange,
+  focusToken,
+  onOpenChange
+}: TitleBarSearchProps) {
   const inputRef = useRef<HTMLInputElement>(null)
   const current = SCOPES.find((item) => item.id === scope) ?? SCOPES[0]
 
@@ -42,7 +51,7 @@ export function TitleBarSearch({ query, onQueryChange, scope, onScopeChange, foc
   return (
     <div className="pointer-events-auto absolute left-1/2 top-1/2 w-[min(420px,calc(100vw-420px))] -translate-x-1/2 -translate-y-1/2 [-webkit-app-region:no-drag]">
       <div className="flex h-6 items-center rounded-full bg-card pr-1 shadow-sm ring-1 ring-border transition-shadow focus-within:ring-foreground/25">
-        <DropdownMenu>
+        <DropdownMenu onOpenChange={onOpenChange}>
           <DropdownMenuTrigger asChild>
             <button
               type="button"

@@ -21,6 +21,8 @@ interface AccountMenuProps {
   onEdit: (id: string) => void
   onDelete: (id: string) => void
   triggerClassName?: string
+  /** 浮层开合：标题栏据此在浮层打开期间退出拖动区，好让点标题栏能收起它 */
+  onOpenChange?: (open: boolean) => void
 }
 
 /**
@@ -35,12 +37,13 @@ export function AccountMenu({
   onAdd,
   onEdit,
   onDelete,
-  triggerClassName
+  triggerClassName,
+  onOpenChange
 }: AccountMenuProps) {
   const active = accounts.find((item) => item.id === activeAccountId) ?? accounts[0] ?? null
 
   return (
-    <DropdownMenu>
+    <DropdownMenu onOpenChange={onOpenChange}>
       <DropdownMenuTrigger asChild>
         <button
           type="button"
@@ -52,8 +55,8 @@ export function AccountMenu({
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-72">
-        <DropdownMenuLabel className="text-[11px] font-medium text-muted-foreground">账户</DropdownMenuLabel>
-        <DropdownMenuSeparator />
+        <DropdownMenuLabel className="px-3 pt-1 pb-2 text-[12.5px] font-semibold">账户</DropdownMenuLabel>
+        <DropdownMenuSeparator className="-mx-1 mt-0 mb-2" />
         {accounts.length === 0 ? (
           <DropdownMenuItem disabled className="text-[13px]">
             还没有账户

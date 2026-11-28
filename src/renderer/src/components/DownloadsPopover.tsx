@@ -24,7 +24,14 @@ function formatBytes(bytes: number | null): string {
  * 标题栏里的下载管理：图标 + 浮层，列出当前会话的附件下载（进行中排前面）。
  * 进行中的可取消；已完成且已落盘的可直接打开所在文件夹。
  */
-export function DownloadsPopover({ triggerClassName }: { triggerClassName: string }) {
+export function DownloadsPopover({
+  triggerClassName,
+  onOpenChange
+}: {
+  triggerClassName: string
+  /** 浮层开合：标题栏据此在浮层打开期间退出拖动区，好让点标题栏能收起它 */
+  onOpenChange?: (open: boolean) => void
+}) {
   const [tasks, setTasks] = useState<DownloadTask[]>([])
 
   useEffect(() => {
@@ -45,7 +52,7 @@ export function DownloadsPopover({ triggerClassName }: { triggerClassName: strin
   const active = tasks.filter((task) => task.status === "downloading")
 
   return (
-    <Popover>
+    <Popover onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>
         <button type="button" title="下载管理" className={cn(triggerClassName, "relative")}>
           <DownloadSimple className="size-4" />
@@ -55,13 +62,15 @@ export function DownloadsPopover({ triggerClassName }: { triggerClassName: strin
         </button>
       </PopoverTrigger>
 
-      <PopoverContent align="end" sideOffset={12} className="w-[320px]">
-        <div className="mb-2 flex items-center justify-between gap-2">
-          <span className="text-[12.5px] font-medium">下载</span>
+      <PopoverContent align="end" sideOffset={12} className="w-[320px] pt-2">
+        <div className="flex items-center justify-between gap-2 pb-2">
+          <span className="text-[12.5px] font-semibold">下载</span>
           <div className="flex items-center gap-1">
-            <span className="text-[11.5px] tabular-nums text-muted-foreground">
-              {active.length > 0 ? `${active.length} 个进行中` : "暂无进行中"}
-            </span>
+            {active.length > 0 ? (
+              <span className="text-[11.5px] tabular-nums text-muted-foreground">
+                {active.length} 个进行中
+              </span>
+            ) : null}
             {tasks.length > active.length ? (
               <button
                 type="button"
@@ -74,6 +83,9 @@ export function DownloadsPopover({ triggerClassName }: { triggerClassName: strin
             ) : null}
           </div>
         </div>
+
+        {/* 分隔线顶到左右框线：用负 margin 抵消 PopoverContent 的 p-4，不要用 border（那会在内边距里断开） */}
+        <div className="-mx-4 mb-2 h-px bg-table-line" />
 
         <div className="scrollbar-overlay max-h-[280px] space-y-0.5 overflow-y-auto">
           {tasks.length === 0 ? (

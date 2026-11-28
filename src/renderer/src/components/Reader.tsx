@@ -402,9 +402,10 @@ export function Reader({
                           className="w-56"
                           style={{ maxHeight: "none", overflowY: "visible" }}
                         >
-                          <DropdownMenuLabel className="text-[11px] font-normal text-muted-foreground">
+                          <DropdownMenuLabel className="px-3 pt-1 pb-2 text-[12.5px] font-semibold">
                             移动到
                           </DropdownMenuLabel>
+                          <DropdownMenuSeparator className="-mx-1 mt-0 mb-2" />
                           {moveTargets.length === 0 ? (
                             <DropdownMenuItem disabled>没有其他文件夹</DropdownMenuItem>
                           ) : (

@@ -149,7 +149,7 @@ export function FolderPickerDialog({ open, onOpenChange, accountId, onSaved }: F
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="w-[min(620px,calc(100vw-48px))]" blockOutsideClose={dirty}>
         <div className="flex h-11 shrink-0 items-center gap-2 border-b border-table-line px-4">
-          <DialogTitle>选择文件夹</DialogTitle>
+          <DialogTitle className="font-semibold">选择文件夹</DialogTitle>
           <kbd className="ml-auto rounded border border-border px-1 py-px text-[10.5px] text-muted-foreground">
             Esc
           </kbd>

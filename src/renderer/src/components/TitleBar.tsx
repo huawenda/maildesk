@@ -5,8 +5,10 @@ import type { Account } from "@shared/types"
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger
 } from "@/components/ui/dropdown-menu"
 import { mail } from "@/lib/ipc"
@@ -103,11 +105,21 @@ export function TitleBar({
   onDensityChange
 }: TitleBarProps) {
   const [maximized, setMaximized] = useState(false)
+  // 标题栏里任何浮层（☰ 账户、搜索范围、视图、下载）开着时，整条标题栏临时退出拖动区：
+  // 拖动区上的按下被系统拿去拖窗口，页面收不到 pointerdown，浮层就点标题栏关不掉（用户实测）。
+  const [openLayer, setOpenLayer] = useState<string | null>(null)
+  const layerOnOpenChange = (id: string) => (open: boolean) =>
+    setOpenLayer((current) => (open ? id : current === id ? null : current))
 
   useEffect(() => mail.app.onMaximizeChange(setMaximized), [])
 
   return (
-    <div className="relative flex h-9 shrink-0 [-webkit-app-region:drag]">
+    <div
+      className={cn(
+        "relative flex h-9 shrink-0",
+        openLayer ? "[-webkit-app-region:no-drag]" : "[-webkit-app-region:drag]"
+      )}
+    >
       <div className="flex flex-1 items-center gap-1 bg-background pl-2">
         {/* 左上角照 OpenCode：☰ 菜单（账户切换与账户管理都收在里面）+ 侧栏开关 */}
         <AccountMenu
@@ -118,6 +130,7 @@ export function TitleBar({
           onEdit={onEditAccount}
           onDelete={onDeleteAccount}
           triggerClassName={ICON_BUTTON}
+          onOpenChange={layerOnOpenChange("accounts")}
         />
 
         <button
@@ -131,13 +144,15 @@ export function TitleBar({
           {collapsed ? <SidebarSimple className="size-4" /> : <SidebarSimple className="size-4" />}
         </button>
 
-        <DropdownMenu>
+        <DropdownMenu open={openLayer === "density"} onOpenChange={layerOnOpenChange("density")}>
           <DropdownMenuTrigger asChild>
             <button type="button" title="列表视图" className={ICON_BUTTON}>
               <Rows className="size-4" />
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-36">
+            <DropdownMenuLabel className="px-3 pt-1 pb-2 text-[12.5px] font-semibold">视图</DropdownMenuLabel>
+            <DropdownMenuSeparator className="-mx-1 mt-0 mb-2" />
             <DropdownMenuRadioGroup value={density} onValueChange={(value) => onDensityChange(value as Density)}>
               {densityOptions.map((option) => (
                 <DropdownMenuRadioItem key={option.id} value={option.id} className="text-[13px]">
@@ -156,9 +171,10 @@ export function TitleBar({
           scope={searchScope}
           onScopeChange={onSearchScopeChange}
           focusToken={searchFocusToken}
+          onOpenChange={layerOnOpenChange("search-scope")}
         />
 
-        <DownloadsPopover triggerClassName={ICON_BUTTON} />
+        <DownloadsPopover triggerClassName={ICON_BUTTON} onOpenChange={layerOnOpenChange("downloads")} />
 
         <div className="mx-1 h-4 w-px bg-border" />
 

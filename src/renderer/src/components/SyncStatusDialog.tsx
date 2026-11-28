@@ -83,9 +83,13 @@ const folderStatusLabel = (folder: AccountSyncSnapshot["folders"][number]): stri
   return folder.enabled ? "待同步" : "未启用"
 }
 
-/** 表格的几何常量：容器高度按「表头 + 整数行」算，滚到底不会露出半行（2026-11-27 用户要求） */
+/**
+ * 表格的几何常量：容器高度按「表头 + 整数行」算，滚到底不会露出半行（2026-11-27 用户要求）。
+ * 表头实测 28.5px（28 的 h-7 与首行共摊 1px 边框），可视内容按 28 + n×27 取整；
+ * 这里写 28，写成 29 会多出 1px，正好露出下一行的上边框（看起来像双线，2026-11-29 修）。
+ */
 const ROW_HEIGHT = 27
-const HEADER_HEIGHT = 29
+const HEADER_HEIGHT = 28
 const VISIBLE_ROWS = 11
 
 function FolderTable({
@@ -96,20 +100,51 @@ function FolderTable({
   folderLabel: (path: string) => string
 }) {
   const folders = account.folders.filter((folder) => folder.enabled)
-  // 文件夹多时在表格内部滚（表头吸顶），别把整个「同步状态」弹窗顶长（2026-11-27 用户要求）
+  // 账户信息与表头固定，只有文件夹行在表格内部滚（2026-11-29 用户要求冻结表头及以上内容）。
+  // 高度用「弹窗主体 66% 预算 - 各账户固定头部」推算，再按整数行取整：
+  // 不能量表格容器自身（它的高度由表格决定，会锁死在首次测量值上，永远不会长高）。
+  const wrapRef = useRef<HTMLDivElement>(null)
   const tableRef = useRef<HTMLDivElement>(null)
+  const contentHeight = HEADER_HEIGHT + folders.length * ROW_HEIGHT + 2
+  const [height, setHeight] = useState(() => Math.min(contentHeight, HEADER_HEIGHT + VISIBLE_ROWS * ROW_HEIGHT + 2))
+
+  useEffect(() => {
+    const wrap = wrapRef.current
+    if (!wrap) return
+    const body = wrap.closest("[data-sync-body]") as HTMLElement | null
+    const list = wrap.closest("[data-sync-cards]") as HTMLElement | null
+    const apply = () => {
+      const cards = list ? (Array.from(list.children) as HTMLElement[]) : []
+      let headerSum = 0
+      for (const card of cards) {
+        const cardTable = card.querySelector("[data-folder-table]") as HTMLElement | null
+        if (cardTable) headerSum += cardTable.getBoundingClientRect().top - card.getBoundingClientRect().top
+      }
+      const budget = body ? Math.floor(body.clientHeight * 0.66) : 0
+      const available = budget > 0 ? Math.floor((budget - headerSum) / Math.max(1, cards.length)) : 0
+      if (available <= 0) return
+      const rows = Math.max(1, Math.floor((available - HEADER_HEIGHT - 2) / ROW_HEIGHT))
+      setHeight(Math.min(contentHeight, HEADER_HEIGHT + rows * ROW_HEIGHT + 2))
+    }
+    apply()
+    const observer = new ResizeObserver(apply)
+    if (body) observer.observe(body)
+    return () => observer.disconnect()
+  }, [folders.length, contentHeight])
+
   if (folders.length === 0) {
     return <div className="mt-2 rounded-md bg-muted/50 px-3 py-2 text-[11.5px] text-muted-foreground">没有启用的文件夹</div>
   }
   return (
-    <div
-      ref={tableRef}
-      className="scrollbar-overlay mt-2 overflow-y-auto rounded-md border border-table-line"
-      style={{ maxHeight: HEADER_HEIGHT + VISIBLE_ROWS * ROW_HEIGHT + 2 }}
-    >
-      <table className="w-full table-fixed border-collapse text-[11.5px]">
-        {/* 吸顶表头必须用不透明底色，否则滚动时下面的行会透出来；用 shell 的 --background 保留灰底（bg-card 是白色，等于没有底色） */}
-        <thead className="sticky top-0 z-10 bg-background text-muted-foreground">
+    <div ref={wrapRef} data-folder-table className="mt-2 flex min-h-0 flex-1 flex-col">
+      <div
+        ref={tableRef}
+        className="scrollbar-overlay min-h-0 overflow-y-auto rounded-md border border-table-line"
+        style={{ height }}
+      >
+        <table className="w-full table-fixed border-separate border-spacing-0 text-[11.5px]">
+          {/* 吸顶表头必须用不透明底色，否则滚动时下面的行会透出来；用 shell 的 --background 保留灰底（bg-card 是白色，等于没有底色） */}
+          <thead className="sticky top-0 z-10 bg-background text-muted-foreground">
           <tr>
             <th className="h-7 px-2 text-left align-middle font-medium leading-7">文件夹</th>
             <th className="h-7 w-14 px-2 text-right align-middle font-medium leading-7">本地</th>
@@ -121,7 +156,7 @@ function FolderTable({
         </thead>
         <tbody>
           {folders.map((folder) => (
-            <tr key={folder.id} className="border-t border-table-line">
+            <tr key={folder.id} className="[&>td]:border-t [&>td]:border-table-line">
               <td className="h-[26px] truncate px-2 align-middle leading-[26px]" title={folder.path}>
                 {folderLabel(folder.path) || folder.name}
               </td>
@@ -141,9 +176,10 @@ function FolderTable({
               </td>
             </tr>
           ))}
-        </tbody>
-      </table>
-      <OverlayScrollbar target={tableRef} />
+          </tbody>
+        </table>
+      </div>
+      <OverlayScrollbar target={tableRef} offsetTop={HEADER_HEIGHT} />
     </div>
   )
 }
@@ -159,7 +195,7 @@ function AccountCard({
   const progress = account.progress
   const bodies = account.bodies
   return (
-    <section className="border-b border-table-line px-4 pb-2 pt-3 last:border-b-0">
+    <section data-sync-card className="flex min-h-0 flex-col border-b border-table-line px-4 pb-2 pt-3 last:border-b-0">
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
@@ -449,7 +485,7 @@ export function SyncStatusDialog({ open, onOpenChange, events, folderLabel }: Sy
         </DialogDescription>
 
         <div className="flex h-11 shrink-0 items-center gap-2 border-b border-table-line px-4 pr-10">
-          <span className="text-[13.5px] font-medium">同步状态</span>
+          <span className="text-[13.5px] font-semibold">同步状态</span>
           <span className="truncate text-[11.5px] text-muted-foreground">{summary}</span>
           <div className="ml-auto flex shrink-0 items-center gap-1">
             <button
@@ -472,7 +508,7 @@ export function SyncStatusDialog({ open, onOpenChange, events, folderLabel }: Sy
           </div>
         </div>
 
-        <div className="flex min-h-0 flex-1 flex-col">
+        <div data-sync-body className="flex min-h-0 flex-1 flex-col">
           {error ? (
             <div className="mx-4 mt-3 shrink-0 rounded-md bg-destructive/10 px-3 py-2 text-[12px] text-destructive">
               {error}
@@ -485,7 +521,7 @@ export function SyncStatusDialog({ open, onOpenChange, events, folderLabel }: Sy
               <span className="text-[11.5px]">在侧栏底部「设置 → 账户」里添加 IMAP 账户</span>
             </div>
           ) : (
-            <div ref={accountsRef} className="scrollbar-overlay max-h-[66%] min-h-0 shrink-0 overflow-y-auto">
+            <div ref={accountsRef} data-sync-cards className="scrollbar-overlay flex max-h-[66%] min-h-0 shrink-0 flex-col overflow-y-auto">
               {accounts.map((account) => (
                 <AccountCard key={account.accountId} account={account} folderLabel={folderLabel} />
               ))}

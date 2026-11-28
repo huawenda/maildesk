@@ -12,7 +12,14 @@ const HIDE_DELAY = 700
  *
  * 用 portal + 直接改 style，避免滚动时触发 React 重渲染（列表是虚拟滚动的）。
  */
-export function OverlayScrollbar({ target }: { target: RefObject<HTMLElement | null> }) {
+export function OverlayScrollbar({
+  target,
+  offsetTop = 0
+}: {
+  target: RefObject<HTMLElement | null>
+  /** 内容区上沿让出的高度（比如吸顶表头）：细条只画在它下面，不压表头 */
+  offsetTop?: number
+}) {
   const vRef = useRef<HTMLDivElement>(null)
   const hRef = useRef<HTMLDivElement>(null)
 
@@ -97,10 +104,13 @@ export function OverlayScrollbar({ target }: { target: RefObject<HTMLElement | n
 
       const viewportH = element.clientHeight
       const rangeY = element.scrollHeight - viewportH
-      vOverflow = rangeY > 1
+      // 可画区域扣掉吸顶表头之类的固定部分，细条不会压在表头上
+      const trackH = Math.max(0, viewportH - offsetTop)
+      const contentH = Math.max(1, element.scrollHeight - offsetTop)
+      vOverflow = rangeY > 1 && trackH > 0
       if (vOverflow) {
-        const length = Math.max(MIN_THUMB_LENGTH, Math.round((viewportH * viewportH) / element.scrollHeight))
-        const top = rect.top + (element.scrollTop / rangeY) * (viewportH - length)
+        const length = Math.max(MIN_THUMB_LENGTH, Math.round((trackH * trackH) / contentH))
+        const top = rect.top + offsetTop + (element.scrollTop / rangeY) * Math.max(0, trackH - length)
         vBar.style.pointerEvents = "auto"
         vBar.style.left = `${Math.round(rect.right - THUMB_SIZE - THUMB_INSET)}px`
         vBar.style.top = `${Math.round(top)}px`
@@ -175,7 +185,7 @@ export function OverlayScrollbar({ target }: { target: RefObject<HTMLElement | n
       const bar = axis === "y" ? vBar : hBar
       const track =
         axis === "y"
-          ? element.clientHeight - (Number.parseFloat(vBar.style.height) || MIN_THUMB_LENGTH)
+          ? Math.max(0, element.clientHeight - offsetTop - (Number.parseFloat(vBar.style.height) || MIN_THUMB_LENGTH))
           : element.clientWidth - (Number.parseFloat(hBar.style.width) || MIN_THUMB_LENGTH)
       dragging = {
         axis,
@@ -233,7 +243,7 @@ export function OverlayScrollbar({ target }: { target: RefObject<HTMLElement | n
       window.removeEventListener("resize", update)
       observer.disconnect()
     }
-  }, [target])
+  }, [target, offsetTop])
 
   const baseClass =
     "pointer-events-none fixed z-[60] rounded-full bg-foreground/25 opacity-0 transition-opacity duration-150 hover:bg-foreground/40 data-[dragging=true]:bg-foreground/40"

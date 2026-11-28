@@ -62,7 +62,7 @@ export function DownloadsPopover({
         </button>
       </PopoverTrigger>
 
-      <PopoverContent align="end" sideOffset={12} className="w-[320px] pt-2">
+      <PopoverContent align="end" sideOffset={4} className="w-[320px] pt-2">
         <div className="flex items-center justify-between gap-2 pb-2">
           <span className="text-[12.5px] font-semibold">下载</span>
           <div className="flex items-center gap-1">

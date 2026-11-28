@@ -61,7 +61,7 @@ export function TitleBarSearch({
               <CaretDown className="size-2.5 opacity-70" />
             </button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" sideOffset={6} className="w-32">
+          <DropdownMenuContent align="start" sideOffset={10} className="w-32">
             <DropdownMenuRadioGroup value={scope} onValueChange={(value) => onScopeChange(value as SearchScope)}>
               {SCOPES.map((item) => (
                 <DropdownMenuRadioItem key={item.id} value={item.id} className="text-[12.5px]">

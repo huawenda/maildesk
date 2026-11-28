@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { CopySimple, FolderOpen, ArrowsClockwise } from "@phosphor-icons/react"
 import type { AccountSyncSnapshot, SyncEvent, SyncOverview, SyncState } from "@shared/types"
 import { OverlayScrollbar } from "@/components/OverlayScrollbar"
@@ -108,7 +108,16 @@ function FolderTable({
   const contentHeight = HEADER_HEIGHT + folders.length * ROW_HEIGHT + 2
   const [height, setHeight] = useState(() => Math.min(contentHeight, HEADER_HEIGHT + VISIBLE_ROWS * ROW_HEIGHT + 2))
 
-  useEffect(() => {
+  /** 把 scrollTop 落到整行：容器高度变化（缩窗口）时浏览器的 max 也会变，不同步吸附就会卡在半行 */
+  const snapScroll = () => {
+    const el = tableRef.current
+    if (!el) return
+    const snapped = Math.round(el.scrollTop / ROW_HEIGHT) * ROW_HEIGHT
+    if (Math.abs(el.scrollTop - snapped) > 0.5) el.scrollTop = snapped
+  }
+
+  // useLayoutEffect：高度在首帧前就算好，避免先按 11 行渲染、再被容器裁成半行
+  useLayoutEffect(() => {
     const wrap = wrapRef.current
     if (!wrap) return
     const body = wrap.closest("[data-sync-body]") as HTMLElement | null
@@ -121,16 +130,57 @@ function FolderTable({
         if (cardTable) headerSum += cardTable.getBoundingClientRect().top - card.getBoundingClientRect().top
       }
       const budget = body ? Math.floor(body.clientHeight * 0.66) : 0
-      const available = budget > 0 ? Math.floor((budget - headerSum) / Math.max(1, cards.length)) : 0
+      // 卡片底部还有 8px 内边距（pb-2），不算进去会顶出预算、被账户区裁掉半行
+      const available = budget > 0 ? Math.floor((budget - headerSum - 8) / Math.max(1, cards.length)) : 0
       if (available <= 0) return
       const rows = Math.max(1, Math.floor((available - HEADER_HEIGHT - 2) / ROW_HEIGHT))
       setHeight(Math.min(contentHeight, HEADER_HEIGHT + rows * ROW_HEIGHT + 2))
+      // 新高度生效后再吸附一次：窗口收缩时 scrollTop 会被浏览器夹到新的 max，可能停在半行上
+      window.requestAnimationFrame(snapScroll)
+      window.setTimeout(snapScroll, 60)
     }
     apply()
     const observer = new ResizeObserver(apply)
     if (body) observer.observe(body)
     return () => observer.disconnect()
+    // snapScroll 只读 ref，不需要进依赖
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [folders.length, contentHeight])
+
+  // 滚动吸附：滚轮 / 键盘停下后把 scrollTop 落到 27px 的整数倍，避免表头下面和底部露半行。
+  // 鼠标拖滚动条不吸附——拖拽时位置由用户自己定（2026-11-29 用户要求）。
+  useEffect(() => {
+    const el = tableRef.current
+    if (!el) return
+    let timer: number | null = null
+    let adjusting = false
+    const onScroll = () => {
+      if (adjusting) return
+      // 鼠标拖滚动条时位置由用户自己定，不强行吸附到整行
+      if (el.dataset.scrollDragging === "true") return
+      if (timer !== null) window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        timer = null
+        if (el.dataset.scrollDragging === "true") return
+        const snapped = Math.round(el.scrollTop / ROW_HEIGHT) * ROW_HEIGHT
+        if (Math.abs(el.scrollTop - snapped) < 0.5) return
+        adjusting = true
+        el.scrollTop = snapped
+        window.requestAnimationFrame(() => {
+          adjusting = false
+        })
+      }, 120)
+    }
+    el.addEventListener("scroll", onScroll, { passive: true })
+    // 容器尺寸一变，浏览器会把 scrollTop 夹到新的 max（可能停在半行上），尺寸变化后立刻重吸附
+    const resizeObserver = new ResizeObserver(snapScroll)
+    resizeObserver.observe(el)
+    return () => {
+      if (timer !== null) window.clearTimeout(timer)
+      resizeObserver.disconnect()
+      el.removeEventListener("scroll", onScroll)
+    }
+  }, [])
 
   if (folders.length === 0) {
     return <div className="mt-2 rounded-md bg-muted/50 px-3 py-2 text-[11.5px] text-muted-foreground">没有启用的文件夹</div>
@@ -521,7 +571,7 @@ export function SyncStatusDialog({ open, onOpenChange, events, folderLabel }: Sy
               <span className="text-[11.5px]">在侧栏底部「设置 → 账户」里添加 IMAP 账户</span>
             </div>
           ) : (
-            <div ref={accountsRef} data-sync-cards className="scrollbar-overlay flex max-h-[66%] min-h-0 shrink-0 flex-col overflow-y-auto">
+            <div ref={accountsRef} data-sync-cards className="scrollbar-overlay flex max-h-full min-h-0 shrink-0 flex-col overflow-y-auto">
               {accounts.map((account) => (
                 <AccountCard key={account.accountId} account={account} folderLabel={folderLabel} />
               ))}

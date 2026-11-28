@@ -165,6 +165,7 @@ export function OverlayScrollbar({
       dragPointerId = null
       vBar.removeAttribute("data-dragging")
       hBar.removeAttribute("data-dragging")
+      element.removeAttribute("data-scroll-dragging")
       window.removeEventListener("pointermove", onPointerMove)
       window.removeEventListener("pointerup", stopDrag)
       window.removeEventListener("pointercancel", stopDrag)
@@ -195,6 +196,8 @@ export function OverlayScrollbar({
         range: axis === "y" ? element.scrollHeight - element.clientHeight : element.scrollWidth - element.clientWidth
       }
       bar.dataset.dragging = "true"
+      // 告诉使用方「这次滚动是鼠标拖的」：拖动不走整行吸附，位置由用户自己定
+      element.dataset.scrollDragging = "true"
       // 捕获指针：拖动过程中划过邮件 iframe 或移出窗口，事件仍然回到这根细条上，
       // 否则父文档收不到 pointerup，细条会一直停在按下态（用户实测）
       dragPointerId = event.pointerId

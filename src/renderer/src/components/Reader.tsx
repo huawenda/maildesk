@@ -391,7 +391,7 @@ export function Reader({
                         <DropdownMenuTrigger asChild>
                           <button
                             title="移动到文件夹"
-                            className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-row-hover hover:text-foreground"
+                            className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-row-hover hover:text-foreground data-[state=open]:bg-row-hover data-[state=open]:text-foreground"
                           >
                             <FolderSimple className="size-4" />
                           </button>

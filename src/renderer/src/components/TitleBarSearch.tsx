@@ -55,7 +55,7 @@ export function TitleBarSearch({
           <DropdownMenuTrigger asChild>
             <button
               type="button"
-              className="flex h-4 shrink-0 items-center gap-0.5 rounded-full pl-2.5 pr-1.5 text-[11.5px] text-muted-foreground transition-colors hover:text-foreground"
+              className="flex h-4 shrink-0 items-center gap-0.5 rounded-full pl-2.5 pr-1.5 text-[11.5px] text-muted-foreground transition-colors hover:text-foreground data-[state=open]:text-foreground"
             >
               {current.label}
               <CaretDown className="size-2.5 opacity-70" />

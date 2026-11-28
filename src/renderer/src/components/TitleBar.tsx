@@ -24,7 +24,9 @@ const densityOptions: { id: Density; label: string }[] = [
 
 const CONTROL =
   "flex items-center justify-center text-muted-foreground transition-colors duration-100 " +
-  "hover:bg-foreground/10 hover:text-foreground [-webkit-app-region:no-drag]"
+  "hover:bg-foreground/10 hover:text-foreground [-webkit-app-region:no-drag] " +
+  // Radix 触发器自带 data-state：浮层打开期间保持和 hover 一样的选中态（2026-11-29 用户要求，参考 OpenCode）
+  "data-[state=open]:bg-foreground/10 data-[state=open]:text-foreground"
 
 const ICON_BUTTON = cn(CONTROL, "size-7 rounded-md")
 const WINDOW_BUTTON = cn(CONTROL, "h-9 w-[46px]")

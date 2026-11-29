@@ -65,7 +65,30 @@ const parseAddresses = (json: string | null): Address[] => {
   }
 }
 
-const toSummary = (row: MessageRow): MessageSummary => ({
+/** 列表 / 搜索只要摘要列：`SELECT *` 会把 body_html（上限 24MB）也读出来，切文件夹会明显变慢 */
+type MessageSummaryRow = Pick<
+  MessageRow,
+  | "id"
+  | "folder_id"
+  | "uid"
+  | "message_id"
+  | "subject"
+  | "from_name"
+  | "from_addr"
+  | "to_json"
+  | "cc_json"
+  | "sent_at"
+  | "size"
+  | "is_read"
+  | "is_flagged"
+  | "has_html"
+  | "has_attachments"
+  | "snippet"
+>
+const SUMMARY_COLUMNS =
+  "m.id, m.folder_id, m.uid, m.message_id, m.subject, m.from_name, m.from_addr, m.to_json, m.cc_json, " +
+  "m.sent_at, m.size, m.is_read, m.is_flagged, m.has_html, m.has_attachments, m.snippet"
+const toSummary = (row: MessageSummaryRow): MessageSummary => ({
   id: row.id,
   folderId: row.folder_id,
   uid: row.uid,
@@ -100,8 +123,8 @@ const toAttachment = (row: AttachmentRow): Attachment => ({
  * 列表只读 header + snippet，正文由 get() 懒加载（PRD 7.6）。
  */
 export function listMessages(folderId: string): MessageSummary[] {
-  return all<MessageRow>(
-    "SELECT rowid, * FROM message WHERE folder_id = ? ORDER BY sent_at DESC, rowid DESC",
+  return all<MessageSummaryRow>(
+    `SELECT ${SUMMARY_COLUMNS} FROM message m WHERE m.folder_id = ? ORDER BY m.sent_at DESC, m.rowid DESC`,
     folderId
   ).map(toSummary)
 }
@@ -523,19 +546,19 @@ export function searchMessages(q: string, opts: SearchOptions = {}): MessageSumm
     filters.push("(" + columns.map((column) => `${column} LIKE ? ESCAPE '\\'`).join(" OR ") + ")")
     for (let index = 0; index < columns.length; index += 1) params.push(like)
     params.push(limit)
-    const sql = `SELECT m.* FROM message m
+    const sql = `SELECT ${SUMMARY_COLUMNS} FROM message m
       JOIN folder f ON f.id = m.folder_id
       WHERE ${filters.join(" AND ")}
       ORDER BY m.sent_at DESC LIMIT ?`
-    return all<MessageRow>(sql, ...params).map(toSummary)
+    return all<MessageSummaryRow>(sql, ...params).map(toSummary)
   }
 
   params.unshift(toFtsQuery(q))
   params.push(limit)
-  const sql = `SELECT m.* FROM message_fts
+  const sql = `SELECT ${SUMMARY_COLUMNS} FROM message_fts
     JOIN message m ON m.rowid = message_fts.rowid
     JOIN folder f ON f.id = m.folder_id
     WHERE message_fts MATCH ?${filters.length ? " AND " + filters.join(" AND ") : ""}
     ORDER BY rank LIMIT ?`
-  return all<MessageRow>(sql, ...params).map(toSummary)
+  return all<MessageSummaryRow>(sql, ...params).map(toSummary)
 }

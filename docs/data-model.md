@@ -61,6 +61,8 @@
   「信用管家」搜不到「每日信用管家」；范围搜索本来就要求字面量命中。
   `%`、`_`、`\` 必须转义并带 `ESCAPE '\'`，否则用户搜「50%」会变成通配。
 - 收件人范围同时匹配 `to_json` 与 `cc_json`；发件人匹配 `from_name` + `from_addr`。
+- **列表与搜索只用摘要列**（`SUMMARY_COLUMNS`，2026-11-29）：`SELECT *` 会把 `body_html`（上限 24MB）
+  一起读出来再丢掉，整箱邮件时切文件夹会明显变慢；两处 SQL 都必须用这份列清单，新增摘要字段时同步加进去。
 - FTS 靠三个触发器维护：`message_fts_ai` / `message_fts_ad` / `message_fts_au`。
   删除邮件时走 `DELETE FROM message`，让 `ad` 触发器把索引项一起删掉；
   **不要**用 `DELETE FROM message_fts` 手工清，也不要绕过触发器批量改 `message`。
@@ -101,3 +103,4 @@
 | v8 | `folder.enabled`：文件夹可见 / 同步开关，历史数据默认全开 |
 | v9 | 内嵌 cid 图改为同步时下载并转 data URL，清掉仍带 `cid:` 的正文 |
 | v10 | 内嵌图上限 2MB → 10MB，清掉仍带 `cid:` 的正文让后台重取 |
+| — | 2026-11-29 | 无 schema 变更：`listMessages` / `searchMessages` 改用 `SUMMARY_COLUMNS` 只取摘要列，不再 `SELECT *` 读整段 `body_html`（切文件夹提速） |

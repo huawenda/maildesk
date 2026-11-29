@@ -28,6 +28,8 @@ interface AccountDialogProps {
   /** null 表示新增；否则编辑该账户 */
   editingId: string | null
   onChanged: (accounts: Account[]) => void
+  /** 首次没有账户时的强制添加：遮罩变暗、不可关闭（Esc / 点外面 / 取消都不行），只能保存 */
+  required?: boolean
 }
 
 function Label({ children }: { children: React.ReactNode }) {
@@ -39,7 +41,7 @@ function Label({ children }: { children: React.ReactNode }) {
  * 列表、切换、编辑、删除都在标题栏的 ☰ 浮层里（2026-11-28 用户要求），
  * 这样弹窗只有一种形态，不会因为“列表 ↔ 表单”切换而改高度。
  */
-export function AccountDialog({ open, onOpenChange, accounts, editingId, onChanged }: AccountDialogProps) {
+export function AccountDialog({ open, onOpenChange, accounts, editingId, onChanged, required = false }: AccountDialogProps) {
   const bodyRef = useRef<HTMLDivElement>(null)
   const [email, setEmail] = useState("")
   const [displayName, setDisplayName] = useState("")
@@ -144,11 +146,29 @@ export function AccountDialog({ open, onOpenChange, accounts, editingId, onChang
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent aria-describedby={undefined} blockOutsideClose={dirty}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        // 强制流程里唯一出口是「保存成功」，其它关闭请求全部忽略
+        if (required && !next) return
+        onOpenChange(next)
+      }}
+    >
+      <DialogContent
+        aria-describedby={undefined}
+        dimmed={required}
+        blockOutsideClose={required || dirty}
+        onEscapeKeyDown={(event) => {
+          if (required) event.preventDefault()
+        }}
+      >
         <div className="flex h-12 shrink-0 items-center gap-2 border-b border-table-line px-4">
           <DialogTitle>{editingId ? "编辑账户" : "添加账户"}</DialogTitle>
-          <kbd className="ml-auto rounded border border-border px-1 py-px text-[10.5px] text-muted-foreground">Esc</kbd>
+          {required ? (
+            <span className="ml-auto text-[11px] text-muted-foreground">还没有账户，先添加一个 IMAP 邮箱</span>
+          ) : (
+            <kbd className="ml-auto rounded border border-border px-1 py-px text-[10.5px] text-muted-foreground">Esc</kbd>
+          )}
         </div>
 
         <div ref={bodyRef} className="scrollbar-overlay min-h-0 flex-1 overflow-y-auto p-4">
@@ -285,12 +305,14 @@ export function AccountDialog({ open, onOpenChange, accounts, editingId, onChang
         <OverlayScrollbar target={bodyRef} />
 
         <div className="flex shrink-0 items-center justify-end gap-2 border-t border-table-line px-4 py-3">
-          <button
-            onClick={() => onOpenChange(false)}
-            className="h-8 rounded-lg px-3 text-[12.5px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-          >
-            取消
-          </button>
+          {required ? null : (
+            <button
+              onClick={() => onOpenChange(false)}
+              className="h-8 rounded-lg px-3 text-[12.5px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            >
+              取消
+            </button>
+          )}
           <button
             onClick={save}
             disabled={saving || !email || !host || (!editingId && !password)}

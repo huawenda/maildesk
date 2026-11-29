@@ -69,10 +69,14 @@ const BACKFILL_BATCH = 500
  * 服务端拒绝额外会话时自动退回单连接，不影响同步本身。
  */
 const BODY_CONCURRENCY = (() => {
-  const raw = Number(process.env.MAILDESK_BODY_CONCURRENCY ?? 3)
-  if (!Number.isFinite(raw)) return 3
-  return Math.min(4, Math.max(1, Math.round(raw)))
+  const raw = Number(process.env.MAILDESK_BODY_CONCURRENCY ?? 5)
+  if (!Number.isFinite(raw)) return 5
+  return Math.min(6, Math.max(1, Math.round(raw)))
 })()
+/** 正文 worker 的 socket 超时：公司网关 2~3 分钟就回收空闲会话，等满 120s 太亏（2026-11-29） */
+const BODY_SOCKET_TIMEOUT = 40_000
+/** worker 空闲保活间隔：比网关的回收窗口短一截，别让它有机会静默断掉 */
+const BODY_KEEPALIVE_MS = 60_000
 /**
  * 增量同步最多这么多封时顺手把正文取回来（正常收信）；超过就交给后台正文链，
  * 别让首次同步 / 一次补几百封历史时卡在「已同步」之前。
@@ -132,6 +136,8 @@ export class SyncEngine {
   private client: ImapFlow | null = null
   /** 正文下载的额外连接（下标 0 起，主连接不算）；服务端拒绝会话时留空。 */
   private bodyClients: (ImapFlow | undefined)[] = []
+  /** 正文连接的 NOOP 保活定时器（按下标一一对应 bodyClients） */
+  private bodyKeepAlives = new Map<number, NodeJS.Timeout>()
   private queue: Promise<unknown> = Promise.resolve()
   private stopped = false
 
@@ -310,6 +316,7 @@ export class SyncEngine {
     this.client = null
     if (client) void client.logout().catch(() => undefined)
     // 正文下载的额外会话也要收掉，否则进程退出前服务端会多挂几条会话
+    this.stopWorkerKeepAlive()
     for (const worker of this.bodyClients) {
       if (worker) void worker.logout().catch(() => undefined)
     }
@@ -350,6 +357,7 @@ export class SyncEngine {
     if (existing?.usable) return existing
     if (existing) {
       this.bodyClients[index] = undefined
+      this.stopWorkerKeepAlive(index)
       void existing.logout().catch(() => undefined)
     }
     const password = await openPassword(this.account.id)
@@ -363,15 +371,18 @@ export class SyncEngine {
           username: this.account.username
         },
         password,
-        { disableAutoIdle: true }
+        // 正文连接不等 IDLE：空闲时靠下面的 NOOP 保活，超时改短（网关 2~3 分钟就回收）
+        { disableAutoIdle: true, socketTimeout: BODY_SOCKET_TIMEOUT }
       )
     )
     client.on("error", (error) => {
       logger.error("[sync] body worker error", this.account.email, String(error))
       this.bodyClients[index] = undefined
+      this.stopWorkerKeepAlive(index)
     })
     client.on("close", () => {
       this.bodyClients[index] = undefined
+      this.stopWorkerKeepAlive(index)
     })
     try {
       await client.connect()
@@ -380,8 +391,27 @@ export class SyncEngine {
       return null
     }
     this.bodyClients[index] = client
+    // 空闲保活：发一条 NOOP，避免服务端静默回收后「下一个请求干等 40s 才超时」
+    const timer = setInterval(() => {
+      if (!client.usable) return
+      void client.noop().catch(() => undefined)
+    }, BODY_KEEPALIVE_MS)
+    timer.unref?.()
+    this.bodyKeepAlives.set(index, timer)
     if (DEBUG) logger.info("[sync] body worker connected", this.account.email, index + 2)
     return client
+  }
+
+  /** 收掉某条正文连接的保活定时器；不传 index 表示全部。 */
+  private stopWorkerKeepAlive(index?: number): void {
+    if (index === undefined) {
+      for (const timer of this.bodyKeepAlives.values()) clearInterval(timer)
+      this.bodyKeepAlives.clear()
+      return
+    }
+    const timer = this.bodyKeepAlives.get(index)
+    if (timer) clearInterval(timer)
+    this.bodyKeepAlives.delete(index)
   }
 
   /**
@@ -961,7 +991,9 @@ export class SyncEngine {
           })
         } else {
           // 首次同步 / 一次几百封：几百个正文在慢链路上能卡几十秒，别挡在「已同步」和下一个文件夹前面。
-          // 交给后台正文链（多连接并行），列表先可用。
+          // 交给后台正文链（多连接并行），列表先可用；刚拿到的 BODYSTRUCTURE 一并塞过去，
+          // 免得正文链按块再 fetch 一次结构（2026-11-29）。
+          this.bodies.seed(folder.id, bodyItems)
           this.kickBodyBackfill()
         }
       }

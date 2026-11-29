@@ -24,6 +24,8 @@ export function useSettings() {
   const [showTimeNonCompact, setShowTimeNonCompact] = useState<boolean>(true)
   const [folderCount, setFolderCount] = useState<"unread" | "total">("unread")
   const [closeToTray, setCloseToTray] = useState<boolean>(false)
+  // 阅读器「适配宽度」：localStorage 镜像一份，首帧不闪
+  const [fitWidth, setFitWidth] = useState<boolean>(() => readStored("maildesk.fitWidth", false))
 
   const ready = useRef(false)
 
@@ -44,6 +46,7 @@ export function useSettings() {
         setShowTimeNonCompact(settings.showTimeNonCompact)
         setFolderCount(settings.folderCount)
         setCloseToTray(settings.closeToTray)
+        setFitWidth(settings.fitWidth)
       })
       .catch(() => undefined)
       .finally(() => {
@@ -73,6 +76,11 @@ export function useSettings() {
     store("maildesk.fontSize", fontSize)
     if (ready.current) persist({ fontSize })
   }, [fontSize, persist])
+
+  useEffect(() => {
+    store("maildesk.fitWidth", fitWidth)
+    if (ready.current) persist({ fitWidth })
+  }, [fitWidth, persist])
 
   useEffect(() => {
     if (!ready.current) return
@@ -135,6 +143,8 @@ export function useSettings() {
     setShowTimeNonCompact,
     folderCount,
     setFolderCount,
+    fitWidth,
+    setFitWidth,
     closeToTray,
     setCloseToTray,
     saveError

@@ -24,12 +24,15 @@ function DialogContent({
   children,
   showCloseButton = false,
   blockOutsideClose = false,
+  dimmed = false,
   onInteractOutside,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
   /** 有未保存改动时传 true：点遮罩不关闭（Esc / 取消按钮不受影响） */
   blockOutsideClose?: boolean
+  /** 给遮罩加模糊 + 轻微压暗（只给「首次没有账户」这类强制流程用，普通弹窗保持透明） */
+  dimmed?: boolean
 }) {
   const [element, setElement] = React.useState<HTMLDivElement | null>(null)
 
@@ -62,7 +65,7 @@ function DialogContent({
 
   return (
     <DialogPortal>
-      <DialogOverlay />
+      <DialogOverlay className={dimmed ? "bg-foreground/[0.08] backdrop-blur-[3px]" : undefined} />
       <DialogPrimitive.Content
         ref={setElement}
         data-slot="dialog-content"

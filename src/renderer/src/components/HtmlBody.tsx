@@ -243,16 +243,29 @@ interface HtmlBodyProps {
   remoteImages?: boolean
   /** iframe 里右键时回调页面坐标（正文区右键菜单用） */
   onContextMenu?: (x: number, y: number) => void
+  /** 适配宽度：按阅读区宽度把整封邮件等比缩放；关闭时保持原版式 1:1（2026-11-29） */
+  fitWidth?: boolean
 }
 
-export function HtmlBody({ html, fontSize = 14, remoteImages, onContextMenu }: HtmlBodyProps) {
+export function HtmlBody({
+  html,
+  fontSize = 14,
+  remoteImages,
+  onContextMenu,
+  fitWidth = false
+}: HtmlBodyProps) {
+  // 测量回调里要用最新值，不走闭包（handleLoad 只跑一次）
+  const fitWidthRef = useRef(fitWidth)
+  fitWidthRef.current = fitWidth
+  /** 当前缩放比例：右键坐标换算要用 */
+  const scaleRef = useRef(1)
   // 用 ref 让 handleLoad 里挂的监听始终拿到最新的回调
   const contextMenuRef = useRef(onContextMenu)
   contextMenuRef.current = onContextMenu
   const [allowed, setAllowed] = useState(remoteImages ?? true)
   // iframe 按邮件自己的宽度排版，**不缩放、不压宽**；
   // 超出阅读区的部分由阅读区横向滚动条接手（不裁剪、不改版式）
-  const [natural, setNatural] = useState<{ width: number; height: number } | null>(null)
+  const [natural, setNatural] = useState<{ width: number; height: number; scale: number } | null>(null)
   const measureRef = useRef<(() => void) | null>(null)
   const frameRef = useRef<HTMLIFrameElement | null>(null)
   const observerRef = useRef<ResizeObserver | null>(null)
@@ -266,6 +279,11 @@ export function HtmlBody({ html, fontSize = 14, remoteImages, onContextMenu }: H
   useEffect(() => {
     if (remoteImages !== undefined) setAllowed(remoteImages)
   }, [remoteImages])
+
+  // 适配宽度开关切换后立刻按新比例重排（不等下一次窗口变化）
+  useEffect(() => {
+    measureRef.current?.()
+  }, [fitWidth])
 
   const prepared = useMemo(() => prepare(html, allowed), [html, allowed])
 
@@ -303,8 +321,9 @@ export function HtmlBody({ html, fontSize = 14, remoteImages, onContextMenu }: H
       if (!handler) return
       event.preventDefault()
       const rect = frame.getBoundingClientRect()
-      // 原版式模式不再缩放，iframe 内坐标与页面坐标 1:1
-      handler(rect.left + event.clientX, rect.top + event.clientY)
+      // 适配宽度时 iframe 被等比缩小，内部坐标要乘回缩放比例
+      const scale = scaleRef.current
+      handler(rect.left + event.clientX * scale, rect.top + event.clientY * scale)
     })
 
     // 字体与源邮件一致：不改字号、字重、字体族，只处理「深字压深底 / 白字压白底」这种
@@ -378,6 +397,7 @@ export function HtmlBody({ html, fontSize = 14, remoteImages, onContextMenu }: H
     // 所以宽度只在「阅读区宽度变了 / 显式要求」时重算，其余回调只更新高度。
     let lastPane = -1
     let lastWidth = 0
+    let lastScale = 1
     const measureNow = (forceWidth = false) => {
       if (!frame.isConnected || !doc.defaultView) return
       // pane 取 HtmlBody 根 div（宽度由阅读区决定）；iframe 自己的宽度会被下面改写，不能当 pane
@@ -409,11 +429,16 @@ export function HtmlBody({ html, fontSize = 14, remoteImages, onContextMenu }: H
         const width = Math.max(pane, Math.round(design), laidOut)
         if (width !== pane && frame.style.width !== `${width}px`) frame.style.width = `${width}px`
         lastWidth = width
+        // 适配宽度：按「阅读区 / 邮件宽度」整体等比缩小；没溢出或开关关闭时保持 1:1
+        lastScale = fitWidthRef.current && width > pane + 1 ? Math.max(0.3, pane / width) : 1
+        scaleRef.current = lastScale
       }
       const content = Math.max(doc.body.getBoundingClientRect().height, doc.documentElement.scrollHeight)
       const height = Math.max(80, Math.ceil(content))
       setNatural((prev) =>
-        prev && prev.width === lastWidth && prev.height === height ? prev : { width: lastWidth, height }
+        prev && prev.width === lastWidth && prev.height === height && prev.scale === lastScale
+          ? prev
+          : { width: lastWidth, height, scale: lastScale }
       )
     }
 
@@ -567,16 +592,33 @@ export function HtmlBody({ html, fontSize = 14, remoteImages, onContextMenu }: H
         </div>
       ) : null}
       {/* 原版式：iframe 按邮件自己的宽度排版，不缩放、不压宽；超宽部分交给阅读区横滚（不裁剪） */}
-      <iframe
-        ref={frameRef}
-        title="邮件正文"
-        sandbox="allow-same-origin"
-        scrolling="no"
-        srcDoc={document_}
-        onLoad={handleLoad}
-        className="block border-0 bg-transparent"
-        style={{ width: natural?.width ?? "100%", height: natural?.height ?? 160 }}
-      />
+      <div
+        style={
+          natural
+            ? {
+                width: Math.round(natural.width * natural.scale),
+                height: Math.ceil(natural.height * natural.scale)
+              }
+            : undefined
+        }
+      >
+        <iframe
+          ref={frameRef}
+          title="邮件正文"
+          sandbox="allow-same-origin"
+          scrolling="no"
+          srcDoc={document_}
+          onLoad={handleLoad}
+          className="block border-0 bg-transparent"
+          style={{
+            width: natural?.width ?? "100%",
+            height: natural?.height ?? 160,
+            // 适配宽度：整封邮件等比缩小（transform 不影响布局，外面包一层按缩放后的尺寸占位）
+            transform: natural && natural.scale !== 1 ? "scale(" + natural.scale + ")" : undefined,
+            transformOrigin: "top left"
+          }}
+        />
+      </div>
     </div>
   )
 }

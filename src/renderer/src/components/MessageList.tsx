@@ -6,7 +6,16 @@ import type { Message } from "@/lib/message"
 import { groupByDay, groupBySize, type ListRow } from "@/lib/grouping"
 import { MessageContextMenu } from "@/components/MessageContextMenu"
 import { OverlayScrollbar } from "@/components/OverlayScrollbar"
-import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu"
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
+  ContextMenuTrigger
+} from "@/components/ui/context-menu"
 import { cn } from "@/lib/utils"
 import type { Density } from "@/App"
 import type { SearchScope } from "@/components/TitleBarSearch"
@@ -120,6 +129,14 @@ interface MessageListProps {
   onSetRead?: (id: string, read: boolean) => void
   /** 右键菜单：把整个当前列表标为已读（Shift+U 同效） */
   onMarkAllRead?: () => void
+  /** 组头右键：把一组里的邮件整体标已读 / 未读 */
+  onSetReadMany?: (ids: string[], read: boolean) => void
+  /** 组头右键：把一组里的邮件整体移动 / 删除 */
+  onMoveMany?: (ids: string[], folderId: string) => void
+  onDeleteMany?: (ids: string[]) => void
+  /** 组 key → 成员 id（VirtualRow 里渲染组头用） */
+  groupIds?: Map<string, string[]>
+  onToggleAll?: () => void
   /** 右键菜单：移动到指定文件夹 */
   onMove?: (id: string, folderId: string) => void
   moveTargets?: { id: string; label: string }[]
@@ -175,6 +192,9 @@ export function MessageList({
   onOpenTab,
   onSetRead,
   onMarkAllRead,
+  onSetReadMany,
+  onMoveMany,
+  onDeleteMany,
   onMove,
   moveTargets,
   onDelete,
@@ -394,6 +414,35 @@ export function MessageList({
     return [...head, ...base]
   }, [grouped, groupBy, groupDir, messages, collapsedSet])
 
+  // 组头右键用的成员 id：按当前分组口径重跑一遍（不受折叠影响），「置顶」组单独算
+  const groupIds = useMemo(() => {
+    const map = new Map<string, string[]>()
+    if (!grouped) return map
+    const pinned = messages.filter((message) => message.starred)
+    const rest = pinned.length ? messages.filter((message) => !message.starred) : messages
+    const all = groupBy === "size" ? groupBySize(rest, new Set<string>(), groupDir) : groupByDay(rest, new Set<string>(), groupDir)
+    let current: string | null = null
+    for (const row of all) {
+      if (row.kind === "group") {
+        current = row.key
+        map.set(current, [])
+      } else if (current) {
+        map.get(current)?.push(row.message.id)
+      }
+    }
+    if (pinned.length) map.set("group-pinned", pinned.map((message) => message.id))
+    return map
+  }, [grouped, groupBy, groupDir, messages])
+
+  /** 组头「展开/折叠所有组」：有任意一组是折叠的，就先全部展开 */
+  const toggleAllGroups = useCallback(() => {
+    const anyCollapsed = Array.from(groupIds.keys()).some((key) => collapsedSet.has(key))
+    setCollapsedByFolder((current) => ({
+      ...current,
+      [collapseKey]: anyCollapsed ? [] : Array.from(groupIds.keys())
+    }))
+  }, [collapseKey, collapsedSet, groupIds])
+
   // 每个组头条在滚动内容里的起点，用于吸顶时判断「当前是哪一组」
   const groupAnchors = useMemo(() => {
     const anchors: { key: string; label: string; count: number; start: number }[] = []
@@ -603,6 +652,13 @@ export function MessageList({
                       floating
                       collapsed={collapsedSet.has(stickyGroup.key)}
                       onToggle={() => toggleGroup(stickyGroup.key)}
+                      ids={groupIds.get(stickyGroup.key) ?? []}
+                      onToggleAll={toggleAllGroups}
+                      onSetReadMany={onSetReadMany}
+                      onMoveMany={onMoveMany}
+                      onDeleteMany={onDeleteMany}
+                      moveTargets={moveTargets}
+                      permanentDelete={permanentDelete}
                     />
                   </div>
                 </div>
@@ -638,6 +694,11 @@ export function MessageList({
                   onToggleStar={onToggleStar}
                   onSetRead={onSetRead}
                   onMarkAllRead={onMarkAllRead}
+                  onSetReadMany={onSetReadMany}
+                  onMoveMany={onMoveMany}
+                  onDeleteMany={onDeleteMany}
+                  groupIds={groupIds}
+                  onToggleAll={toggleAllGroups}
                   onMove={onMove}
                   moveTargets={moveTargets}
                   onDelete={onDelete}
@@ -684,6 +745,11 @@ const VirtualRow = memo(function VirtualRow({
   onToggleStar,
   onSetRead,
   onMarkAllRead,
+  onSetReadMany,
+  onMoveMany,
+  onDeleteMany,
+  groupIds,
+  onToggleAll,
   onMove,
   moveTargets,
   onDelete,
@@ -712,6 +778,14 @@ const VirtualRow = memo(function VirtualRow({
   onToggleStar?: (id: string) => void
   onSetRead?: (id: string, read: boolean) => void
   onMarkAllRead?: () => void
+  /** 组头右键：把一组里的邮件整体标已读 / 未读 */
+  onSetReadMany?: (ids: string[], read: boolean) => void
+  /** 组头右键：把一组里的邮件整体移动 / 删除 */
+  onMoveMany?: (ids: string[], folderId: string) => void
+  onDeleteMany?: (ids: string[]) => void
+  /** 组 key → 成员 id（VirtualRow 里渲染组头用） */
+  groupIds?: Map<string, string[]>
+  onToggleAll?: () => void
   onMove?: (id: string, folderId: string) => void
   moveTargets?: { id: string; label: string }[]
   onDelete?: (id: string) => void
@@ -739,6 +813,13 @@ const VirtualRow = memo(function VirtualRow({
           compact={compact}
           collapsed={collapsed}
           onToggle={() => onToggleGroup(item.key)}
+          ids={groupIds?.get(item.key) ?? []}
+          onToggleAll={onToggleAll}
+          onSetReadMany={onSetReadMany}
+          onMoveMany={onMoveMany}
+          onDeleteMany={onDeleteMany}
+          moveTargets={moveTargets}
+          permanentDelete={permanentDelete}
         />
       </div>
     )
@@ -791,7 +872,14 @@ function GroupHeader({
   compact,
   floating = false,
   collapsed,
-  onToggle
+  onToggle,
+  ids,
+  onToggleAll,
+  onSetReadMany,
+  onMoveMany,
+  onDeleteMany,
+  moveTargets,
+  permanentDelete
 }: {
   label: string
   count: number
@@ -800,7 +888,78 @@ function GroupHeader({
   floating?: boolean
   collapsed: boolean
   onToggle: () => void
+  /** 本组所有邮件的 id：右键菜单里的批量操作都作用在它们上面 */
+  ids: string[]
+  onToggleAll?: () => void
+  onSetReadMany?: (ids: string[], read: boolean) => void
+  onMoveMany?: (ids: string[], folderId: string) => void
+  onDeleteMany?: (ids: string[]) => void
+  moveTargets?: { id: string; label: string; dividerBefore?: boolean }[]
+  permanentDelete?: boolean
 }) {
+  const menu =
+    ids.length > 0 ? (
+      <ContextMenuContent className="w-44">
+        <ContextMenuItem onSelect={onToggle}>{collapsed ? "展开本组" : "折叠本组"}</ContextMenuItem>
+        <ContextMenuItem onSelect={onToggleAll ?? onToggle}>展开 / 折叠所有组</ContextMenuItem>
+        <ContextMenuSeparator />
+        {onSetReadMany ? (
+          <>
+            <ContextMenuItem onSelect={() => onSetReadMany(ids, true)}>全部标为已读</ContextMenuItem>
+            <ContextMenuItem onSelect={() => onSetReadMany(ids, false)}>全部标为未读</ContextMenuItem>
+          </>
+        ) : null}
+        {onMoveMany && moveTargets && moveTargets.length > 0 ? (
+          <ContextMenuSub>
+            <ContextMenuSubTrigger>移动到…</ContextMenuSubTrigger>
+            <ContextMenuSubContent className="w-48">
+              {moveTargets.map((folder) => (
+                <ContextMenuItem key={folder.id} onSelect={() => onMoveMany(ids, folder.id)}>
+                  {folder.label}
+                </ContextMenuItem>
+              ))}
+            </ContextMenuSubContent>
+          </ContextMenuSub>
+        ) : null}
+        {onDeleteMany ? (
+          <ContextMenuItem
+            onSelect={() => onDeleteMany(ids)}
+            className={permanentDelete ? "text-destructive" : undefined}
+          >
+            {permanentDelete ? "永久删除组内全部邮件" : "删除组内全部邮件"}
+          </ContextMenuItem>
+        ) : null}
+      </ContextMenuContent>
+    ) : null
+
+  // 标准视图保留原来的灰底圆角条：有上下箭头、半角括号计数
+  if (!compact) {
+    return (
+      <ContextMenu>
+        <ContextMenuTrigger asChild>
+          <button
+            type="button"
+            onClick={onToggle}
+            aria-expanded={!collapsed}
+            title={collapsed ? "展开本组" : "收起本组"}
+            className={cn(
+              "flex h-full w-full items-center gap-1.5 rounded-lg px-2 text-left text-[11.5px] font-medium text-foreground/80 transition-colors",
+              floating ? "bg-muted shadow-sm" : "bg-muted/70 hover:bg-muted/60"
+            )}
+          >
+            {collapsed ? (
+              <CaretRight className="size-3 shrink-0 opacity-70" />
+            ) : (
+              <CaretDown className="size-3 shrink-0 opacity-70" />
+            )}
+            <span>{label}</span>
+            <span className="tabular-nums text-muted-foreground/80">({count} 封)</span>
+          </button>
+        </ContextMenuTrigger>
+        {menu}
+      </ContextMenu>
+    )
+  }
   // 标准视图保留原来的灰底圆角条：有上下箭头、半角括号计数
   if (!compact) {
     return (
@@ -826,26 +985,31 @@ function GroupHeader({
   }
 
   return (
-    <button
-      type="button"
-      onClick={onToggle}
-      aria-expanded={!collapsed}
-      title={collapsed ? "展开本组" : "收起本组"}
-      className={cn(
-        "flex h-full w-full items-center gap-1 px-2 text-left text-[11.5px] font-semibold text-foreground/80 transition-colors",
-        // 紧凑视图是无底色的纯文字组头条（QQ 邮箱口径，2026-11-24 用户指定）；吸顶时必须实底，否则下方行会透上来
-        floating ? "bg-card" : "bg-transparent hover:bg-row-hover",
-        // 吸顶条自己补一根下缘线：静态组头那根挂在虚拟行容器上，吸顶条是另一个元素（2026-11-27）
-        floating && "border-b border-table-line"
-      )}
-    >
-      {/* 展开/折叠都用左侧小箭头提示（2026-11-27 用户要求展开态也画） */}
-      {collapsed ? <CaretRight className="size-3 shrink-0 opacity-70" /> : <CaretDown className="size-3 shrink-0 opacity-70" />}
-      <span>
-        {label}
-        <span className="tabular-nums text-muted-foreground/80">（{count} 封）</span>
-      </span>
-    </button>
+    <ContextMenu>
+      <ContextMenuTrigger asChild>
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={!collapsed}
+          title={collapsed ? "展开本组" : "收起本组"}
+          className={cn(
+            "flex h-full w-full items-center gap-1 px-2 text-left text-[11.5px] font-semibold text-foreground/80 transition-colors",
+            // 紧凑视图是无底色的纯文字组头条（QQ 邮箱口径，2026-11-24 用户指定）；吸顶时必须实底，否则下方行会透上来
+            floating ? "bg-card" : "bg-transparent hover:bg-row-hover",
+            // 吸顶条自己补一根下缘线：静态组头那根挂在虚拟行容器上，吸顶条是另一个元素（2026-11-27）
+            floating && "border-b border-table-line"
+          )}
+        >
+          {/* 展开/折叠都用左侧小箭头提示（2026-11-27 用户要求展开态也画） */}
+          {collapsed ? <CaretRight className="size-3 shrink-0 opacity-70" /> : <CaretDown className="size-3 shrink-0 opacity-70" />}
+          <span>
+            {label}
+            <span className="tabular-nums text-muted-foreground/80">（{count} 封）</span>
+          </span>
+        </button>
+      </ContextMenuTrigger>
+      {menu}
+    </ContextMenu>
   )
 }
 

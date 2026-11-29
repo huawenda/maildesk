@@ -12,7 +12,8 @@ export const DEFAULT_SETTINGS: Settings = {
   stickyGroupHeaders: true,
   showTimeNonCompact: true,
   folderCount: "unread",
-  closeToTray: false
+  closeToTray: false,
+  fitWidth: false
 }
 
 export function getSettings(): Settings {

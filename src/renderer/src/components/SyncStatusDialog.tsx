@@ -50,6 +50,13 @@ const timeAgo = (timestamp: number): string => {
 const clock = (timestamp: number): string =>
   new Date(timestamp).toLocaleTimeString("zh-CN", { hour12: false })
 
+/** 绝对时刻（悬停提示用）：yyyy/m/d hh:mm:ss，和设置页的同步时间口径一致 */
+const fullTime = (timestamp: number): string => {
+  const date = new Date(timestamp)
+  const pad = (value: number) => String(value).padStart(2, "0")
+  return `${date.getFullYear()}/${date.getMonth() + 1}/${date.getDate()} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+}
+
 /** 定时器剩余时间：超过一分钟显示 m:ss，否则显示 Ns。 */
 const countdown = (at?: number): string => {
   if (!at) return "—"
@@ -119,13 +126,31 @@ function FolderTable({
         </tr>
       </thead>
       <tbody>
-        {folders.map((folder) => (
+        {folders.map((folder) => {
+          const folderDiff = folder.serverCount === null ? null : folder.serverCount - folder.localCount
+          return (
           <tr key={folder.id} className="[&>td]:border-t [&>td]:border-table-line">
             <td className="h-[26px] truncate px-2 align-middle leading-[26px]" title={folder.path}>
               {folderLabel(folder.path) || folder.name}
             </td>
-            <td className="h-[26px] px-2 text-right align-middle tabular-nums leading-[26px]">{folder.localCount}</td>
-            <td className="h-[26px] px-2 text-right align-middle tabular-nums leading-[26px] text-muted-foreground">
+            <td
+              className={cn(
+                "h-[26px] px-2 text-right align-middle tabular-nums leading-[26px]",
+                folderDiff !== null && folderDiff < 0 && "text-muted-foreground"
+              )}
+              title={
+                folderDiff !== null && folderDiff < 0 ? `本地比服务端多 ${-folderDiff} 封，等待对账清理` : undefined
+              }
+            >
+              {folder.localCount}
+            </td>
+            <td
+              className={cn(
+                "h-[26px] px-2 text-right align-middle tabular-nums leading-[26px]",
+                folderDiff !== null && folderDiff > 0 ? "font-medium text-primary" : "text-muted-foreground"
+              )}
+              title={folderDiff !== null && folderDiff > 0 ? `服务端比本地多 ${folderDiff} 封，等待拉取` : undefined}
+            >
               {folder.serverCount ?? "—"}
             </td>
             <td className="h-[26px] px-2 text-right align-middle tabular-nums leading-[26px] text-muted-foreground">{folder.unreadCount}</td>
@@ -139,7 +164,8 @@ function FolderTable({
               {folderStatusLabel(folder)}
             </td>
           </tr>
-        ))}
+          )
+        })}
         </tbody>
       </table>
       <OverlayScrollbar target={tableRef} offsetTop={HEADER_HEIGHT} />
@@ -157,6 +183,14 @@ function AccountCard({
   const dueRetry = account.nextRetryAt !== undefined
   const progress = account.progress
   const bodies = account.bodies
+  // 本地 / 服务端汇总：服务端比本地多 = 还有没拉下来的邮件，用主色标出来
+  const localTotal = account.folders.reduce((sum, folder) => sum + (folder.enabled ? folder.localCount : 0), 0)
+  const serverKnown = account.folders.filter((folder) => folder.enabled && folder.serverCount !== null).length
+  const serverTotal = account.folders.reduce(
+    (sum, folder) => sum + (folder.enabled && folder.serverCount !== null ? folder.serverCount : 0),
+    0
+  )
+  const pendingFetch = serverTotal - localTotal
   return (
     <section className="flex min-h-0 flex-col border-b border-table-line px-4 pb-2 pt-3 last:border-b-0">
       <div className="flex items-start gap-2">
@@ -207,21 +241,39 @@ function AccountCard({
       ) : null}
 
       <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground tabular-nums">
-        <span>上次同步 {account.lastSyncAt ? timeAgo(account.lastSyncAt) : "—"}</span>
+        <span title={account.lastSyncAt ? fullTime(account.lastSyncAt) : undefined}>
+          上次同步 {account.lastSyncAt ? timeAgo(account.lastSyncAt) : "—"}
+        </span>
+        <span title="已启用的文件夹里本地已落库的邮件总数">本地 {localTotal} 封</span>
+        {serverKnown > 0 ? (
+          <span
+            className={cn(pendingFetch > 0 && "font-medium text-primary")}
+            title={
+              pendingFetch > 0
+                ? `服务端比本地多 ${pendingFetch} 封，正在/等待拉取`
+                : pendingFetch < 0
+                  ? `本地比服务端多 ${-pendingFetch} 封，等待对账清理`
+                  : "本地与服务端一致"
+            }
+          >
+            服务端 {serverTotal} 封
+          </span>
+        ) : null}
+        <span>未读 {account.totals.unread}</span>
         <span>队列 {account.pendingTasks}</span>
         <span>待推送已读 {account.pendingFlags}</span>
         <span>缺正文 {account.totals.missingBody}</span>
         <span>启用文件夹 {account.totals.enabledFolders}</span>
-        <span>轮询 {countdown(account.nextPollAt)}</span>
-        <span>对账 {countdown(account.nextReconcileAt)}</span>
+        <span title="定时轻量检查新邮件">轮询 {countdown(account.nextPollAt)}</span>
+        <span title="定时与服务端核对删除 / 移动 / 已读">对账 {countdown(account.nextReconcileAt)}</span>
         {dueRetry ? <span className="text-destructive">重连 {countdown(account.nextRetryAt)}</span> : null}
       </div>
 
       {progress ? (
         <div className="mt-2">
           <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-            <span className="truncate">{folderLabel(progress.folder) || progress.folder}</span>
-            <span className="tabular-nums">
+            <span className="min-w-0 truncate">{folderLabel(progress.folder) || progress.folder}</span>
+            <span className="shrink-0 tabular-nums">
               {progress.fetched} / {progress.total || "?"}
             </span>
           </div>
@@ -236,12 +288,28 @@ function AccountCard({
         </div>
       ) : null}
 
+      {/* 正文补齐：跑着就画进度条；只有缺口没进度时明确告诉用户「还在排队」 */}
       {bodies ? (
+        <div className="mt-1.5">
+          <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+            <span>下载正文</span>
+            <span className="tabular-nums">
+              {bodies.done} / {bodies.total}
+            </span>
+          </div>
+          <div className="mt-1 h-1 overflow-hidden rounded-full bg-primary/15">
+            <div
+              className="h-full rounded-full bg-primary transition-[width] duration-150"
+              style={{
+                width: `${Math.min(100, bodies.total ? Math.round((bodies.done / bodies.total) * 100) : 0)}%`
+              }}
+            />
+          </div>
+        </div>
+      ) : account.totals.missingBody > 0 ? (
         <div className="mt-1.5 flex items-center justify-between text-[11px] text-muted-foreground">
           <span>下载正文</span>
-          <span className="tabular-nums">
-            {bodies.done} / {bodies.total}
-          </span>
+          <span className="tabular-nums">排队中 · 缺 {account.totals.missingBody} 封</span>
         </div>
       ) : null}
 

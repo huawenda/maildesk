@@ -3,6 +3,12 @@ import { Pulse, Archive, CaretDown, CaretRight, NotePencil, Folder, Folders, Tra
 import { OverlayScrollbar } from "@/components/OverlayScrollbar"
 import type { NavFolder } from "@/lib/live"
 import { labels } from "@/lib/mock"
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuTrigger
+} from "@/components/ui/context-menu"
 import { cn } from "@/lib/utils"
 
 const folderIcons = {
@@ -34,6 +40,10 @@ interface SidebarProps {
   onSync: () => void
   /** 打开「同步状态」详情面板 */
   onOpenSyncStatus: () => void
+  /** 「已删除」文件夹：右键「清空已删除邮件」 */
+  trashFolderId?: string
+  trashCount?: number
+  onEmptyTrash?: () => void
   /** 抽屉 peek 期间隐藏浮层滚动条：它是 fixed + portal，宽度动画时会在列表上横扫（2026-11-27） */
   showScrollbar?: boolean
 }
@@ -54,6 +64,9 @@ export function Sidebar({
   syncLabel,
   onSync,
   onOpenSyncStatus,
+  trashFolderId,
+  trashCount,
+  onEmptyTrash,
   showScrollbar = true
 }: SidebarProps) {
   // 容器目录默认展开，点右侧箭头（或整行）收起子项
@@ -115,10 +128,8 @@ export function Sidebar({
 
           const active = folder.id === folderId && !activeLabel
           const count = countMode === "unread" ? unreadOf(folder.id) : totalOf(folder.id)
-          return (
-            <Fragment key={folder.id}>
-              {dividerOf(folder, index)}
-              <button
+          const row = (
+            <button
                 title={folder.label}
                 aria-current={active ? "true" : undefined}
                 onClick={() => onSelectFolder(folder.id)}
@@ -142,7 +153,23 @@ export function Sidebar({
                     {count}
                   </span>
                 ) : null}
-              </button>
+            </button>
+          )
+          const isTrash = trashFolderId !== undefined && folder.id === trashFolderId && onEmptyTrash
+          const trashLabel = "清空已删除邮件" + (trashCount ? "（" + trashCount + " 封）" : "")
+          return (
+            <Fragment key={folder.id}>
+              {dividerOf(folder, index)}
+              {isTrash ? (
+                <ContextMenu>
+                  <ContextMenuTrigger asChild>{row}</ContextMenuTrigger>
+                  <ContextMenuContent className="w-44">
+                    <ContextMenuItem onSelect={onEmptyTrash}>{trashLabel}</ContextMenuItem>
+                  </ContextMenuContent>
+                </ContextMenu>
+              ) : (
+                row
+              )}
             </Fragment>
           )
         })}

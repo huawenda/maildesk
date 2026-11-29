@@ -49,7 +49,7 @@ src/renderer/src/     React UI（唯一的重构区域）
   components/ui/     shadcn 生成物，除必要调整外不要手改
                      现有 context-menu / dropdown-menu / input / select / dialog / popover / toggle / toggle-group；
                      input 与 select 的 trigger 已改成项目口径（bg-muted、border-input、rounded-lg、13px、focus 只换边框色），
-                     新增表单不要再写 fieldClass，直接用 <Input> / <Select>；账户、设置、文件夹选择三个弹窗都已切到 ui/dialog 封装；`DialogOverlay` **透明**（不加暗色、不做 blur），只保留一层透明命中区接「点弹层外关闭」，不要改回 `bg-black/40`
+                     新增表单不要再写 fieldClass，直接用 <Input> / <Select>；账户、设置、文件夹选择三个弹窗都已切到 ui/dialog 封装；`DialogOverlay` **默认透明**（不加暗色、不做 blur），只保留一层透明命中区接「点弹层外关闭」，不要改回 `bg-black/40`；唯一例外是「首次没有账户」的强制添加（`DialogContent dimmed`：`bg-foreground/[0.08] backdrop-blur-[3px]`）
   hooks/             renderer 侧有状态逻辑（useSidebarPeek 抽屉 / useListWidth 列表宽度 / useSearch 搜索 / useSyncFeed 同步事件 / useDocumentTabs 页签 / useSettings 设置读写）
   lib/               message（视图模型类型）/ mock（demo 数据）/ grouping（列表分组）/ theme / preferences / utils
   styles/globals.css 设计 token 唯一落地处
@@ -63,7 +63,7 @@ docs/                PRD、sync、rendering、data-model、testing、design-rule
 - 渲染进程**永远不碰 Node / IMAP**，所有数据走 `window.mail`（preload 暴露的 `MailApi`）。新增能力先加 `src/shared/types.ts` 的类型，再加 IPC，最后接 UI。
 - **全局禁选**：`body` 上 `user-select: none`，阅读器 `article` 用 `select-text` 放开，iframe 里的邮件正文天然可选中，表单控件单独 `user-select: text`；`img/a` 加 `-webkit-user-drag: none`。不要为了省事在根节点放开选择，列表拖动会刷出一片蓝色文字（用户实测）。
 - 颜色只能引用语义 token（`bg-card`、`text-muted-foreground`、`border-border`…），不要在组件里写死 hex；token 只在 `globals.css` 的 `:root` 里定义（**只维护浅色主题，没有 `.dark`**）。**静态叠层（列头、分组条）用 `foreground/[0.0x]`，不要用 `white/[0.0x]`；hover 与选中全应用只有一套 `--row-hover` / `--row-selected`（`--accent` 与 `--row-hover` 同值，菜单/按钮的 `hover:bg-accent` 与列表一致；侧栏 `--nav-hover`/`--nav-selected` 同口径，2026-11-27 起不再单独维护一套蓝。例外：标题栏控件——☰ 账户菜单、折叠/密度/下载/窗口三键——hover 用 `hover:bg-foreground/10`）**：白色叠层在浅色主题下等于没画，用户会反馈"浅色没法用/看着累"（2026-11-22 实测）。配色（2026-11-27 定稿 A 方案：冷中性 + 单一蓝，取代 QQ 浅蓝灰）：外壳 `--background`（Win11 默认标题栏灰）、列表/阅读器画布 `--card`、墨阶 `--foreground` / `--muted-foreground` / `--ink-faint`、结构线 `--border`、表格与行 `--table-line` / `--row-line`、浮面 `--muted`、主色 `--primary`；不要再回到带蓝调的旧外壳或灰蓝交互色。`--background` 同时用于窗口底色（`src/main/index.ts` 的 `backgroundColor` 要跟着改）。
-- 列表与正文都在本地：同步时把正文一并落库（点开不再请求服务器），列表只读 header + snippet；UI 开发期一律用 `fixtures/messages.json` + `lib/mock.ts` 的 fillers（**类型定义在 `lib/message.ts`，mock 只造数据**，业务组件不要从 mock 引类型），不要为了“看着像真的”偷偷接网络。**演示数据只在 dev 构建存在**（`mock.ts` 用 `import.meta.env.DEV` 门控 `folders` / `labels` / `messages` / fillers，Vite 生产构建会常量折叠成空数组并把 fixtures JSON 摇掉）：正式包没有账户时列表显示「还没有配置账户」引导、侧栏不出现「标签」，绝不能出现演示邮件或「已同步 · 1 分钟前」这类假状态。
+- 列表与正文都在本地：同步时把正文一并落库（点开不再请求服务器），列表只读 header + snippet；UI 开发期一律用 `fixtures/messages.json` + `lib/mock.ts` 的 fillers（**类型定义在 `lib/message.ts`，mock 只造数据**，业务组件不要从 mock 引类型），不要为了“看着像真的”偷偷接网络。**演示数据默认不出现，dev 下也要 `VITE_DEMO=1 npm run dev` 才注入**（`mock.ts` 用 `import.meta.env.DEV && import.meta.env.VITE_DEMO === "1"` 门控 `folders` / `labels` / `messages` / fillers，正式包永远是空数组并把 fixtures JSON 摇掉；2026-11-29 起默认关闭，避免没有账户时侧栏冒出假标签、假同步状态）：正式包没有账户时列表显示「还没有配置账户」引导、侧栏不出现「标签」，绝不能出现演示邮件或「已同步 · 1 分钟前」这类假状态。
 - 类名合并用 `cn()`；组件文件一个导出组件 + 局部常量，不用默认导出。
 - **日志**：主进程业务日志统一走 `src/main/log.ts` 的 `logger`（electron-log，落 `%APPDATA%/maildesk/logs/main.log`）；`src/main/sync/*` 已全部改成 `logger.info/warn/error`。例外：`sync/parse.ts` 保持 `console.warn`——它是纯模块，vitest 里不能 import electron。
 - 文案中文、标识符英文；时间与未读数用 `tabular-nums`。
@@ -79,7 +79,7 @@ docs/                PRD、sync、rendering、data-model、testing、design-rule
 - **交互色全应用一套**：`--row-hover` / `--row-selected`；已读用实色 `ink-read` / `ink-faint`，不用透明度。
 - **hover 与选中不能连成一块**：圆角块状导航项之间必须留 `gap`（≥1px），0 间隙会让选中块和相邻 hover 块拼成一个大色块；表格行靠行线分隔，不在此列。
 - **线条**：表格与行用 `--table-line` / `--row-line`，浮层描边用 `--border`，弹窗内部用 `--table-line`。
-- **阅读器正文是 iframe 原版式**：不 zoom、不压宽、不套白卡；滚动条交给阅读区；cid 内嵌图同步时落库。
+- **阅读器正文是 iframe 原版式**：默认不 zoom、不压宽、不套白卡；滚动条交给阅读区；cid 内嵌图同步时落库。**唯一例外**是正文工具条上的「适配宽度」开关（`fitWidth`，默认关闭，设置持久化）：打开时把宽邮件按阅读区宽度等比缩小（iframe 上 `transform: scale`，外面包一层按缩放后尺寸占位；不要用 CSS `zoom`，Chrome 对 iframe 的 zoom 不生效），阅读器与邮件页签共用同一个开关（2026-11-29 用户要求）。
 - **附件 chip**：双击打开、右键菜单，单击不动作。
 - **图标是双色 M**（`docs/icon-proposals/generate.py` 生成），不要换回通用信封。
 - **投影只有两档**：`elevation-menu` / `elevation-dialog`；画布、列表、行不加投影。

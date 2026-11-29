@@ -27,7 +27,15 @@ import { bodyChunks } from "./body-chunks"
  */
 
 const BODY_BATCH = 500
-const BODY_CHUNK = 100
+/**
+ * 每块的封数。慢链路上一个块就是一个往返，100 → 200 能把往返数砍一半；
+ * 块失败时会自动对半拆开重试，所以不怕单块太大。MAILDESK_BODY_CHUNK 可覆盖。
+ */
+const BODY_CHUNK = (() => {
+  const raw = Number(process.env.MAILDESK_BODY_CHUNK ?? 200)
+  if (!Number.isFinite(raw)) return 200
+  return Math.min(500, Math.max(20, Math.round(raw)))
+})()
 /** 单封内嵌图上限（编码尺寸）与整封合计上限；2MB 会卡死整封 2MB+ 的纯图片邮件。 */
 const MAX_INLINE_IMAGE = 10 * 1024 * 1024
 const MAX_INLINE_TOTAL = 16 * 1024 * 1024
@@ -38,7 +46,7 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 export interface BodySyncContext {
   accountId: string
   accountEmail: string
-  /** 正文链最多几条连接（MAILDESK_BODY_CONCURRENCY，默认 3，上限 4）。 */
+  /** 正文链最多几条连接（MAILDESK_BODY_CONCURRENCY，默认 5，上限 6）。 */
   concurrency: number
   client(): ImapFlow | null
   workerClient(index: number): Promise<ImapFlow | null>
@@ -49,8 +57,34 @@ export interface BodySyncContext {
 export class BodySync {
   private running = false
   private current?: { done: number; total: number }
+  /**
+   * 初次同步刚取到的 BODYSTRUCTURE（folderId → uid → 结构）。
+   * 正文链按块取结构时优先用这里的，能省掉每块一次结构往返。
+   */
+  private primed = new Map<string, Map<number, MessageStructureObject>>()
 
   constructor(private readonly ctx: BodySyncContext) {}
+
+  /** 把刚拿到的结构交给正文链复用；只在「头部刚落地、这批还没正文」时调用。 */
+  seed(folderId: string, items: { uid: number; structure?: MessageStructureObject }[]): void {
+    const usable = items.filter((item) => item.structure)
+    if (usable.length === 0) return
+    let map = this.primed.get(folderId)
+    if (!map) {
+      map = new Map()
+      this.primed.set(folderId, map)
+    }
+    for (const item of usable) map.set(item.uid, item.structure as MessageStructureObject)
+    // 上限兜底：正常只有首轮几百条，异常情况（多个账户来回切）别把内存吃光
+    let total = 0
+    for (const entries of this.primed.values()) total += entries.size
+    while (total > 5000) {
+      const oldest = this.primed.keys().next().value
+      if (oldest === undefined || oldest === folderId) break
+      total -= this.primed.get(oldest)?.size ?? 0
+      this.primed.delete(oldest)
+    }
+  }
 
   /** 供 SyncStatus 快照读取的正文进度（没有任务时为 undefined）。 */
   get progress(): { done: number; total: number } | undefined {
@@ -269,24 +303,40 @@ export class BodySync {
   ): Promise<number> {
     const clients = await this.clientsFor()
     if (clients.length === 0) return 0
-    const chunks: number[][] = []
+    type Chunk = { uids: number[]; tries: number }
+    const chunks: Chunk[] = []
     for (let offset = 0; offset < list.length; offset += BODY_CHUNK) {
-      chunks.push(list.slice(offset, offset + BODY_CHUNK).map((item) => item.uid))
+      chunks.push({ uids: list.slice(offset, offset + BODY_CHUNK).map((item) => item.uid), tries: 0 })
     }
     const startedAt = Date.now()
     let processed = 0
+    /** 失败的块：对半拆开后重排，最多重试两次；拆小能让慢链路/大块超时更容易过去 */
+    const requeue = (chunk: Chunk) => {
+      if (chunk.tries >= 2) {
+        logger.warn("[sync] body chunk dropped", folder.path, { messages: chunk.uids.length })
+        return
+      }
+      const tries = chunk.tries + 1
+      if (chunk.uids.length > 20) {
+        const mid = Math.ceil(chunk.uids.length / 2)
+        chunks.push({ uids: chunk.uids.slice(0, mid), tries }, { uids: chunk.uids.slice(mid), tries })
+      } else {
+        chunks.push({ uids: chunk.uids, tries })
+      }
+    }
     const work = async (client: ImapFlow) => {
       while (chunks.length > 0 && !this.ctx.stopped()) {
-        const uids = chunks.shift()
-        if (!uids) return
+        const chunk = chunks.shift()
+        if (!chunk) return
         try {
-          const count = await this.downloadBodyChunk(client, folder, uids)
+          const count = await this.downloadBodyChunk(client, folder, chunk.uids)
           if (count > 0) {
             processed += count
             onProgress(count)
           }
         } catch (error) {
           logger.error("[sync] body chunk failed", folder.path, String(error))
+          requeue(chunk)
           // 连接已经断了就别拿着它继续排队，剩下的块让别的连接接
           if (!client.usable) return
         }
@@ -304,14 +354,27 @@ export class BodySync {
     return processed
   }
 
-  /** 取一块邮件的 BODYSTRUCTURE，再按 part 号取正文与内嵌图。 */
+  /**
+   * 取一块邮件的结构，再按 part 号取正文与内嵌图。
+   * 初次同步刚拿到的 BODYSTRUCTURE 会被 `seed()` 暂存，这里优先用掉，省一次结构往返。
+   */
   private async downloadBodyChunk(client: ImapFlow, folder: Folder, uids: number[]): Promise<number> {
     const lock = await client.getMailboxLock(folder.path)
     try {
+      const primed = this.primed.get(folder.id)
       const items: { uid: number; structure?: MessageStructureObject }[] = []
-      for await (const message of client.fetch(uids.join(","), { bodyStructure: true }, { uid: true })) {
-        if (typeof message.uid === "number") {
-          items.push({ uid: message.uid, structure: message.bodyStructure })
+      const missing: number[] = []
+      for (const uid of uids) {
+        const structure = primed?.get(uid)
+        if (structure) items.push({ uid, structure })
+        else missing.push(uid)
+      }
+      if (primed) for (const uid of uids) primed.delete(uid)
+      if (missing.length > 0) {
+        for await (const message of client.fetch(missing.join(","), { bodyStructure: true }, { uid: true })) {
+          if (typeof message.uid === "number") {
+            items.push({ uid: message.uid, structure: message.bodyStructure })
+          }
         }
       }
       if (items.length === 0) return 0

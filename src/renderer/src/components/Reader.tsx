@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type UIEvent } from "react"
-import { CaretDown, DownloadSimple, FileArchive, FileImage, FileXls, FileText, Files, FolderSimple, Envelope, EnvelopeOpen, SidebarSimple, ArrowSquareOut, PushPin, Trash } from "@phosphor-icons/react"
+import { CaretDown, DownloadSimple, FileArchive, FileImage, FileXls, FileText, Files, FolderSimple, Envelope, EnvelopeOpen, SidebarSimple, ArrowSquareOut, PushPin, Trash, ArrowsHorizontal } from "@phosphor-icons/react"
 import { Check, CircleNotch, X } from "@phosphor-icons/react"
 import {
   DropdownMenu,
@@ -73,6 +73,9 @@ interface ReaderProps {
   permanentDelete: boolean
   /** 邮件页签模式（2026-11-27）：正文独占整块画布时放开 900px 版心，按窗口宽度排版 */
   wideBody?: boolean
+  /** 适配宽度：宽邮件按阅读区宽度整体等比缩小（默认关闭，保持原版式） */
+  fitWidth?: boolean
+  onToggleFitWidth?: () => void
 }
 
 type SaveState = "saving" | "saved" | "error"
@@ -94,7 +97,9 @@ export function Reader({
   onMove,
   onDelete,
   permanentDelete,
-  wideBody = false
+  wideBody = false,
+  fitWidth = false,
+  onToggleFitWidth
 }: ReaderProps) {
   const bodyRef = useRef<HTMLDivElement>(null)
   // 正文纵向滚动条：静止时隐藏，滚动后 700ms 内显示（样式见 globals.css 的 scrollbar-native）
@@ -367,6 +372,20 @@ export function Reader({
                         />
                       </button>
                       <button
+                        title={fitWidth ? "按原版式显示" : "适配宽度显示"}
+                        aria-pressed={fitWidth}
+                        onClick={onToggleFitWidth}
+                        disabled={!onToggleFitWidth}
+                        className={cn(
+                          "flex size-7 items-center justify-center rounded-md transition-colors disabled:pointer-events-none disabled:opacity-40",
+                          fitWidth
+                            ? "bg-row-hover text-primary"
+                            : "text-muted-foreground hover:bg-row-hover hover:text-foreground"
+                        )}
+                      >
+                        <ArrowsHorizontal className="size-4" />
+                      </button>
+                      <button
                         title="标记未读 (U)"
                         onClick={onToggleUnread}
                         className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-row-hover hover:text-foreground"
@@ -496,6 +515,7 @@ export function Reader({
                     html={message.bodyHtml}
                     fontSize={fontSize}
                     remoteImages={remoteImages}
+                    fitWidth={fitWidth}
                     onContextMenu={(x, y) => {
                       // 转成合成事件打到 trigger 上，让 Radix 在鼠标位置打开同一套菜单
                       bodyRef.current?.dispatchEvent(

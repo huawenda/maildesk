@@ -165,6 +165,8 @@ export interface Settings {
   folderCount: "unread" | "total"
   /** 点窗口关闭键时最小化到托盘，而不是退出应用 */
   closeToTray: boolean
+  /** 阅读器「适配宽度」：宽邮件按阅读区宽度整体等比缩小（默认关闭，保持原版式） */
+  fitWidth: boolean
 }
 
 export type TestResult =

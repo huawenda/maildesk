@@ -46,7 +46,19 @@ export function useSyncFeed({ live, ...handlers }: SyncFeedHandlers & { live: bo
   handlersRef.current = handlers
 
   useEffect(() => {
-    if (!live) return
+    if (!live) {
+      // 账户被删光 / 首次启动还没有账户：把上一轮留下的「已同步 · 刚刚」清干净，
+      // 否则侧栏会显示一个不存在的同步状态（2026-11-29 用户反馈）
+      setState("disconnected")
+      setError(undefined)
+      setLastSyncAt(undefined)
+      setStartedAt(null)
+      setProgress(null)
+      setBodies(null)
+      setBackfill(null)
+      setLog([])
+      return
+    }
     const off = mail.sync.onEvent((event) => {
       setLog((entries) => {
         // 0 / N 的开始进度没有信息量，不进时间线

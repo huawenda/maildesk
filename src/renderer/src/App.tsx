@@ -59,6 +59,8 @@ export default function App() {
   const [accounts, setAccounts] = useState<Account[]>([])
   const [activeAccountId, setActiveAccountId] = useState<string | null>(null)
   const [accountsOpen, setAccountsOpen] = useState(false)
+  // 首次进入时一个账户都没有：强制弹出添加账户，保存成功前不能关（2026-11-29 用户要求）
+  const [onboarding, setOnboarding] = useState(false)
   const [accountEditingId, setAccountEditingId] = useState<string | null>(null)
   const [folderPickerOpen, setFolderPickerOpen] = useState(false)
   const [liveFolders, setLiveFolders] = useState<Folder[]>([])
@@ -67,6 +69,11 @@ export default function App() {
   const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({})
   const [unreadTick, setUnreadTick] = useState(0)
   const itemsRef = useRef<Message[]>(seedMessages)
+  /**
+   * 文件夹列表的内存缓存（key = 账户|文件夹）：切回来先显示旧数据再后台刷新，
+   * 避免每次切换都先闪骨架屏、等一次 IPC + SQL（2026-11-29）。
+   */
+  const folderCacheRef = useRef(new Map<string, Message[]>())
 
   const [items, setItems] = useState<Message[]>(seedMessages)
   const [folderId, setFolderId] = useState<string>("inbox")
@@ -106,6 +113,8 @@ export default function App() {
     setFolderCount,
     closeToTray,
     setCloseToTray,
+    fitWidth,
+    setFitWidth,
     saveError
   } = useSettings()
   const peek = useSidebarPeek(collapsed)
@@ -145,6 +154,8 @@ export default function App() {
         if (cancelled) return
         setAccounts(list)
         setActiveAccountId((current) => current ?? list[0]?.id ?? null)
+        // 只有「启动时一个账户都没有」才进入强制添加流程；运行中删光最后一个账户不重复弹
+        if (list.length === 0) setOnboarding(true)
       })
       .catch(() => undefined)
     return () => {
@@ -189,12 +200,29 @@ export default function App() {
   useEffect(() => {
     if (!live) return
     let cancelled = false
-    setLoading(true)
+    const cacheKey = `${activeAccountId ?? ""}|${folderId}`
+    const cached = folderCacheRef.current.get(cacheKey)
+    if (cached) {
+      // 切回看过的文件夹：先用缓存渲染，不闪骨架屏
+      setItems(cached)
+      setLoading(false)
+    } else {
+      setLoading(true)
+    }
     mail.messages
       .list(folderId)
       .then((list) => {
         if (cancelled) return
-        setItems(list.map(summaryToMessage))
+        const next = list.map(summaryToMessage)
+        folderCacheRef.current.delete(cacheKey)
+        folderCacheRef.current.set(cacheKey, next)
+        // 只留最近 8 个文件夹，避免长期运行把内存吃满
+        while (folderCacheRef.current.size > 8) {
+          const oldest = folderCacheRef.current.keys().next().value
+          if (oldest === undefined) break
+          folderCacheRef.current.delete(oldest)
+        }
+        setItems(next)
         setLoading(false)
       })
       .catch(() => {
@@ -203,7 +231,7 @@ export default function App() {
     return () => {
       cancelled = true
     }
-  }, [live, folderId, refreshTick])
+  }, [live, activeAccountId, folderId, refreshTick])
 
   useEffect(() => {
     itemsRef.current = items
@@ -443,10 +471,9 @@ export default function App() {
   // 菜单里的「移动到 / 删除」作用在整份选中集上：右键点的那行如果在多选里，
   // 就把整批带走（Foxmail 同款），否则只动这一行。只传单 id 会让 Ctrl+A 后
   // 从右键菜单删一次只掉一封，用户会当成批量删除失灵。
-  const moveMessage = useCallback(
-    (id: string, targetFolderId: string) => {
-      if (!live) return
-      const ids = selectedIds.length > 1 && selectedIds.includes(id) ? selectedIds : [id]
+  const moveIds = useCallback(
+    (ids: string[], targetFolderId: string) => {
+      if (!live || ids.length === 0) return
       const idSet = new Set(ids)
       void mail.messages
         .move(ids, targetFolderId)
@@ -465,7 +492,15 @@ export default function App() {
         })
         .catch((error) => showNotice("移动失败 · " + describeIpcError(error)))
     },
-    [live, selectedIds, showNotice]
+    [live, showNotice]
+  )
+
+  const moveMessage = useCallback(
+    (id: string, targetFolderId: string) => {
+      const ids = selectedIds.length > 1 && selectedIds.includes(id) ? selectedIds : [id]
+      moveIds(ids, targetFolderId)
+    },
+    [moveIds, selectedIds]
   )
 
   const restoreMessage = useCallback(
@@ -479,11 +514,10 @@ export default function App() {
     [inboxFolderId, moveMessage, showNotice]
   )
 
-  const deleteMessage = useCallback(
-    (id: string) => {
-      if (!live) return
+  const deleteIds = useCallback(
+    (ids: string[]) => {
+      if (!live || ids.length === 0) return
       // 垃圾箱里的「删除」= 永久删除（服务端 EXPUNGE），其余先移到垃圾箱
-      const ids = selectedIds.length > 1 && selectedIds.includes(id) ? selectedIds : [id]
       const idSet = new Set(ids)
       void mail.messages
         .remove(ids, inTrash)
@@ -503,30 +537,76 @@ export default function App() {
         })
         .catch((error) => showNotice("删除失败 · " + describeIpcError(error)))
     },
-    [live, inTrash, selectedIds, showNotice]
+    [live, inTrash, showNotice, tabs]
+  )
+
+  const deleteMessage = useCallback(
+    (id: string) => {
+      const ids = selectedIds.length > 1 && selectedIds.includes(id) ? selectedIds : [id]
+      deleteIds(ids)
+    },
+    [deleteIds, selectedIds]
   )
 
   // Delete / Backspace：有选中就批量删（与单条删除同一条 IPC，仍是服务器先行）
   const deleteSelected = useCallback(() => {
     const ids = selectedIds.length > 0 ? selectedIds : selectedId ? [selectedId] : []
-    if (ids.length === 0 || !live) return
-    const idSet = new Set(ids)
-    void mail.messages
-      .remove(ids, inTrash)
-      .then((result) => {
-        if (result.failed > 0) showNotice("删除失败 · 服务器拒绝了其中 " + result.failed + " 封")
-        if (result.deleted === 0) return
-        setItems((current) => current.filter((message) => !idSet.has(message.id)))
-        search.setResults((current) => current.filter((message) => !idSet.has(message.id)))
-        setSelectedId((current) => (current && idSet.has(current) ? null : current))
-        setSelectedIds([])
-        // 批量删同样不整箱重取；部分失败时再回库
-        if (result.failed > 0) setRefreshTick((tick) => tick + 1)
+    deleteIds(ids)
+  }, [deleteIds, selectedId, selectedIds])
+
+  /** 侧栏「已删除」右键：清空回收站（永久删除，不弹确认，和垃圾箱里按 Delete 同口径） */
+  const emptyTrash = useCallback(() => {
+    if (!live) return
+    const trash = liveFolders.find((folder) => folder.role === "trash")
+    if (!trash) return
+    void (async () => {
+      try {
+        const list = await mail.messages.list(trash.id)
+        if (list.length === 0) {
+          showNotice("已删除是空的")
+          return
+        }
+        const ids = list.map((item) => item.id)
+        const result = await mail.messages.remove(ids, true)
+        const idSet = new Set(ids)
+        // 开着标签页的邮件一起关掉，避免留下点开就报错的白标签
+        tabs.remove(idSet)
+        folderCacheRef.current.delete(`${activeAccountId ?? ""}|${trash.id}`)
+        if (folderId === trash.id) {
+          setItems([])
+          setSelectedId(null)
+          setSelectedIds([])
+        }
+        setRefreshTick((tick) => tick + 1)
         setFolderTick((tick) => tick + 1)
         setUnreadTick((tick) => tick + 1)
-      })
-      .catch((error) => showNotice("删除失败 · " + describeIpcError(error)))
-  }, [selectedIds, selectedId, live, inTrash, showNotice])
+        showNotice(
+          result.failed > 0
+            ? `已清空 ${result.deleted} 封，${result.failed} 封被服务器拒绝`
+            : `已清空已删除（${result.deleted} 封）`
+        )
+      } catch (error) {
+        showNotice("清空失败 · " + describeIpcError(error))
+      }
+    })()
+  }, [live, liveFolders, folderId, activeAccountId, tabs, showNotice])
+
+  /** 组头右键：把一组邮件整体标已读 / 未读（乐观更新 + 回读未读角标） */
+  const setReadMany = useCallback(
+    (ids: string[], read: boolean) => {
+      if (!live || ids.length === 0) return
+      const idSet = new Set(ids)
+      const patch = (list: Message[]) =>
+        list.map((message) => (idSet.has(message.id) ? { ...message, unread: !read } : message))
+      setItems(patch)
+      search.setResults(patch)
+      void mail.messages
+        .setRead(ids, read)
+        .then(() => setUnreadTick((tick) => tick + 1))
+        .catch((error) => showNotice("标记已读失败 · " + describeIpcError(error)))
+    },
+    [live, search, showNotice]
+  )
 
   const select = useCallback(
     (id: string, additive = false, range = false) => {
@@ -671,25 +751,26 @@ export default function App() {
     return (folder && navList.find((item) => item.id === folder.id)?.label) || path
   }
   const elapsed = syncStartedAt ? Math.max(0, Math.round((Date.now() - syncStartedAt) / 1000)) : 0
-  const syncLabel = syncing
-    ? syncState === "connecting"
-      ? `正在连接服务器…（${elapsed}s）`
-      : syncState === "selecting"
-        ? `正在打开${syncProgress ? " " + folderLabelOfPath(syncProgress.folder) : "文件夹"}…`
-        : syncProgress
-          ? `正在下载 ${folderLabelOfPath(syncProgress.folder)} ${syncProgress.fetched} / ${syncProgress.total || "?"}`
-          : `正在下载邮件…（${elapsed}s）`
-    : bodyProgress
-      ? `正在下载正文 ${bodyProgress.done} / ${bodyProgress.total}`
-      : backfill
-        ? `补全历史 ${backfill.done} / ${backfill.total}`
-        : syncState === "error"
-          ? (syncError ?? "同步出错")
-          : lastSyncAt
-            ? `已同步 · ${timeAgo(lastSyncAt)}`
-            : live
-              ? "尚未同步"
-              : "尚未连接账户"
+  // 没有账户时先判 live：账户删光后 lastSyncAt 可能还是上一轮的值，不能显示「已同步」
+  const syncLabel = !live
+    ? "尚未连接账户"
+    : syncing
+      ? syncState === "connecting"
+        ? `正在连接服务器…（${elapsed}s）`
+        : syncState === "selecting"
+          ? `正在打开${syncProgress ? " " + folderLabelOfPath(syncProgress.folder) : "文件夹"}…`
+          : syncProgress
+            ? `正在下载 ${folderLabelOfPath(syncProgress.folder)} ${syncProgress.fetched} / ${syncProgress.total || "?"}`
+            : `正在下载邮件…（${elapsed}s）`
+      : bodyProgress
+        ? `正在下载正文 ${bodyProgress.done} / ${bodyProgress.total}`
+        : backfill
+          ? `补全历史 ${backfill.done} / ${backfill.total}`
+          : syncState === "error"
+            ? (syncError ?? "同步出错")
+            : lastSyncAt
+              ? `已同步 · ${timeAgo(lastSyncAt)}`
+              : "尚未同步"
 
   // 侧栏展开/收起是 200ms 的宽度动画（动的是 gap，不是面板），期间正文宽度每帧都在变：先冻结测量，结束后补量一次
   const sidebarTimer = useRef<number | null>(null)
@@ -794,6 +875,8 @@ export default function App() {
       wideBody={wideBody}
       fontSize={fontSize}
       remoteImages={remoteImages}
+      fitWidth={fitWidth}
+      onToggleFitWidth={() => setFitWidth(!fitWidth)}
       onToggleStar={() => message && toggleStar(message.id)}
       onToggleUnread={() => message && markRead(message.id, false)}
       onSetRead={markRead}
@@ -889,6 +972,11 @@ export default function App() {
               if (collapsed) peek.close()
             }}
             showLabels={!live}
+            trashFolderId={liveFolders.find((folder) => folder.role === "trash")?.id}
+            trashCount={
+              liveFolders.find((folder) => folder.role === "trash")?.totalCount ?? 0
+            }
+            onEmptyTrash={emptyTrash}
             syncing={syncing}
             syncLabel={syncLabel}
             onSync={runSync}
@@ -957,6 +1045,9 @@ export default function App() {
                 }}
                 onSetRead={markRead}
                 onMarkAllRead={markAllRead}
+              onSetReadMany={setReadMany}
+              onMoveMany={moveIds}
+              onDeleteMany={deleteIds}
                 onMove={moveMessage}
                 moveTargets={moveTargets}
                 onDelete={deleteMessage}
@@ -1042,12 +1133,14 @@ export default function App() {
       />
 
       <AccountDialog
-        open={accountsOpen}
+        open={accountsOpen || onboarding}
+        required={onboarding}
         onOpenChange={closeChildDialog(setAccountsOpen)}
         accounts={accounts}
         editingId={accountEditingId}
         onChanged={(next) => {
           setAccounts(next)
+          setOnboarding(false)
           setActiveAccountId((current) =>
             current && next.some((item) => item.id === current) ? current : next[0]?.id ?? null
           )

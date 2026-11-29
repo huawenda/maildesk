@@ -182,10 +182,17 @@ Manager (单例)
   - 触发：`syncFolder` 一批正文超过 `INLINE_BODY_LIMIT`、`backfillBatch` 每批头部落库后、
     启动时的 `backgroundUpkeep`；`bodyRunning` 保证同一时刻只有一条链。
   - 每轮 `messagesNeedingBody(account, BODY_BATCH=500)`，按 `sent_at DESC` 最近优先。
-  - 一个文件夹的 500 封切成 `BODY_CHUNK=100` 的块，交给最多 `BODY_CONCURRENCY`（默认 3）条会话并发；
-    主连接算一条，其余由 `ensureBodyClient()` 懒连（`disableAutoIdle`，不参与 IDLE/推送）。
+  - 一个文件夹的 500 封切成 `BODY_CHUNK`（默认 200，`MAILDESK_BODY_CHUNK` 可覆盖，20–500）的块，
+    交给最多 `BODY_CONCURRENCY`（默认 5，上限 6）条会话并发；
+    主连接算一条，其余由 `ensureWorkerClient()` 懒连（`disableAutoIdle`，不参与 IDLE/推送）。
     服务端拒绝并发会话时 connect 失败 → 只记日志并退回主连接，不影响同步。
     `MAILDESK_BODY_CONCURRENCY=1` 可强制单连接。
+  - **worker 保活与速死**（2026-11-29）：正文连接空闲时每 `BODY_KEEPALIVE_MS=60s` 发一次 `NOOP`，
+    `socketTimeout` 单独设成 `BODY_SOCKET_TIMEOUT=40s`（公司网关 2~3 分钟就回收空闲会话，等满 120s 太亏）；
+    块失败会把块**对半拆开重排**（最多重试两次），坏连接立刻换成新连接。
+  - **结构复用**（2026-11-29）：`syncFolder` 头部那一轮 FETCH 已经带回 BODYSTRUCTURE，
+    交给 `BodySync.seed(folderId, items)` 暂存；正文链按块取结构时优先用掉，省掉每块一次结构往返
+    （上限 5000 条兜底，历史回溯批次没有结构、照常 fetch）。
   - 每完成一块才推 `bodies { done, total }`（只按真正落库的封数前进），整轮结束再发一次
     `messages { added: 0, bodiesDone: true }` 让摘要刷新（**每个 `BODY_BATCH` 批次结束后都会发一次**，不是整轮结束才发）。
 - 兜底 `fetchBody(messageId)`：点开缺正文的邮件时走同一条 BODYSTRUCTURE + part 路径
@@ -410,7 +417,8 @@ FTS5 的触发器挂在 `message` 的 INSERT/DELETE/UPDATE 上；删文件夹必
 | 环境变量 | 作用 |
 | --- | --- |
 | `MAILDESK_SYNC_DEBUG=1` | 打印 `[sync] scan` / `[sync] folder`（含 `selectMs` / `fetchMs`）/ `[sync] body batch` 明细 |
-| `MAILDESK_BODY_CONCURRENCY=<n>` | 正文下载并发连接数（1–4，默认 3）；服务端限制会话时设成 1 |
+| `MAILDESK_BODY_CONCURRENCY=<n>` | 正文下载并发连接数（1–6，默认 5）；服务端限制会话时设成 1 |
+| `MAILDESK_BODY_CHUNK=<n>` | 正文每块封数（20–500，默认 200）；慢链路/易超时可调小 |
 | `MAILDESK_DATA_DIR=<dir>` | 指向隔离库，避免污染真实数据 |
 | `MAILDESK_SELFTEST=1` | 主进程跑数据层自检并退出 |
 | `MAILDESK_TEST_EMAIL/HOST/PORT/PASSWORD` | 自检用的临时账户 |
@@ -480,3 +488,4 @@ FTS5 的触发器挂在 `message` 的 INSERT/DELETE/UPDATE 上；删文件夹必
 | 2026-11-27 | 正文分块逻辑抽到 `sync/body-chunks.ts` 并补单测；新增搜索单测（LIKE 转义 `%` `_`、中文子串、cc 命中、时间倒序），测试总数 24 → 33 |
 | 2026-11-28 | 新增加密方式 `starttls-insecure`（强制 STARTTLS 升级 + 跳过证书校验，给公司自签名证书用）；§4.2 补五种 security 的传输 / doSTARTTLS / 证书校验对照表 |
 | 2026-11-28 | 按实现审计修正文档：退避从 2s 起、回溯每批 500、UIDVALIDITY 先重拉窗口、bodiesDone 每批发、附件预取按单附件 200MB 判断、定时器注册时机、`folder.total_count` 与服务端 STATUS 的关系、`MAILDESK_IMAP_OP` 补全 |
+| 2026-11-29 | 正文链提速：并发 3 → 5（上限 6）、每块 100 → 200（`MAILDESK_BODY_CHUNK`）；worker 空闲每 60s 发 `NOOP` 保活、`socketTimeout` 120s → 40s、坏块对半拆开重试两次；`syncFolder` 刚取到的 BODYSTRUCTURE 通过 `BodySync.seed()` 复用，省掉每块一次结构往返 |

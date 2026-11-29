@@ -1,8 +1,11 @@
 import raw from "@fixtures/messages.json"
 import type { Attachment, AttachmentKind, Folder, FolderId, Label, Message } from "@/lib/message"
 
-/** 只有 dev 构建才有演示数据：正式包没有账户时就是空列表 + 引导，绝不显示假邮件 */
-const DEMO = import.meta.env.DEV
+/**
+ * 演示数据默认关闭：没有账户时就是空列表 + 引导，不出现假邮件 / 假标签 / 假同步状态。
+ * 需要看 UI 演示时用 `VITE_DEMO=1 npm run dev`（构建期变量，正式包永远是 false）。
+ */
+const DEMO = import.meta.env.DEV && import.meta.env.VITE_DEMO === "1"
 
 export const folders: Folder[] = DEMO
   ? [

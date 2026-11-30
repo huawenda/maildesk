@@ -31,6 +31,12 @@ const formatSyncTime = (ms: number): string => {
   return `${date.getFullYear()}/${date.getMonth() + 1}/${date.getDate()} ${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 const PAGE_SIZES = [100, 200, 500, 1000]
+/** 预下载上限：0 = 无上限（服务器单附件最大 40 MB，实际等同 40 MB） */
+const PREFETCH_LIMITS: { value: string; label: string }[] = [
+  { value: "1", label: "1 MB" },
+  { value: "10", label: "10 MB" },
+  { value: "0", label: "无上限" }
+]
 const SECONDARY_BUTTON =
   "h-8 rounded-md bg-foreground/[0.05] px-3 text-[12.5px] text-foreground transition-colors hover:bg-foreground/[0.08]"
 
@@ -55,6 +61,10 @@ interface SettingsDialogProps {
   onFolderCountChange: (value: "unread" | "total") => void
   closeToTray: boolean
   onCloseToTrayChange: (value: boolean) => void
+  attachmentPrefetch: boolean
+  onAttachmentPrefetchChange: (value: boolean) => void
+  attachmentPrefetchMaxMb: number
+  onAttachmentPrefetchMaxMbChange: (value: number) => void
   remoteImages: boolean
   onRemoteImagesChange: (value: boolean) => void
   accounts: Account[]
@@ -62,6 +72,7 @@ interface SettingsDialogProps {
   version?: string
   onAddAccount: () => void
   onOpenSyncStatus: () => void
+  onOpenDiagnostics: () => void
   onOpenFolderPicker: () => void
   onOpenLogs: () => void
 }
@@ -147,6 +158,10 @@ export function SettingsDialog({
   onFolderCountChange,
   closeToTray,
   onCloseToTrayChange,
+  attachmentPrefetch,
+  onAttachmentPrefetchChange,
+  attachmentPrefetchMaxMb,
+  onAttachmentPrefetchMaxMbChange,
   remoteImages,
   onRemoteImagesChange,
   accounts,
@@ -154,6 +169,7 @@ export function SettingsDialog({
   version,
   onAddAccount,
   onOpenSyncStatus,
+  onOpenDiagnostics,
   onOpenFolderPicker,
   onOpenLogs
 }: SettingsDialogProps) {
@@ -451,6 +467,47 @@ export function SettingsDialog({
                     </ToggleGroup>
                   </Row>
                 </Section>
+                <Section label="附件">
+                  <Row
+                    label="后台预下载附件"
+                    hint="打开邮件后在后台把附件下载到本地，点「保存」时几乎立刻落盘"
+                  >
+                    <Switch
+                      label="后台预下载附件"
+                      checked={attachmentPrefetch}
+                      onChange={onAttachmentPrefetchChange}
+                    />
+                  </Row>
+                  <Row
+                    label="预下载大小上限"
+                    hint={
+                      attachmentPrefetch
+                        ? "单个附件超过上限时不预下载"
+                        : "后台预下载已关闭，此项不生效"
+                    }
+                  >
+                    <ToggleGroup
+                      type="single"
+                      value={
+                        attachmentPrefetchMaxMb === 1
+                          ? "1"
+                          : attachmentPrefetchMaxMb === 10
+                            ? "10"
+                            : "0"
+                      }
+                      onValueChange={(value) => value && onAttachmentPrefetchMaxMbChange(Number(value))}
+                      aria-label="预下载大小上限"
+                      size="sm"
+                      className="gap-0.5 rounded-md bg-foreground/[0.05] p-0.5"
+                    >
+                      {PREFETCH_LIMITS.map((item) => (
+                        <ToggleGroupItem key={item.value} value={item.value} disabled={!attachmentPrefetch}>
+                          {item.label}
+                        </ToggleGroupItem>
+                      ))}
+                    </ToggleGroup>
+                  </Row>
+                </Section>
                 <Section label="同步状态">
                   <Row
                     label="最近一次同步"
@@ -466,6 +523,14 @@ export function SettingsDialog({
                         打开同步状态
                       </button>
                     </div>
+                  </Row>
+                  <Row
+                    label="服务器健康诊断"
+                    hint="逐项检测 DNS / TLS / 登录 / 能力 / 延迟 / 传输 / 并发会话，报告写入日志目录"
+                  >
+                    <button type="button" onClick={onOpenDiagnostics} className={SECONDARY_BUTTON}>
+                      开始诊断…
+                    </button>
                   </Row>
                 </Section>
               </>

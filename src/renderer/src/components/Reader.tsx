@@ -156,7 +156,9 @@ export function Reader({
   // 订阅主进程的附件下载进度：只更新百分比，不参与下载流程
   useEffect(
     () =>
-      mail.attachments.onProgress(({ attachmentId, loaded, total }) => {
+      mail.attachments.onProgress(({ attachmentId, loaded, total, source }) => {
+        // 预取是静默的：百分比只给手动下载（附件管理页自己订阅全部进度）
+        if (source === "prefetch") return
         const percent = total && total > 0 ? Math.min(100, Math.round((loaded / total) * 100)) : null
         if (percent === null) return
         setDownloadProgress((current) => ({ ...current, [attachmentId]: percent }))

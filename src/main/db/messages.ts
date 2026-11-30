@@ -129,6 +129,15 @@ export function listMessages(folderId: string): MessageSummary[] {
   ).map(toSummary)
 }
 
+/**
+ * 按 id 取摘要（不读正文）：附件管理页「打开所属邮件」用，避免为一封跨文件夹的信
+ * 把 24MB 的 body_html 拉进内存。
+ */
+export function getMessageSummary(id: string): MessageSummary | null {
+  const row = get<MessageSummaryRow>(`SELECT ${SUMMARY_COLUMNS} FROM message m WHERE m.id = ?`, id)
+  return row ? toSummary(row) : null
+}
+
 export function getMessage(id: string): MessageDetail {
   const row = get<MessageRow>("SELECT * FROM message WHERE id = ?", id)
   if (!row) throw ipcError("not-found", "message")

@@ -4,6 +4,8 @@ import type { MessageStructureObject } from "imapflow"
 import type {
   Account,
   AccountSyncSnapshot,
+  AttachmentProgress,
+  AttachmentStateEvent,
   Folder,
   SyncEvent,
   SyncState,
@@ -73,8 +75,8 @@ const BODY_CONCURRENCY = (() => {
   if (!Number.isFinite(raw)) return 5
   return Math.min(6, Math.max(1, Math.round(raw)))
 })()
-/** 正文 worker 的 socket 超时：公司网关 2~3 分钟就回收空闲会话，等满 120s 太亏（2026-11-29） */
-const BODY_SOCKET_TIMEOUT = 40_000
+/** 正文 worker 的 socket 超时：比主连接的 120s 短一截，但 40s 对弱网/大附件太激进（2026-11-30 稳定优先）。 */
+const BODY_SOCKET_TIMEOUT = 90_000
 /** worker 空闲保活间隔：比网关的回收窗口短一截，别让它有机会静默断掉 */
 const BODY_KEEPALIVE_MS = 60_000
 /**
@@ -84,6 +86,16 @@ const BODY_KEEPALIVE_MS = 60_000
 const INLINE_BODY_LIMIT = 150
 /** 重连退避上限。 */
 const BACKOFF_MAX = 60_000
+/**
+ * 单个文件夹中途断流时的重试次数（不含首次）。企业网关/VPN 经常在一次 FETCH 里把连接掐掉，
+ * 只靠 60s 兜底轮询太慢；这里在账户级重连之外再加一层「同一文件夹就地重试」。
+ * 速度让位于稳定：每次重试都会从已落库的游标继续，不会重拉已经进库的批次。
+ */
+const FOLDER_RETRIES = 3
+/** 主连接健康检查：半开 socket 不会触发 close 事件，靠定时检查 usable 发现并重连。 */
+const HEALTH_INTERVAL = 30_000
+/** 值得直接重试的错误（其它错误如权限/文件夹不存在重试也没用）。 */
+const TRANSIENT_ERROR = /timeout|socket|connection|closed|close|bye|eof|econn|epipe|etimedout|network|unavailable|not available/i
 /**
  * 兜底轮询间隔。IDLE 在部分服务商（实测 QQ）上不会主动推送新邮件，只有客户端再说话时才回
  * EXISTS；所以除了保持 IDLE，还要定时轻量地对 INBOX 做一次增量同步（SELECT 一次，几十毫秒）。
@@ -126,6 +138,10 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 
 export interface EngineHooks {
   emit(event: SyncEvent): void
+  /** 附件状态（附件管理页用）：预取/下载开始与结束。 */
+  emitAttachmentState(event: AttachmentStateEvent): void
+  /** 附件进度：预取也推进度，带 source: "prefetch"。 */
+  emitAttachmentProgress(progress: AttachmentProgress): void
 }
 
 /**
@@ -146,7 +162,9 @@ export class SyncEngine {
     client: () => this.client,
     ensureConnected: () => this.ensureConnected(),
     workerClient: () => this.ensureWorkerClient(BODY_CONCURRENCY),
-    stopped: () => this.stopped
+    stopped: () => this.stopped,
+    emitState: (event) => this.hooks.emitAttachmentState(event),
+    emitProgress: (progress) => this.hooks.emitAttachmentProgress(progress)
   })
   private state: SyncState = "disconnected"
   private folderPath?: string
@@ -156,6 +174,10 @@ export class SyncEngine {
   private progress?: { folder: string; fetched: number; total: number }
   private failures = 0
   private retryTimer: NodeJS.Timeout | null = null
+  /** 主连接健康检查定时器（半开 socket 自愈） */
+  private healthTimer: NodeJS.Timeout | null = null
+  /** 并发调用 ensureConnected 时共用同一次 connect，避免附件重试同时开出多条主连接 */
+  private connectPromise: Promise<void> | null = null
   private pollTimer: NodeJS.Timeout | null = null
   private reconcileTimer: NodeJS.Timeout | null = null
   private reconciling = false
@@ -305,6 +327,8 @@ export class SyncEngine {
     this.stopped = true
     if (this.retryTimer) clearTimeout(this.retryTimer)
     this.retryTimer = null
+    if (this.healthTimer) clearInterval(this.healthTimer)
+    this.healthTimer = null
     if (this.pollTimer) clearInterval(this.pollTimer)
     this.pollTimer = null
     if (this.reconcileTimer) clearInterval(this.reconcileTimer)
@@ -342,6 +366,7 @@ export class SyncEngine {
       }
       this.startPolling()
       this.startReconcileTimer()
+      this.startHealthWatch()
       this.startBackfill()
     })
   }
@@ -499,6 +524,7 @@ export class SyncEngine {
       this.setState("idling")
       this.startPolling()
       this.startReconcileTimer()
+      this.startHealthWatch()
     } catch (error) {
       if (!this.stopped) this.recover("bootstrap", error)
     } finally {
@@ -535,7 +561,11 @@ export class SyncEngine {
     this.nextReconcileAt = Date.now() + RECONCILE_INTERVAL
     this.reconcileTimer = setInterval(() => {
       this.nextReconcileAt = Date.now() + RECONCILE_INTERVAL
-      if (this.stopped || !this.client) return
+      if (this.stopped) return
+      if (!this.connectionUsable()) {
+        this.dropDeadConnection()
+        return
+      }
       // 对账会逐个文件夹取 UID+FLAGS，排在同步队列里，别和正文拉取抢锁
       void this.schedule(() => this.reconcileAccount("timer")).catch(() => undefined)
     }, RECONCILE_INTERVAL)
@@ -546,27 +576,90 @@ export class SyncEngine {
     this.nextPollAt = Date.now() + POLL_INTERVAL
     this.pollTimer = setInterval(() => {
       this.nextPollAt = Date.now() + POLL_INTERVAL
-      if (this.stopped || !this.client) return
+      if (this.stopped) return
+      if (!this.connectionUsable()) {
+        this.dropDeadConnection()
+        return
+      }
       // 轮询走同步队列，永远排在手动同步与正文拉取之后；失败只记日志，不打断连接
-      void this.schedule(() => this.pollInbox()).catch(() => undefined)
+      void this.schedule(() => this.pollFolders()).catch(() => undefined)
     }, POLL_INTERVAL)
   }
 
-  private async pollInbox(): Promise<void> {
-    const inbox = this.inboxFolder()
-    if (!inbox || !this.client || this.stopped) return
-    try {
-      await this.syncFolder(inbox, FIRST_SYNC_LIMIT, true)
-      await this.openInboxForIdle()
-      this.lastSyncAt = Date.now()
-      this.setState("idling")
-    } catch (error) {
-      logger.error("[sync] poll inbox failed", String(error))
+  /** 主连接是否可用（usable=false 往往意味着 socket 已经半死，等 close 事件可能永远等不到）。 */
+  private connectionUsable(): boolean {
+    return Boolean(this.client && this.client.usable)
+  }
+
+  /** 丢掉已不可用的主连接并安排重连；连接还活着时什么都不做。 */
+  private dropDeadConnection(): void {
+    const client = this.client
+    if (!client || client.usable) return
+    this.client = null
+    logger.warn("[sync] connection lost, reconnecting", this.account.email)
+    void client.logout().catch(() => undefined)
+    this.scheduleReconnect()
+  }
+
+  /** 30s 看一次主连接：企业网关静默掐断时不会给 close 事件，必须主动发现。 */
+  private startHealthWatch(): void {
+    if (this.healthTimer) return
+    this.healthTimer = setInterval(() => {
+      if (this.stopped) return
+      this.dropDeadConnection()
+    }, HEALTH_INTERVAL)
+    this.healthTimer.unref?.()
+  }
+
+  /**
+   * 60s 兜底轮询：对所有「已启用且同步过」的文件夹各做一次常规增量（quiet，不切状态灯）。
+   * 只从各自游标往后取新 UID，不枚举 1:*；删除/移动/已读这些旧邮件的变化仍交给对账。
+   */
+  private async pollFolders(): Promise<void> {
+    if (!this.connectionUsable() || this.stopped) return
+    // 新文件夹（uidValidity 还是 null）没有游标，交给 syncAll 先建游标
+    const folders = listFolders(this.account.id).filter(
+      (folder) => folder.enabled && folder.uidValidity !== null
+    )
+    for (const folder of folders) {
+      if (this.stopped) return
+      try {
+        await this.syncFolder(folder, this.syncLimit(folder), true)
+      } catch (error) {
+        // 连接断了：先自愈，别拿死连接把剩下的文件夹都试一遍
+        if (!this.connectionUsable()) {
+          this.dropDeadConnection()
+          return
+        }
+        // 单个箱子失败（权限、刚被删）不影响其他文件夹继续轮询
+        logger.error("[sync] poll folder failed", this.account.email, folder.path, String(error))
+      }
     }
+    if (!this.connectionUsable()) return
+    await this.openInboxForIdle()
+    this.lastSyncAt = Date.now()
+    this.setState("idling")
   }
 
   private async ensureConnected(): Promise<void> {
-    if (this.client) return
+    if (this.client?.usable) return
+    // 附件下载、重连定时器、同步队列可能同时发现断线：只允许一条 connect 在飞
+    if (this.connectPromise) return this.connectPromise
+    const promise = this.connect().finally(() => {
+      if (this.connectPromise === promise) this.connectPromise = null
+    })
+    this.connectPromise = promise
+    return promise
+  }
+
+  private async connect(): Promise<void> {
+    if (this.client?.usable) return
+    if (this.client) {
+      // 半开 socket：直接丢掉，不要拿它继续执行命令
+      const dead = this.client
+      this.client = null
+      void dead.logout().catch(() => undefined)
+    }
     if (this.stopped) return
     this.setState("connecting")
     const password = await openPassword(this.account.id)
@@ -591,10 +684,12 @@ export class SyncEngine {
     client.on("error", (error) => {
       if (this.stopped) return
       logger.error("[sync] imap error", this.account.email, String(error))
+      if (this.client === client) this.client = null
       this.fail("network", String(error))
+      this.scheduleReconnect()
     })
     client.on("close", () => {
-      this.client = null
+      if (this.client === client) this.client = null
       if (this.stopped) return
       this.setState("disconnected")
       this.scheduleReconnect()
@@ -642,11 +737,13 @@ export class SyncEngine {
     const message = error instanceof Error ? error.message : String(error)
     logger.error("[sync]", reason, "failed", this.account.email, message)
     this.setState("error", { error: message })
-    if (this.client) {
+    if (this.connectionUsable()) {
       this.startPolling()
       this.startReconcileTimer()
+      this.startHealthWatch()
     } else {
-      this.scheduleReconnect()
+      this.dropDeadConnection()
+      if (!this.retryTimer) this.scheduleReconnect()
     }
   }
 
@@ -693,17 +790,23 @@ export class SyncEngine {
     const folders = listFolders(this.account.id).filter((folder) => folder.enabled)
     for (const folder of folders) {
       if (this.stopped) return
-      const limit =
-        folder.role === "inbox"
-          ? Math.min(Math.max(getSettings().pageSize, 20), 1000)
-          : SECONDARY_LIMIT
       try {
-        await this.syncFolder(folder, limit)
+        await this.syncFolder(folder, this.syncLimit(folder))
       } catch (error) {
+        // 连接已经不可用：停止本轮，让 bootstrap/syncNow 的重连逻辑接手；
+        // 继续拿死连接跑剩下的文件夹只会全部失败、还把状态停在「正在同步」。
+        if (!this.connectionUsable()) throw error
         // 单个箱子被服务器拒绝（权限、刚被删）不能让后面的收件箱/其他箱子都停下
         logger.error("[sync] folder sync failed", this.account.email, folder.path, String(error))
       }
     }
+  }
+
+  /** 首次同步窗口：收件箱跟随设置的每屏封数，其他文件夹用小窗口。增量轮次不用这个值。 */
+  private syncLimit(folder: Folder): number {
+    return folder.role === "inbox"
+      ? Math.min(Math.max(getSettings().pageSize, 20), 1000)
+      : SECONDARY_LIMIT
   }
 
   /**
@@ -879,7 +982,35 @@ export class SyncEngine {
     }
   }
 
+  /**
+   * 文件夹同步的稳定层：企业网关经常在一次 FETCH 中途断流，这里在「同一文件夹」上就地重试，
+   * 每次重试都重新读游标（`syncFolderOnce` 每批已落库并推进游标），不会重拉已经进库的批次。
+   * 连接不可用时不在这里硬撑——抛给 bootstrap/syncNow 的账户级重连。
+   */
   private async syncFolder(folder: Folder, limit: number, quiet = false): Promise<void> {
+    let current = folder
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await this.syncFolderOnce(current, limit, quiet)
+      } catch (error) {
+        if (this.stopped || !this.connectionUsable()) throw error
+        const message = error instanceof Error ? error.message : String(error)
+        if (attempt >= FOLDER_RETRIES || !TRANSIENT_ERROR.test(message)) throw error
+        logger.warn(
+          "[sync] folder retry",
+          this.account.email,
+          current.path,
+          attempt + 1,
+          message
+        )
+        await sleep(Math.min(1_000 * 2 ** attempt, 8_000))
+        // 重试前重新读库：断掉的那一轮可能已经把前几批写进去、游标往前推了
+        current = getFolder(folder.id) ?? current
+      }
+    }
+  }
+
+  private async syncFolderOnce(folder: Folder, limit: number, quiet = false): Promise<void> {
     const client = this.client
     if (!client) return
     // quiet 用于兜底轮询：不把状态灯切到「正在同步」，否则每分钟闪一次
@@ -931,6 +1062,13 @@ export class SyncEngine {
         const flush = () => {
           if (batch.length === 0) return
           added += saveIncoming(folder.id, batch)
+          // 每批落库后立刻推进游标：连接在 FETCH 中途断掉时，下次从这一批之后继续，
+          // 不再从文件夹开头重拉（弱网/大邮箱下这是「稳住」的关键）。
+          updateFolderCursor(folder.id, {
+            uidValidity,
+            uidNext,
+            lastSyncedUid: Math.max(maxUid, lastSyncedUid)
+          })
           this.progress = { folder: folder.path, fetched, total: expected }
           this.hooks.emit({ type: "progress", folder: folder.path, fetched, total: expected })
           batch = []

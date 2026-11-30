@@ -28,6 +28,7 @@ colors:
   accent: "#f2f4f7"            # 通用 hover 底色（= row-hover）
   destructive: "#c0362c"
   success: "#127a4e"           # 只给同步状态面板的「已同步」
+  warning: "#9a6700"           # 诊断 / 降级提示的警告态
   border: "#dadee4"            # 结构线：画布外框、浮层描边、控件边框
   table-line: "#e9ebef"        # 列表表格线、阅读器页头分隔、弹窗内部分隔
   row-line: "#e9ebef"          # 列表行之间的横向分割线（与 table-line 同值，2026-11-27 统一）

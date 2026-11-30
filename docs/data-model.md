@@ -51,6 +51,9 @@
 - 附件二进制不落库：`attachments.ts` 把下载结果写到
   `<userData>/attachments/<messageId>/<attachmentId>/<文件名>`，库里只记 `local_path`；
   缓存清理、1GB LRU、预取与取消见 `docs/sync.md` §7.1 / §13，不要在本文重复实现细节。
+- `attachment.cached_at`（迁移 v11）只记「缓存文件写入时间」，用于附件管理页筛选；文件是否真的还在
+  由列表查询时 `cachedFile()` 校验，LRU 删除与懒校验都会把它清空。`local_path` 仍是用户另存的路径，
+  两者是两份文件，不要混用。
 - 内嵌 cid 图在同步时转成 data URL 写进 `body_html`（迁移 v9 / v10）；仍带 `cid:` 的正文说明是旧缓存，
   由启动时的 `bodyBackfillLoop` 重取。
 
@@ -103,4 +106,5 @@
 | v8 | `folder.enabled`：文件夹可见 / 同步开关，历史数据默认全开 |
 | v9 | 内嵌 cid 图改为同步时下载并转 data URL，清掉仍带 `cid:` 的正文 |
 | v10 | 内嵌图上限 2MB → 10MB，清掉仍带 `cid:` 的正文让后台重取 |
+| v11 | `attachment.cached_at`：缓存落盘时间，附件管理页据此筛选已下载；LRU 与懒校验清空 |
 | — | 2026-11-29 | 无 schema 变更：`listMessages` / `searchMessages` 改用 `SUMMARY_COLUMNS` 只取摘要列，不再 `SELECT *` 读整段 `body_html`（切文件夹提速） |

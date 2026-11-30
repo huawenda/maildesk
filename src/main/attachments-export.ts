@@ -4,11 +4,12 @@
  * 这一层只负责「文件怎么落地、怎么交给系统」，IPC 入口只做参数校验与转发，
  * 避免 `ipc/index.ts` 继续堆文件对话框和路径处理。
  */
-import { app, BrowserWindow, dialog, shell } from "electron"
+import { app, BrowserWindow, clipboard, dialog, shell } from "electron"
 import { access, copyFile, mkdir, readFile } from "node:fs/promises"
 import { join } from "node:path"
 import type { AttachmentSaveResult, AttachmentPreviewResult } from "@shared/types"
 import { getAttachment, getMessage, setAttachmentPath } from "./db/messages"
+import { attachmentCachePath } from "./attachments"
 import { downloadAttachment, recordDownloadPath } from "./sync/manager"
 
 /** 批量保存时单张图片预览要读进内存，上限与渲染层提示保持一致。 */
@@ -96,6 +97,26 @@ export async function openAttachment(
   const failure = await shell.openPath(file.path)
   if (!failure) recordDownloadPath(attachmentId, file.path)
   return failure ? { ok: false, error: failure } : { ok: true, path: file.path }
+}
+
+/** 附件管理页：定位本地文件（优先用户保存路径，其次缓存），不依赖下载管理器。 */
+export async function locateAttachment(
+  messageId: string,
+  attachmentId: string,
+  action: "reveal" | "copy"
+): Promise<{ ok: boolean; path?: string }> {
+  const meta = getAttachment(attachmentId)
+  if (!meta) return { ok: false }
+  const candidates: string[] = []
+  if (meta.localPath) candidates.push(meta.localPath)
+  candidates.push(attachmentCachePath(messageId, attachmentId, meta.filename ?? "附件"))
+  for (const path of candidates) {
+    if (!(await exists(path))) continue
+    if (action === "reveal") shell.showItemInFolder(path)
+    else clipboard.writeText(path)
+    return { ok: true, path }
+  }
+  return { ok: false }
 }
 
 export async function saveAllAttachments(

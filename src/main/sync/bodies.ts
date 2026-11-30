@@ -27,6 +27,8 @@ import { bodyChunks } from "./body-chunks"
  */
 
 const BODY_BATCH = 500
+/** 一次正文补齐最多换几轮连接：全部 worker 同时断掉时，重新建连继续处理剩下的块。 */
+const BODY_PASSES = 3
 /**
  * 每块的封数。慢链路上一个块就是一个往返，100 → 200 能把往返数砍一半；
  * 块失败时会自动对半拆开重试，所以不怕单块太大。MAILDESK_BODY_CHUNK 可覆盖。
@@ -301,8 +303,6 @@ export class BodySync {
     list: { id: string; uid: number }[],
     onProgress: (count: number) => void
   ): Promise<number> {
-    const clients = await this.clientsFor()
-    if (clients.length === 0) return 0
     type Chunk = { uids: number[]; tries: number }
     const chunks: Chunk[] = []
     for (let offset = 0; offset < list.length; offset += BODY_CHUNK) {
@@ -342,11 +342,19 @@ export class BodySync {
         }
       }
     }
-    await Promise.all(clients.map((client) => work(client)))
+    // 弱网下所有 worker 可能同时被网关掐断：换一轮新连接继续处理剩下的块，
+    // 而不是把「一封都没下」直接当成结束（否则正文链会停在半路等下次启动）。
+    for (let pass = 0; pass < BODY_PASSES && chunks.length > 0 && !this.ctx.stopped(); pass += 1) {
+      const clients = await this.clientsFor()
+      if (clients.length === 0) break
+      await Promise.all(clients.map((client) => work(client)))
+    }
+    if (chunks.length > 0 && !this.ctx.stopped()) {
+      logger.warn("[sync] body chunks left", folder.path, { messages: chunks.reduce((sum, chunk) => sum + chunk.uids.length, 0) })
+    }
     if (DEBUG) {
       logger.info("[sync] body batch", folder.path, {
         messages: list.length,
-        workers: clients.length,
         fetched: processed,
         ms: Date.now() - startedAt
       })

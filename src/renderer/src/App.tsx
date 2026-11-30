@@ -7,7 +7,9 @@ import { Reader } from "@/components/Reader"
 import { FolderPickerDialog } from "@/components/FolderPickerDialog"
 import { SettingsDialog } from "@/components/SettingsDialog"
 import { SyncStatusDialog } from "@/components/SyncStatusDialog"
+import { ServerDiagnosticsDialog } from "@/components/ServerDiagnosticsDialog"
 import { DocumentTabs } from "@/components/DocumentTabs"
+import { AttachmentsPage } from "@/components/AttachmentsPage"
 import { Sidebar } from "@/components/Sidebar"
 import { TitleBar } from "@/components/TitleBar"
 import { useHotkeys } from "@/lib/hotkeys"
@@ -115,12 +117,17 @@ export default function App() {
     setCloseToTray,
     fitWidth,
     setFitWidth,
+    attachmentPrefetch,
+    setAttachmentPrefetch,
+    attachmentPrefetchMaxMb,
+    setAttachmentPrefetchMaxMb,
     saveError
   } = useSettings()
   const peek = useSidebarPeek(collapsed)
   const { width: listWidth, paneRef: listPaneRef, startResize, reset: resetListWidth } = useListWidth()
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [syncStatusOpen, setSyncStatusOpen] = useState(false)
+  const [diagnosticsOpen, setDiagnosticsOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const [refreshTick, setRefreshTick] = useState(0)
 
@@ -830,10 +837,29 @@ export default function App() {
 
   const activateTab = useCallback((id: string) => {
     tabs.activate(id)
-    if (id === "folder") return
+    if (id === "folder" || id === "attachments") return
     setSelectedId(id)
     setSelectedIds([id])
   }, [])
+
+  /** 附件管理页「打开所属邮件」：按 id 取摘要（不读正文），直接开邮件页签。 */
+  const openMessageById = useCallback(
+    async (id: string) => {
+      try {
+        const summary = await mail.messages.summary(id)
+        if (!summary) {
+          showNotice("邮件已不存在")
+          return
+        }
+        tabs.open(summaryToMessage(summary))
+        setSelectedId(id)
+        setSelectedIds([id])
+      } catch {
+        showNotice("打开邮件失败")
+      }
+    },
+    [tabs, showNotice]
+  )
 
   // 换文件夹 / 进搜索 / 切标签页时回到「文件夹」页签：这几个动作都是导航，不该停在某封邮件的正文里
   useEffect(() => {
@@ -965,6 +991,11 @@ export default function App() {
               if (collapsed) peek.close()
             }}
             onManageFolders={() => setFolderPickerOpen(true)}
+            attachmentsActive={tabs.activeId === "attachments"}
+            onOpenAttachments={() => {
+              tabs.openAttachments()
+              if (collapsed) peek.close()
+            }}
             onSelectLabel={(label) => {
               setActiveLabel((current) => (current === label ? null : label))
               search.setQuery("")
@@ -1007,19 +1038,33 @@ export default function App() {
           <DocumentTabs
             tabs={[
               { id: "folder", label: folderTabLabel, title: folderTabLabel, closable: false, kind: "folder" },
-              ...tabs.tabs.map((tab) => ({
-                id: tab.id,
-                label: tab.subject || "(无主题)",
-                title: tab.subject,
-                closable: true,
-                kind: "mail" as const
-              }))
+              ...tabs.tabs.map((tab) =>
+                tab.kind === "attachments"
+                  ? {
+                      id: "attachments",
+                      label: "附件管理",
+                      title: "附件管理",
+                      closable: true,
+                      kind: "attachments" as const
+                    }
+                  : {
+                      id: tab.message.id,
+                      label: tab.message.subject || "(无主题)",
+                      title: tab.message.subject,
+                      closable: true,
+                      kind: "mail" as const
+                    }
+              )
             ]}
             active={tabs.activeId}
             onActivate={activateTab}
             onClose={closeTab}
           />
-          {activeMessage ? (
+          {tabs.activeId === "attachments" ? (
+            <div className="flex min-h-0 flex-1 flex-col">
+              <AttachmentsPage accounts={accounts} onOpenMessage={openMessageById} />
+            </div>
+          ) : activeMessage ? (
             <div className="flex min-h-0 flex-1">{readerFor(activeMessage, true)}</div>
           ) : (
             <div className="flex min-h-0 flex-1">
@@ -1114,6 +1159,10 @@ export default function App() {
         onFolderCountChange={setFolderCount}
         closeToTray={closeToTray}
         onCloseToTrayChange={setCloseToTray}
+        attachmentPrefetch={attachmentPrefetch}
+        onAttachmentPrefetchChange={setAttachmentPrefetch}
+        attachmentPrefetchMaxMb={attachmentPrefetchMaxMb}
+        onAttachmentPrefetchMaxMbChange={setAttachmentPrefetchMaxMb}
         remoteImages={remoteImages}
         onRemoteImagesChange={setRemoteImages}
         accounts={accounts}
@@ -1121,6 +1170,7 @@ export default function App() {
         version={version}
         onAddAccount={() => openFromSettings(openAddAccount)}
         onOpenSyncStatus={() => openFromSettings(() => setSyncStatusOpen(true))}
+        onOpenDiagnostics={() => openFromSettings(() => setDiagnosticsOpen(true))}
         onOpenFolderPicker={() => openFromSettings(() => setFolderPickerOpen(true))}
         onOpenLogs={() => {
           void mail.app
@@ -1152,6 +1202,13 @@ export default function App() {
         onOpenChange={closeChildDialog(setSyncStatusOpen)}
         events={syncEventLog}
         folderLabel={folderLabelOfPath}
+      />
+
+      <ServerDiagnosticsDialog
+        open={diagnosticsOpen}
+        onOpenChange={closeChildDialog(setDiagnosticsOpen)}
+        accounts={accounts}
+        activeAccountId={activeAccountId}
       />
 
       <FolderPickerDialog

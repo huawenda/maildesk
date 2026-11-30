@@ -3,11 +3,24 @@ import { BrowserWindow, shell } from "electron"
 import { CH } from "@shared/channels"
 import { ipcError } from "@shared/errors"
 import { existsSync } from "node:fs"
-import type { DownloadTask, Folder, SyncEvent, SyncOverview, SyncState, SyncStatus } from "@shared/types"
+import { access } from "node:fs/promises"
+import type {
+  AttachmentListItem,
+  AttachmentListQuery,
+  AttachmentProgress,
+  AttachmentStateEvent,
+  DownloadTask,
+  Folder,
+  SyncEvent,
+  SyncOverview,
+  SyncState,
+  SyncStatus
+} from "@shared/types"
 import { listAccounts } from "../db/accounts"
 import { getFolder, listFolders } from "../db/folders"
 import { getMessageLocator } from "../db/messages"
-import type { CachedAttachment } from "../attachments"
+import { clearAttachmentCached, listAttachments as queryAttachments } from "../db/attachments"
+import { attachmentCachePath, cachedFile, type CachedAttachment } from "../attachments"
 import { SyncEngine } from "./engine"
 
 const engines = new Map<string, SyncEngine>()
@@ -40,9 +53,27 @@ function engineFor(accountId: string): SyncEngine | null {
   if (cached) return cached
   const account = listAccounts().find((item) => item.id === accountId)
   if (!account) return null
-  const engine = new SyncEngine(account, { emit: emitSync })
+  const engine = new SyncEngine(account, {
+    emit: emitSync,
+    emitAttachmentState: broadcastAttachmentState,
+    emitAttachmentProgress: broadcastAttachmentProgress
+  })
   engines.set(accountId, engine)
   return engine
+}
+
+/** 附件状态广播（附件管理页）：所有窗口都收，渲染层按 attachmentId 合并。 */
+export function broadcastAttachmentState(event: AttachmentStateEvent): void {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) win.webContents.send(CH.attachmentsState, event)
+  }
+}
+
+/** 附件进度广播：预取进度与手动下载共用同一通道，靠 source 区分。 */
+export function broadcastAttachmentProgress(progress: AttachmentProgress): void {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) win.webContents.send(CH.attachmentsProgress, progress)
+  }
 }
 
 /** 启动时把所有已配置账户拉起来（缺授权码的会停在 error，不影响别的账户）。 */
@@ -228,6 +259,53 @@ export function prefetchMessageAttachments(messageId: string): void {
     void engine.prefetchMessageAttachments(messageId).catch(() => undefined)
   } catch {
     // 邮件刚被删除/移动时定位不到，忽略即可
+  }
+}
+
+/**
+ * 附件管理页：分页查询 + 缓存文件校验。
+ * `cached_at` 只是标记，LRU 或外部删除会让文件消失；发现文件不在就顺手清标记，页面显示未下载。
+ */
+export async function listAttachments(
+  query: AttachmentListQuery
+): Promise<{ items: AttachmentListItem[]; total: number }> {
+  const page = queryAttachments(query)
+  const items = await Promise.all(
+    page.items.map(async (item) => {
+      let cachedAt = item.cachedAt
+      let localPath = item.localPath
+      if (cachedAt !== null) {
+        const path = attachmentCachePath(item.messageId, item.id, item.filename ?? "附件")
+        if (!(await cachedFile(path))) {
+          cachedAt = null
+          clearAttachmentCached([item.id])
+        }
+      }
+      if (localPath) {
+        try {
+          await access(localPath)
+        } catch {
+          // 用户自己删/移了另存的文件：本次当未下载，不改库（文件可能只是临时不可达）
+          localPath = null
+        }
+      }
+      return { ...item, cachedAt, localPath }
+    })
+  )
+  return { items, total: page.total }
+}
+
+/** 附件管理页的「下载」：走下载管理器（进度、取消、去重都在那里）。 */
+export async function cacheAttachment(
+  messageId: string,
+  attachmentId: string
+): Promise<{ ok: boolean; path?: string; error?: string }> {
+  try {
+    const file = await downloadAttachment(messageId, attachmentId)
+    if (!file) return { ok: false, error: "network: 拉取附件失败，请先同步这封邮件" }
+    return { ok: true, path: file.path }
+  } catch (error) {
+    return { ok: false, error: String(error) }
   }
 }
 

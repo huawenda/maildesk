@@ -105,10 +105,11 @@ Manager (单例)
 全部串行、`await`：
 
 1. `ensureConnected()`
-   - 已连接直接返回；`stopped` 直接返回。
+   - 已连接直接返回；`stopped` 直接返回；**并发调用共用同一次 connect**（`connectPromise`），
+     附件重试 / 重连定时器 / 同步队列同时发现断线时不会开出多条主连接。
    - `openPassword()` 解密；失败 → `auth` 错误，本轮结束。
    - `new ImapFlow(buildImapOptions(...))`，挂 `error` / `close` / `exists` 监听，`client.connect()`。
-   - 连接参数：15s 连接/问候超时、120s socket 超时、`autoIdleDelay: 5s`。
+   - 连接参数：30s 连接/问候超时、120s socket 超时、`autoIdleDelay: 5s`。
 2. `reconcileAccount("bootstrap")`
    - **必须先对账再增量**：网页版移动过的邮件靠对账按 `Message-ID` 认领本地旧行，
      顺序反了会变成「插一行新邮件 + 删掉旧行」，正文缓存和已读态都会丢。
@@ -119,12 +120,13 @@ Manager (单例)
    - 单个文件夹失败只记日志，继续下一个（`syncAll` 内 try/catch）。
 4. `openInboxForIdle()`：`mailboxOpen(INBOX)`，imapflow 5 秒空闲后自动进 IDLE。
 5. `lastSyncAt = Date.now()` → `setState("idling")`。
-6. `startPolling()`（60s）、`startReconcileTimer()`（3min）只注册定时器，不立即执行。
+6. `startPolling()`（60s）、`startReconcileTimer()`（3min）、`startHealthWatch()`（30s）只注册定时器，不立即执行。
 7. `finally`：`startBackfill()` 启动后台维护链（见第 8 节）。
 
 失败处理：外层 try/catch → `recover("bootstrap", error)`：
-- 连接已建立 → 状态置 `error`，但保留连接并启动轮询/对账，下一轮自愈；
-- 连接没建立 → `scheduleReconnect()` 指数退避（2s 起，4s、8s…最多 60s；`failures` 先自增再算 `1000 * 2 ** failures`）。
+- 连接**可用** → 状态置 `error`，保留连接并启动轮询/对账/健康检查，下一轮自愈；
+- 连接**不可用**（含半开 socket）→ `dropDeadConnection()` 置空并 `scheduleReconnect()` 指数退避
+  （2s、4s、8s…最多 60s，不限重试次数）；`failures >= 3` 才把状态标成「连接中断，正在重试」。
 
 ## 6. 常规增量（`syncFolder`）
 
@@ -140,7 +142,8 @@ Manager (单例)
 5. 一次 `FETCH from:*` 取 `ENVELOPE / FLAGS / INTERNALDATE / SIZE / BODYSTRUCTURE / To / Cc`。
    - 每 50 封（`BATCH_SIZE`）`saveIncoming` 落库并推 `progress` 事件；
      这一批 upsert 包在**一个事务**里（`db/index.ts` 的 `transaction()`），要么整批进要么整批丢，
-     也省掉逐条提交的 fsync 开销。
+     也省掉逐条提交的 fsync 开销。**每批落库后立刻推进 `lastSyncedUid`**（`updateFolderCursor`）：
+     连接在 FETCH 中途断掉时，下一次从这一批之后继续，不再从文件夹开头重拉。
    - `setMessageBody`（正文 + 附件元数据）同样在事务里写：先 `UPDATE message` 再重建 `attachment`，
      中途失败不会留下「正文有了、附件没了」的半截状态。
    - `To/Cc` 必须取原始头：QQ 的 ENVELOPE 只给地址本地部分。
@@ -155,6 +158,11 @@ Manager (单例)
    超过就 `kickBodyBackfill()` 交给后台正文链（见第 7 节），**不阻塞「已同步」与下一个文件夹**。
 9. 内联取正文后补发 `messages { added: 0, bodiesDone: true }` 让摘要/附件标记刷新。
    `added: 0` 不触发托盘通知，避免重复弹窗。
+
+**断流重试**：`syncFolder` 外面包了一层重试（`syncFolderOnce` 是单次实现）——连接仍可用、
+错误属于 timeout/socket/closed 这类瞬时故障时，同一文件夹最多就地重试 3 次（1s、2s、4s 退避），
+每次重试前重新读库里的游标，从断点之后继续；连接不可用则直接抛出，交给账户级重连，
+`syncAll` / `pollFolders` 也不会拿死连接继续试剩下的文件夹。
 
 ## 7. 正文与内嵌图（`fetchBodies`）
 
@@ -188,8 +196,10 @@ Manager (单例)
     服务端拒绝并发会话时 connect 失败 → 只记日志并退回主连接，不影响同步。
     `MAILDESK_BODY_CONCURRENCY=1` 可强制单连接。
   - **worker 保活与速死**（2026-11-29）：正文连接空闲时每 `BODY_KEEPALIVE_MS=60s` 发一次 `NOOP`，
-    `socketTimeout` 单独设成 `BODY_SOCKET_TIMEOUT=40s`（公司网关 2~3 分钟就回收空闲会话，等满 120s 太亏）；
-    块失败会把块**对半拆开重排**（最多重试两次），坏连接立刻换成新连接。
+    `socketTimeout` 单独设成 `BODY_SOCKET_TIMEOUT=90s`（公司网关 2~3 分钟回收空闲会话，
+    空闲靠 NOOP 保活；40s 对弱网/大正文块太激进，2026-11-30 改回 90s，稳定优先）；
+    块失败会把块**对半拆开重排**（最多重试两次），坏连接立刻换成新连接；
+    一轮里所有 worker 同时被掐断时，最多换 3 轮连接继续处理剩下的块（`BODY_PASSES`）。
   - **结构复用**（2026-11-29）：`syncFolder` 头部那一轮 FETCH 已经带回 BODYSTRUCTURE，
     交给 `BodySync.seed(folderId, items)` 暂存；正文链按块取结构时优先用掉，省掉每块一次结构往返
     （上限 5000 条兜底，历史回溯批次没有结构、照常 fetch）。
@@ -221,8 +231,21 @@ Manager (单例)
 - **不在 `schedule()` 队列里**：附件下载走独立连接（`ensureWorkerClient(BODY_CONCURRENCY)`，
   连不上退回主连接），不会被正文补齐/历史回溯堵住；`attachmentJobs` 按 attachmentId 去重，
   预取与手动保存共用同一次下载，进度监听器按调用方各自挂。
-- **预取**：`messagesGet`（打开邮件）之后调 `prefetchMessageAttachments`，逐个下载该邮件的附件
-  （**单个附件** >200MB 跳过，不是按整封邮件体积判断）。预取静默：不推进度、不进下载管理器。
+- **预取**：`messagesGet`（打开邮件）之后调 `prefetchMessageAttachments`，逐个下载该邮件的附件。
+  预取受设置控制：`setting.attachmentPrefetch`（默认 `true`）关闭时整段跳过；
+  上限 `setting.attachmentPrefetchMaxMb`（1 MB / 10 MB / `0`＝无上限，默认 `0`）
+  按**单个附件**判断，超过就跳过，不是按整封邮件体积；服务器单附件最大 40 MB，
+  所以「无上限」实际等同 40 MB。手动保存 / 打开 / 预览不受这两项限制。
+  预取与手动下载共用 `download()`，但预取静默：不进下载管理器；进度仍会以
+  `source: "prefetch"` 推 `attachments:progress`（阅读器过滤掉，附件管理页用它显示「预下载中」）。
+- **缓存标记**：`download()` 命中缓存或 `streamToFile` 成功后写 `attachment.cached_at`；
+  `pruneAttachmentCache()` 返回被删附件 id，调用方清标记；列表查询还会用 `cachedFile()` 懒校验。
+  状态事件（`attachments:state`）在开始与结束时广播 `prefetching / downloading / cached / error`。
+  预取静默：不进下载管理器；进度仍以 `source: "prefetch"` 广播（阅读器过滤，附件管理页用它显示进度）。
+- **断流重试**（2026-11-30）：附件下载整段重试，最多 5 次（1s、2s、4s、8s 退避）。
+  `socket / timeout / closed / stalled` 这类瞬时错误会重下整段（IMAP part 没有简单的断点续传；
+  速度让位于稳定），重试前把进度回到 0 并重新 `ensureConnected` + 取可用 worker 连接；
+  取消（用户点 ×）不重试。60s 无新字节的 `ATTACHMENT_STALL_MS` 现在也走重试而不是静默失败。
 - 保存/打开/预览：一律先查缓存。命中时保存是 `copyFile`、打开是 `shell.openPath(缓存文件)`、
   预览是 `readFile` → data URL，都不再联网。
 
@@ -307,11 +330,19 @@ Manager (单例)
 
 - **IDLE**：`openInboxForIdle` 让 INBOX 保持选中；imapflow `autoIdleDelay: 5s`。
   `exists` 事件（仅收件箱）→ `schedule(syncFolder(inbox, FIRST_SYNC_LIMIT))` → 回到 IDLE。
-- **60s 兜底轮询**：QQ 实测不主动推新邮件，只有再次 SELECT 才回 EXISTS；
-  轮询走队列，`quiet = true`（不把状态灯切到「正在同步」）。
+- **60s 兜底轮询**：对所有「已启用且同步过」（`uidValidity` 非空）的文件夹各做一次常规增量
+  `syncFolder(folder, quiet = true)`，只从各自游标往后取新 UID，不枚举 `1:*`；
+  QQ 实测不主动推新邮件，只有再次 SELECT 才回 EXISTS，所以除了 IDLE 还要这层兜底。
+  轮询走队列；`quiet = true` 不把状态灯切到「正在同步」；单个文件夹失败只记日志；
+  循环结束再 `openInboxForIdle()` 回到 IDLE。删除 / 移动 / 已读这类旧邮件的变化仍由对账兜底。
+- **主连接健康检查**（30s）：半开 socket 不会触发 `close`，定时检查 `client.usable`，
+  不可用就 `dropDeadConnection()`（置空 + 退避重连）；轮询、对账、同步循环在每次操作前也做同样的检查，
+  不会拿死连接反复失败。
 - **3min 对账**：见第 10 节；走队列。
-- **重连**：`close`/`error` → `client = null` → `scheduleReconnect`；
-  失败次数映射 1s、2s、4s…最多 60s；连续 3 次失败状态变 `error: 连接中断，正在重试`。
+- **重连**：`close` / `error` → 只清理「属于当前 client 的引用」→ `scheduleReconnect()`；
+  `ensureConnected()` 发现 `client.usable === false` 也会先丢弃再重连。
+  失败次数映射 2s、4s、8s…最多 60s，**不限次数**；连续 3 次失败状态变 `error: 连接中断，正在重试`。
+  重连成功后重新跑 bootstrap（对账 + syncAll），每批已落库的游标让首轮不会从头再来。
 - bootstrap 成功进入 `idling` 后注册定时器；`syncNow` 失败收尾与 `recover()` 在 `error` 状态下也会补注册轮询/对账。`stop()` 会清空定时器与连接。
 
 ## 12. 本地操作（服务器先行）
@@ -329,6 +360,10 @@ Manager (单例)
 ## 13. 附件
 
 - 元数据在解析正文时写入 `attachment`（含 part 号）；二进制不入库。
+- 预取（打开邮件后静默下载）受 `attachmentPrefetch` / `attachmentPrefetchMaxMb` 两个设置控制，
+  关闭或单个附件超过上限就不预取，见 §7.1。
+- `attachment.cached_at` 是附件管理页的「已下载」依据：下载成功写入，LRU prune 与列表懒校验清空；
+  `local_path`（用户另存路径）不参与 LRU。
 - 下载：`downloadAttachment` 有 part 直接 `client.download(uid, part)`；
   老数据没 part 才 `fetchOne` 查 BODYSTRUCTURE 兜底。
 - 进度：约 120ms 节流推 `attachments:progress`；DownloadTask 会话内保留最近 20 条。
@@ -432,6 +467,8 @@ FTS5 的触发器挂在 `message` 的 INSERT/DELETE/UPDATE 上；删文件夹必
 - `MAILDESK_SELFTEST` 跑的是 `out/main`，**先 `npm run build` 再跑**，否则测的是旧包。
 - 主进程有单实例锁：跑自检/截图前先停 dev，否则新实例静默退出。
 - 自检会往库里写测试账户，跑完记得清理（或用 `MAILDESK_DATA_DIR`）。
+- **服务器健康诊断**（设置 → 同步）不是自检：它走标准 IMAP、只读、不写库，结果写 `logs/diagnostics-*.log|json`；
+  具体检查项与报告字段见 `docs/diagnostics.md`。
 
 ## 19. 已知坑与未做
 
@@ -489,3 +526,8 @@ FTS5 的触发器挂在 `message` 的 INSERT/DELETE/UPDATE 上；删文件夹必
 | 2026-11-28 | 新增加密方式 `starttls-insecure`（强制 STARTTLS 升级 + 跳过证书校验，给公司自签名证书用）；§4.2 补五种 security 的传输 / doSTARTTLS / 证书校验对照表 |
 | 2026-11-28 | 按实现审计修正文档：退避从 2s 起、回溯每批 500、UIDVALIDITY 先重拉窗口、bodiesDone 每批发、附件预取按单附件 200MB 判断、定时器注册时机、`folder.total_count` 与服务端 STATUS 的关系、`MAILDESK_IMAP_OP` 补全 |
 | 2026-11-29 | 正文链提速：并发 3 → 5（上限 6）、每块 100 → 200（`MAILDESK_BODY_CHUNK`）；worker 空闲每 60s 发 `NOOP` 保活、`socketTimeout` 120s → 40s、坏块对半拆开重试两次；`syncFolder` 刚取到的 BODYSTRUCTURE 通过 `BodySync.seed()` 复用，省掉每块一次结构往返 |
+| 2026-11-30 | 60s 轮询范围从「仅收件箱」扩大到所有已启用且同步过的文件夹（`pollInbox` → `pollFolders`，逐箱子隔离失败）；收件箱/其他文件夹的首屏窗口统一走 `syncLimit()` |
+| 2026-11-30 | 附件预取改为可配置：`attachmentPrefetch`（默认开）/ `attachmentPrefetchMaxMb`（默认 0=无上限，可选 1 / 10 / 0）替代写死的 200MB；两项设置补进 `settingsSchema`（连同此前漏掉的 `fitWidth`） |
+| 2026-11-30 | 附件管理页：`attachment.cached_at`（迁移 v11）、下载/缓存命中写标记、LRU 与列表懒校验清标记；预取增加 `attachments:state` 状态事件与 `source: "prefetch"` 进度；新增 `attachments:list / download / locate` |
+| 2026-11-30 | 弱网稳定优先：主连接 30s 健康检查（半开 socket 自愈）、`usable` 检查贯穿轮询/对账/同步循环；`syncFolder` 每批落库即推进游标并在瞬时错误上就地重试 3 次；附件下载整段重试 5 次（含 stalled）；正文链换 3 轮连接继续剩余块；worker `socketTimeout` 40s → 90s、连接/问候超时 15s → 30s |
+| 2026-11-30 | 新增服务器健康诊断（`net/diagnostics.ts`，设置 → 同步入口）：15 阶段只读体检 + `.log`/`.json` 报告，覆盖 DNS/TCP/TLS 证书/登录/能力/文件夹/STATUS/SELECT/NOOP 抖动/FETCH/传输/QUOTA/额外会话；详见 `docs/diagnostics.md` |

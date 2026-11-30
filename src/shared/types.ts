@@ -87,6 +87,147 @@ export interface AttachmentProgress {
   loaded: number
   /** 解码后的总字节数，拿不到时为 null */
   total: number | null
+  /** 预取（打开邮件时的静默下载）还是用户手动下载；不传视为 manual */
+  source?: "manual" | "prefetch"
+}
+
+/** 附件管理页的一行（附件 + 所属邮件 + 文件夹/账户） */
+export interface AttachmentListItem {
+  id: string
+  messageId: string
+  filename: string | null
+  mime: string | null
+  size: number | null
+  subject: string | null
+  fromName: string | null
+  fromAddr: string | null
+  sentAt: number | null
+  folderId: string
+  folderName: string
+  folderRole: string | null
+  accountId: string
+  accountEmail: string
+  /** 缓存文件写入时间；null = 未缓存 */
+  cachedAt: number | null
+  /** 用户保存/另存为的路径 */
+  localPath: string | null
+}
+
+export type AttachmentListStatus = "all" | "downloaded" | "missing"
+
+export interface AttachmentListQuery {
+  q?: string
+  status?: AttachmentListStatus
+  accountId?: string
+  offset: number
+  limit: number
+  sort?: "time" | "size" | "name"
+  direction?: "asc" | "desc"
+}
+
+/** 附件状态变化（主进程 → 渲染层）：预取/下载开始与结束 */
+export interface AttachmentStateEvent {
+  attachmentId: string
+  messageId: string
+  status: "prefetching" | "downloading" | "cached" | "error"
+  /** 已缓存/已保存时的路径，供行内直接展示 */
+  path?: string
+}
+
+/** 服务器健康诊断（通用 IMAP 体检，不绑定具体服务商） */
+export type DiagnosticStatus = "ok" | "warn" | "fail" | "skip"
+
+export interface DiagnosticDetail {
+  label: string
+  value: string
+}
+
+export interface DiagnosticCheck {
+  id: string
+  /** 结果卡片分组：连接链路 / IMAP 服务 / 文件夹 / 性能 / 并发 */
+  group: string
+  label: string
+  status: DiagnosticStatus
+  ms?: number
+  summary: string
+  details?: DiagnosticDetail[]
+}
+
+export interface DiagnosticFeature {
+  id: string
+  label: string
+  supported: boolean
+  /** 扩展的取值（AUTH 机制、APPENDLIMIT、THREAD 算法等） */
+  value?: string
+}
+
+export interface DiagnosticLatency {
+  samples: number[]
+  min: number | null
+  avg: number | null
+  max: number | null
+  /** 相邻样本差值的平均值，越小越稳 */
+  jitter: number | null
+  failures: number
+}
+
+export interface DiagnosticThroughput {
+  bytes: number
+  ms: number
+  bytesPerSecond: number
+  part: string
+  filename?: string
+}
+
+export interface DiagnosticReport {
+  generatedAt: number
+  durationMs: number
+  canceled?: boolean
+  account: {
+    id: string
+    email: string
+    displayName: string | null
+    host: string
+    port: number
+    security: string
+    username: string
+  }
+  environment: {
+    appVersion: string
+    electron: string
+    node: string
+    chrome: string
+    platform: string
+    arch: string
+    osRelease: string
+    timezone: string
+    locale: string
+    /** 与同步链路相关的连接参数快照，方便对照日志 */
+    connection: {
+      connectionTimeout: number
+      greetingTimeout: number
+      socketTimeout: number
+      bodySocketTimeout: number
+      bodyConcurrency: number
+    }
+  }
+  checks: DiagnosticCheck[]
+  capabilities: string[]
+  features: DiagnosticFeature[]
+  latency: DiagnosticLatency | null
+  throughput: DiagnosticThroughput | null
+  summary: { ok: number; warn: number; fail: number; skip: number }
+  logPath: string
+  jsonPath: string
+}
+
+/** 诊断进度（主进程 → 渲染层）：阶段开始/结束，附带刚完成的检查 */
+export interface DiagnosticProgress {
+  stage: string
+  label: string
+  index: number
+  total: number
+  check?: DiagnosticCheck
 }
 
 export interface Attachment {
@@ -167,6 +308,10 @@ export interface Settings {
   closeToTray: boolean
   /** 阅读器「适配宽度」：宽邮件按阅读区宽度整体等比缩小（默认关闭，保持原版式） */
   fitWidth: boolean
+  /** 打开邮件后是否在后台静默预下载附件（默认开启，点保存时不用等） */
+  attachmentPrefetch: boolean
+  /** 预下载单个附件的上限（MB）；0 表示不限制（服务器单附件最大 40 MB） */
+  attachmentPrefetchMaxMb: number
 }
 
 export type TestResult =
@@ -297,6 +442,8 @@ export interface MailApi {
     /** 一次返回该文件夹全部邮件：连接上账户就全量下载，不做渐进式分页。 */
     list(folderId: string): Promise<MessageSummary[]>
     get(id: string): Promise<MessageDetail>
+    /** 按 id 取摘要（不含正文），附件管理页「打开所属邮件」用 */
+    summary(id: string): Promise<MessageSummary | null>
     setRead(ids: string[], read: boolean): Promise<void>
     setFlagged(ids: string[], flagged: boolean): Promise<void>
     /** 移动到指定文件夹：服务端 MOVE，本地行原地改 folder/uid，正文缓存不丢。 */
@@ -327,6 +474,31 @@ export interface MailApi {
     clearDownloads(): Promise<number>
     /** 下载列表变化；返回取消订阅函数。 */
     onDownloads(cb: (tasks: DownloadTask[]) => void): () => void
+    /** 附件管理页：按筛选条件分页查询（只含启用文件夹）。 */
+    list(query: AttachmentListQuery): Promise<{ items: AttachmentListItem[]; total: number }>
+    /** 按需下载到缓存（走下载管理器，有进度、可取消）。 */
+    download(
+      messageId: string,
+      attachmentId: string
+    ): Promise<{ ok: boolean; path?: string; error?: string }>
+    /** 定位本地文件：reveal = 在资源管理器显示，copy = 复制路径。 */
+    locate(
+      messageId: string,
+      attachmentId: string,
+      action: "reveal" | "copy"
+    ): Promise<{ ok: boolean; path?: string }>
+    /** 附件状态（预取/下载开始与结束）；返回取消订阅函数。 */
+    onState(cb: (event: AttachmentStateEvent) => void): () => void
+  }
+  diagnostics: {
+    /** 对指定账户跑一次完整服务器健康诊断（会写入日志目录，返回结构化报告） */
+    run(accountId: string): Promise<DiagnosticReport>
+    /** 取消正在跑的诊断；返回是否真的有任务被取消 */
+    cancel(): Promise<boolean>
+    /** 诊断进度；返回取消订阅函数 */
+    onProgress(cb: (progress: DiagnosticProgress) => void): () => void
+    /** 复制文本到系统剪贴板（诊断报告用） */
+    copyText(text: string): Promise<boolean>
   }
   search: {
     query(q: string, opts?: SearchOptions): Promise<MessageSummary[]>

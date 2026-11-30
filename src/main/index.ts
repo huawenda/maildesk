@@ -231,8 +231,17 @@ app.whenReady().then(() => {
   // 数据库在窗口之前就绪：渲染进程首帧就会请求 accounts/settings。
   openDb(process.env.MAILDESK_DATA_DIR ?? app.getPath("userData"))
   registerIpc()
-  // 附件缓存按 LRU 收一次上限（默认 1GB），上次异常退出留下的半截 .part 也一并清掉
-  void import("./attachments").then(({ pruneAttachmentCache }) => pruneAttachmentCache())
+  // 附件缓存按 LRU 收一次上限（默认 1GB），上次异常退出留下的半截 .part 也一并清掉；
+  // 删掉的文件要同步清 attachment.cached_at，附件管理页才不会把已 LRU 的附件当成已下载。
+  void import("./attachments").then(async ({ pruneAttachmentCache, backfillCacheFlags }) => {
+    const removed = await pruneAttachmentCache()
+    if (removed.length > 0) {
+      const { clearAttachmentCached } = await import("./db/attachments")
+      clearAttachmentCached(removed.map((item) => item.attachmentId))
+    }
+    // 迁移 v11 前的老缓存没有 cached_at，补扫一次（只跑一遍）
+    await backfillCacheFlags()
+  })
 
   if (process.env.MAILDESK_SELFTEST) {
     runSelfTest()

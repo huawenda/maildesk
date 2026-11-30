@@ -4,6 +4,12 @@ import { mkdir, readdir, rename, rm, stat, utimes } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { Readable } from "node:stream"
 import { pipeline } from "node:stream/promises"
+import {
+  attachmentsWithoutCacheFlag,
+  isAttachmentCacheBackfilled,
+  markAttachmentCacheBackfilled,
+  setAttachmentCached
+} from "./db/attachments"
 
 /**
  * 附件本地缓存（对齐 Foxmail 的做法：后台先落盘，点保存只是拷文件）。
@@ -97,6 +103,8 @@ interface CacheEntry {
   path: string
   size: number
   mtime: number
+  messageId: string
+  attachmentId: string
 }
 
 async function collectEntries(): Promise<CacheEntry[]> {
@@ -126,7 +134,9 @@ async function collectEntries(): Promise<CacheEntry[]> {
         const path = join(dir, name)
         try {
           const info = await stat(path)
-          if (info.isFile()) entries.push({ path, size: info.size, mtime: info.mtimeMs })
+          if (info.isFile()) {
+            entries.push({ path, size: info.size, mtime: info.mtimeMs, messageId, attachmentId })
+          }
         } catch {
           // 并发删除时会拿不到，忽略
         }
@@ -136,15 +146,45 @@ async function collectEntries(): Promise<CacheEntry[]> {
   return entries
 }
 
-/** 超上限就按 mtime 从旧到新删；启动后与每次下载完成后各跑一次（成本是几次 readdir）。 */
-export async function pruneAttachmentCache(limit = CACHE_LIMIT): Promise<void> {
+/**
+ * 超上限就按 mtime 从旧到新删；启动后与每次下载完成后各跑一次（成本是几次 readdir）。
+ * 返回被删掉的文件所属的附件 id，调用方据此清 `attachment.cached_at`（LRU 删了文件但库里还标着已下载）。
+ */
+export async function pruneAttachmentCache(
+  limit = CACHE_LIMIT
+): Promise<{ messageId: string; attachmentId: string }[]> {
   const entries = await collectEntries()
   let total = entries.reduce((sum, entry) => sum + entry.size, 0)
-  if (total <= limit) return
+  if (total <= limit) return []
   entries.sort((a, b) => a.mtime - b.mtime)
+  const removed = new Map<string, { messageId: string; attachmentId: string }>()
   for (const entry of entries) {
-    if (total <= limit) return
+    if (total <= limit) break
     await rm(entry.path, { force: true }).catch(() => undefined)
     total -= entry.size
+    removed.set(entry.attachmentId, {
+      messageId: entry.messageId,
+      attachmentId: entry.attachmentId
+    })
   }
+  return [...removed.values()]
+}
+
+/**
+ * 迁移 v11 之前缓存的附件没有 `cached_at`：启动时补扫一次，否则老缓存会全部显示「未下载」。
+ * 用 `setting.attachmentCacheV1` 标记只跑一次；文件不在的不改动（本来就该是未下载）。
+ */
+export async function backfillCacheFlags(): Promise<number> {
+  if (isAttachmentCacheBackfilled()) return 0
+  const rows = attachmentsWithoutCacheFlag()
+  let repaired = 0
+  for (const row of rows) {
+    const path = attachmentCachePath(row.message_id, row.id, row.filename ?? "附件")
+    if (await cachedFile(path)) {
+      setAttachmentCached(row.id, Date.now())
+      repaired += 1
+    }
+  }
+  markAttachmentCacheBackfilled()
+  return repaired
 }

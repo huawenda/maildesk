@@ -1,11 +1,14 @@
-import { app, BrowserWindow, ipcMain, shell } from "electron"
+import { app, BrowserWindow, clipboard, ipcMain, shell } from "electron"
 import { z, type ZodType } from "zod"
 import { CH } from "@shared/channels"
 import { ipcError } from "@shared/errors"
 import {
   accountInputSchema,
   accountPatchSchema,
+  attachmentListQuerySchema,
+  attachmentLocateSchema,
   attachmentRefSchema,
+  diagnosticsCopySchema,
   idSchema,
   listQuerySchema,
   searchQuerySchema,
@@ -14,10 +17,17 @@ import {
 import type { Account, TestResult } from "@shared/types"
 import { listAccounts, createAccount, updateAccount, removeAccount } from "../db/accounts"
 import { dropMessageCaches } from "../attachments"
-import { saveAttachmentTo, previewAttachment, openAttachment, saveAllAttachments } from "../attachments-export"
+import {
+  saveAttachmentTo,
+  previewAttachment,
+  openAttachment,
+  saveAllAttachments,
+  locateAttachment
+} from "../attachments-export"
 import { listFolders, setFolderSelection } from "../db/folders"
 import {
   getMessage,
+  getMessageSummary,
   needsBody,
   listMessages,
   messageIdsInAccount,
@@ -28,6 +38,7 @@ import {
 } from "../db/messages"
 import { getSettings, setSettings } from "../db/settings"
 import { probeImap } from "../net/probe"
+import { cancelDiagnostics, runDiagnostics } from "../net/diagnostics"
 import {
   cancelAttachmentDownload,
   clearAttachmentDownloads,
@@ -43,6 +54,8 @@ import {
   reconnectAccount,
   syncNow,
   prefetchMessageAttachments,
+  cacheAttachment,
+  listAttachments,
   syncOverview,
   syncStatus
 } from "../sync/manager"
@@ -203,6 +216,11 @@ export function registerIpc(): void {
     return next
   })
 
+  // 附件管理页「打开所属邮件」：只取摘要，不为一封跨文件夹的信读整段 body_html
+  ipcMain.handle(CH.messagesSummary, (_event, raw: unknown) =>
+    getMessageSummary(parse(idSchema, raw))
+  )
+
   // 本地先落地（界面立刻变），再推服务器；断线时进队列，下次对账前补发
   ipcMain.handle(CH.messagesSetRead, (_event, raw: unknown) => {
     const payload = parse(readPayloadSchema, raw)
@@ -255,6 +273,19 @@ export function registerIpc(): void {
   )
   ipcMain.handle(CH.attachmentsReveal, (_event, raw: unknown) => revealAttachment(parse(idSchema, raw)))
 
+  // 附件管理页：分页查询（只含启用文件夹）+ 按需下载 + 定位本地文件
+  ipcMain.handle(CH.attachmentsList, (_event, raw: unknown) =>
+    listAttachments(parse(attachmentListQuerySchema, raw))
+  )
+  ipcMain.handle(CH.attachmentsDownload, (_event, raw: unknown) => {
+    const { messageId, attachmentId } = parse(attachmentRefSchema, raw)
+    return cacheAttachment(messageId, attachmentId)
+  })
+  ipcMain.handle(CH.attachmentsLocate, async (_event, raw: unknown) => {
+    const { messageId, attachmentId, action } = parse(attachmentLocateSchema, raw)
+    return locateAttachment(messageId, attachmentId, action)
+  })
+
   ipcMain.handle(CH.searchQuery, (_event, raw: unknown) => {
     const { q, opts } = parse(searchQuerySchema, raw)
     return searchMessages(q, opts)
@@ -269,4 +300,18 @@ export function registerIpc(): void {
 
   ipcMain.handle(CH.settingsGet, () => getSettings())
   ipcMain.handle(CH.settingsSet, (_event, raw: unknown) => setSettings(parse(settingsPatchSchema, raw)))
+
+  ipcMain.handle(CH.diagnosticsRun, (_event, raw: unknown) => {
+    const accountId = parse(idSchema, raw)
+    return runDiagnostics(accountId, (progress) => {
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (!win.isDestroyed()) win.webContents.send(CH.diagnosticsProgress, progress)
+      }
+    })
+  })
+  ipcMain.handle(CH.diagnosticsCancel, () => cancelDiagnostics())
+  ipcMain.handle(CH.diagnosticsCopy, (_event, raw: unknown) => {
+    clipboard.writeText(parse(diagnosticsCopySchema, raw))
+    return true
+  })
 }

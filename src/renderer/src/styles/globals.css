@@ -21,6 +21,8 @@
   --color-destructive-foreground: var(--destructive-foreground);
   /* 成功/空闲完成态（同步状态面板的「已同步」） */
   --color-success: var(--success);
+  /* 警告态（诊断 / 降级提示）：能继续用，但需要关注 */
+  --color-warning: var(--warning);
   --color-border: var(--border);
   /* 列表内部的表格线（列头、列分隔、组头、行分隔）统一用这一个 token，不再用 border 的透明度分档 */
   --color-table-line: var(--table-line);
@@ -73,6 +75,8 @@
   --destructive-foreground: #ffffff;
   /* 「已同步」状态用绿色；只给同步状态面板，不当通用成功色到处用 */
   --success: #127a4e;
+  /* 警告态：证书不受信、部分检查失败这类「能用但要注意」的状态 */
+  --warning: #9a6700;
   --border: #dadee4;
   --table-line: #e9ebef;
   --row-line: #e9ebef;

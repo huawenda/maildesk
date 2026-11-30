@@ -31,7 +31,10 @@ export const settingsSchema = z.object({
   stickyGroupHeaders: z.boolean(),
   showTimeNonCompact: z.boolean(),
   folderCount: z.enum(["unread", "total"]),
-  closeToTray: z.boolean()
+  closeToTray: z.boolean(),
+  fitWidth: z.boolean(),
+  attachmentPrefetch: z.boolean(),
+  attachmentPrefetchMaxMb: z.number().int().min(0).max(1024)
 })
 
 export const settingsPatchSchema = settingsSchema.partial()
@@ -56,3 +59,19 @@ export const attachmentRefSchema = z.object({
   messageId: idSchema,
   attachmentId: idSchema
 })
+
+export const attachmentListQuerySchema = z.object({
+  q: z.string().trim().max(200).optional(),
+  status: z.enum(["all", "downloaded", "missing"]).optional(),
+  accountId: idSchema.optional(),
+  offset: z.number().int().min(0).max(1_000_000),
+  limit: z.number().int().min(1).max(500),
+  sort: z.enum(["time", "size", "name"]).optional(),
+  direction: z.enum(["asc", "desc"]).optional()
+})
+
+export const attachmentLocateSchema = attachmentRefSchema.extend({
+  action: z.enum(["reveal", "copy"])
+})
+
+export const diagnosticsCopySchema = z.string().max(2_000_000)

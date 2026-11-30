@@ -26,6 +26,8 @@ export function useSettings() {
   const [closeToTray, setCloseToTray] = useState<boolean>(false)
   // 阅读器「适配宽度」：localStorage 镜像一份，首帧不闪
   const [fitWidth, setFitWidth] = useState<boolean>(() => readStored("maildesk.fitWidth", false))
+  const [attachmentPrefetch, setAttachmentPrefetch] = useState<boolean>(true)
+  const [attachmentPrefetchMaxMb, setAttachmentPrefetchMaxMb] = useState<number>(0)
 
   const ready = useRef(false)
 
@@ -47,6 +49,8 @@ export function useSettings() {
         setFolderCount(settings.folderCount)
         setCloseToTray(settings.closeToTray)
         setFitWidth(settings.fitWidth)
+        setAttachmentPrefetch(settings.attachmentPrefetch)
+        setAttachmentPrefetchMaxMb(settings.attachmentPrefetchMaxMb)
       })
       .catch(() => undefined)
       .finally(() => {
@@ -122,6 +126,16 @@ export function useSettings() {
     persist({ closeToTray })
   }, [closeToTray, persist])
 
+  useEffect(() => {
+    if (!ready.current) return
+    persist({ attachmentPrefetch })
+  }, [attachmentPrefetch, persist])
+
+  useEffect(() => {
+    if (!ready.current) return
+    persist({ attachmentPrefetchMaxMb })
+  }, [attachmentPrefetchMaxMb, persist])
+
   return {
     density,
     setDensity,
@@ -147,6 +161,10 @@ export function useSettings() {
     setFitWidth,
     closeToTray,
     setCloseToTray,
+    attachmentPrefetch,
+    setAttachmentPrefetch,
+    attachmentPrefetchMaxMb,
+    setAttachmentPrefetchMaxMb,
     saveError
   }
 }

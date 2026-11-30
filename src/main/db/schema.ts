@@ -155,5 +155,10 @@ export const MIGRATIONS: string[] = [
   `
   UPDATE message SET body_text = NULL, body_html = NULL
   WHERE body_html LIKE '%cid:%';
+  `,
+  // v11：附件管理页需要在 SQL 里筛选下载状态。缓存目录是确定性的，但「文件是否还在」
+  // 只有 fs 知道，所以记一个写入时间；LRU 清缓存与列表懒校验会把它清空。
+  `
+  ALTER TABLE attachment ADD COLUMN cached_at INTEGER;
   `
 ]

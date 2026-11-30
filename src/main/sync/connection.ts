@@ -37,8 +37,9 @@ export function buildImapOptions(
     auth: { user: target.username, pass: password },
     clientInfo: { name: "MailDesk", version: app.getVersion(), vendor: "local" },
     logger: false,
-    connectionTimeout: 15_000,
-    greetingTimeout: 15_000,
+    // 弱网/企业 VPN 的首包与握手经常要十几秒，15s 会在「其实能连上」的网络里误判超时
+    connectionTimeout: 30_000,
+    greetingTimeout: 30_000,
     socketTimeout: 120_000,
     tls: { rejectUnauthorized: verify, servername: target.host },
     ...overrides

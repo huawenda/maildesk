@@ -13,7 +13,10 @@ export const DEFAULT_SETTINGS: Settings = {
   showTimeNonCompact: true,
   folderCount: "unread",
   closeToTray: false,
-  fitWidth: false
+  fitWidth: false,
+  attachmentPrefetch: true,
+  // 0 = 无上限（服务器单附件最大 40 MB，实际等同 40 MB）
+  attachmentPrefetchMaxMb: 0
 }
 
 export function getSettings(): Settings {

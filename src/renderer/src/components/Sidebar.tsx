@@ -1,5 +1,5 @@
 import { Fragment, useRef, useState } from "react"
-import { Pulse, Archive, CaretDown, CaretRight, NotePencil, Folder, Folders, Tray, ArrowsClockwise, PaperPlaneTilt, Gear, ShieldWarning, Trash } from "@phosphor-icons/react"
+import { Pulse, Archive, CaretDown, CaretRight, NotePencil, Folder, Folders, Tray, ArrowsClockwise, Paperclip, PaperPlaneTilt, Gear, ShieldWarning, Trash } from "@phosphor-icons/react"
 import { OverlayScrollbar } from "@/components/OverlayScrollbar"
 import type { NavFolder } from "@/lib/live"
 import { labels } from "@/lib/mock"
@@ -34,6 +34,9 @@ interface SidebarProps {
   onSelectLabel: (label: string) => void
   /** 打开「选择要显示的文件夹」弹窗 */
   onManageFolders: () => void
+  /** 附件管理页签是否激活 + 打开入口 */
+  attachmentsActive: boolean
+  onOpenAttachments: () => void
   showLabels: boolean
   syncing: boolean
   syncLabel: string
@@ -59,6 +62,8 @@ export function Sidebar({
   onSelectFolder,
   onSelectLabel,
   onManageFolders,
+  attachmentsActive,
+  onOpenAttachments,
   showLabels,
   syncing,
   syncLabel,
@@ -126,7 +131,7 @@ export function Sidebar({
             )
           }
 
-          const active = folder.id === folderId && !activeLabel
+          const active = folder.id === folderId && !activeLabel && !attachmentsActive
           const count = countMode === "unread" ? unreadOf(folder.id) : totalOf(folder.id)
           const row = (
             <button
@@ -203,6 +208,20 @@ export function Sidebar({
       )}
 
       <div className="mt-auto flex flex-col gap-1">
+        <button
+          onClick={onOpenAttachments}
+          title="附件管理"
+          aria-current={attachmentsActive ? "page" : undefined}
+          className={cn(
+            "flex h-7 items-center gap-1.5 rounded-md px-2 text-[11.5px] transition-colors",
+            attachmentsActive
+              ? "bg-nav-selected font-medium text-foreground"
+              : "text-muted-foreground hover:bg-nav-hover hover:text-foreground"
+          )}
+        >
+          <Paperclip className={cn("size-3.5 shrink-0", attachmentsActive && "text-primary")} />
+          <span className="truncate">附件管理</span>
+        </button>
         <button
           onClick={onManageFolders}
           title="选择要显示的文件夹"

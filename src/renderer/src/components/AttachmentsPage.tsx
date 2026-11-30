@@ -1,0 +1,530 @@
+import { useCallback, useEffect, useRef } from "react"
+import type { CSSProperties, ReactNode } from "react"
+import { useVirtualizer } from "@tanstack/react-virtual"
+import {
+  ArrowsClockwise,
+  ArrowSquareOut,
+  CheckCircle,
+  DownloadSimple,
+  FileArchive,
+  FileImage,
+  FileText,
+  FileXls,
+  FolderOpen,
+  MagnifyingGlass,
+  Paperclip,
+  X
+} from "@phosphor-icons/react"
+import type { Account, AttachmentListItem } from "@shared/types"
+import { OverlayScrollbar } from "@/components/OverlayScrollbar"
+import { Input } from "@/components/ui/input"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger
+} from "@/components/ui/context-menu"
+import { useAttachments, type AttachmentProgressView, type AttachmentSort } from "@/hooks/use-attachments"
+import { attachmentKind } from "@/lib/live"
+import { formatSize } from "@/lib/format"
+import { mail } from "@/lib/ipc"
+import { cn } from "@/lib/utils"
+
+const ROW_HEIGHT = 44
+
+const attachmentIcons = {
+  image: FileImage,
+  pdf: FileText,
+  doc: FileText,
+  sheet: FileXls,
+  zip: FileArchive,
+  other: FileText
+} as const
+
+const GRID =
+  "grid grid-cols-[minmax(200px,1.6fr)_80px_130px_minmax(160px,1.3fr)_110px_130px] items-center gap-3 px-4"
+
+const STATUS_ITEMS: { value: "all" | "downloaded" | "missing"; label: string }[] = [
+  { value: "all", label: "全部" },
+  { value: "downloaded", label: "已下载" },
+  { value: "missing", label: "未下载" }
+]
+
+/** 系统文件夹用中文角色名，与侧栏一致；自建文件夹保留服务器名。 */
+const ROLE_LABEL: Record<string, string> = {
+  inbox: "收件箱",
+  sent: "已发送",
+  drafts: "草稿",
+  junk: "垃圾邮件",
+  trash: "已删除",
+  archive: "归档"
+}
+
+function formatStamp(ms: number | null): string {
+  if (!ms) return "—"
+  const date = new Date(ms)
+  const pad = (value: number) => String(value).padStart(2, "0")
+  return `${date.getFullYear()}/${date.getMonth() + 1}/${date.getDate()} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+function friendlyError(error: string | undefined): string {
+  if (!error) return "下载失败，请稍后重试"
+  if (error.startsWith("network:")) return "网络未连接，请稍后重试"
+  if (error.startsWith("not-found:")) return "邮件或附件已不存在"
+  return error.replace(/^[a-z-]+:\s*/i, "")
+}
+
+type RowStatus = "downloaded" | "prefetching" | "downloading" | "missing"
+
+function statusOf(
+  item: AttachmentListItem,
+  live: Record<string, "prefetching" | "downloading" | "cached" | "error">
+): RowStatus {
+  const overlay = live[item.id]
+  if (overlay === "prefetching" || overlay === "downloading") return overlay
+  if (item.cachedAt !== null || item.localPath) return "downloaded"
+  return "missing"
+}
+
+export function AttachmentsPage({
+  accounts,
+  onOpenMessage
+}: {
+  accounts: Account[]
+  onOpenMessage: (id: string) => void
+}) {
+  const {
+    query,
+    setQuery,
+    status,
+    accountId,
+    sort,
+    direction,
+    setSort,
+    setDirection,
+    setFilter,
+    clearFilters,
+    items,
+    total,
+    loading,
+    loadingMore,
+    failed,
+    notice,
+    setNotice,
+    progress,
+    live,
+    refresh,
+    loadMore
+  } = useAttachments()
+
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const virtualizer = useVirtualizer({
+    count: items.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => ROW_HEIGHT,
+    overscan: 12
+  })
+  const virtualRows = virtualizer.getVirtualItems()
+
+  // 滚动接近底部就自动翻下一页；请求本身在 hook 里去重
+  useEffect(() => {
+    const last = virtualRows[virtualRows.length - 1]
+    if (!last) return
+    if (last.index >= items.length - 10) loadMore()
+  }, [virtualRows, items.length, loadMore])
+
+  useEffect(() => {
+    if (!notice) return
+    const timer = window.setTimeout(() => setNotice(null), 3200)
+    return () => window.clearTimeout(timer)
+  }, [notice, setNotice])
+
+  const toggleSort = useCallback(
+    (next: AttachmentSort) => {
+      if (next === sort) {
+        setDirection(direction === "asc" ? "desc" : "asc")
+        return
+      }
+      setSort(next)
+      setDirection(next === "name" ? "asc" : "desc")
+    },
+    [sort, direction, setSort, setDirection]
+  )
+
+  const download = useCallback(
+    async (item: AttachmentListItem) => {
+      const result = await mail.attachments.download(item.messageId, item.id)
+      if (!result.ok) setNotice(friendlyError(result.error))
+    },
+    [setNotice]
+  )
+
+  const open = useCallback(
+    async (item: AttachmentListItem) => {
+      const result = await mail.attachments.open(item.messageId, item.id)
+      if (!result.ok) setNotice(friendlyError(result.error))
+    },
+    [setNotice]
+  )
+
+  const locate = useCallback(
+    async (item: AttachmentListItem, action: "reveal" | "copy") => {
+      const result = await mail.attachments.locate(item.messageId, item.id, action)
+      if (!result.ok) {
+        setNotice("文件不在本地，请先下载")
+        return
+      }
+      if (action === "copy") setNotice("已复制文件路径")
+    },
+    [setNotice]
+  )
+
+  const empty = items.length === 0
+  const filtered = status !== "all" || accountId !== "" || query.trim() !== ""
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col bg-card">
+      <div className="flex h-11 shrink-0 items-center gap-2 border-b border-table-line px-4">
+        <div className="relative">
+          <MagnifyingGlass className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="搜索文件名 / 主题 / 发件人"
+            aria-label="搜索附件"
+            className="h-8 w-[240px] pl-7 text-[12.5px]"
+          />
+        </div>
+        <ToggleGroup
+          type="single"
+          value={status}
+          onValueChange={(value) => value && setFilter({ status: value as typeof status })}
+          aria-label="附件状态"
+          size="sm"
+          className="gap-0.5 rounded-md bg-foreground/[0.05] p-0.5"
+        >
+          {STATUS_ITEMS.map((item) => (
+            <ToggleGroupItem key={item.value} value={item.value}>
+              {item.label}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+        {accounts.length > 1 ? (
+          <Select value={accountId || "all"} onValueChange={(value) => setFilter({ accountId: value === "all" ? "" : value })}>
+            <SelectTrigger size="sm" className="h-8 w-[180px] text-[12.5px]" aria-label="按账户筛选">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">全部账户</SelectItem>
+              {accounts.map((account) => (
+                <SelectItem key={account.id} value={account.id}>
+                  {account.email}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        ) : null}
+        <span className="ml-auto text-[12px] tabular-nums text-muted-foreground">共 {total} 个附件</span>
+        <button
+          type="button"
+          onClick={refresh}
+          title="刷新"
+          aria-label="刷新"
+          className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-row-hover hover:text-foreground"
+        >
+          <ArrowsClockwise className={cn("size-3.5", loading && "animate-spin")} />
+        </button>
+      </div>
+
+      <div
+        className={cn(
+          "flex h-7 shrink-0 items-center border-b border-table-line bg-background text-[11.5px] text-muted-foreground",
+          GRID
+        )}
+      >
+        <button
+          type="button"
+          onClick={() => toggleSort("name")}
+          className={cn(
+            "flex items-center gap-1 text-left transition-colors hover:text-foreground",
+            sort === "name" && "font-medium text-foreground"
+          )}
+        >
+          文件名
+          {sort === "name" ? <span className="text-[9px]">{direction === "asc" ? "▲" : "▼"}</span> : null}
+        </button>
+        <button
+          type="button"
+          onClick={() => toggleSort("size")}
+          className={cn(
+            "flex items-center gap-1 text-left transition-colors hover:text-foreground",
+            sort === "size" && "font-medium text-foreground"
+          )}
+        >
+          大小
+          {sort === "size" ? <span className="text-[9px]">{direction === "asc" ? "▲" : "▼"}</span> : null}
+        </button>
+        <span>状态</span>
+        <span>所属邮件</span>
+        <span>文件夹</span>
+        <button
+          type="button"
+          onClick={() => toggleSort("time")}
+          className={cn(
+            "flex items-center justify-end gap-1 text-right transition-colors hover:text-foreground",
+            sort === "time" && "font-medium text-foreground"
+          )}
+        >
+          时间
+          {sort === "time" ? <span className="text-[9px]">{direction === "asc" ? "▲" : "▼"}</span> : null}
+        </button>
+      </div>
+
+      <div
+        ref={scrollRef}
+        className="scrollbar-overlay relative min-h-0 flex-1 overflow-y-auto"
+        onScroll={(event) => {
+          const element = event.currentTarget
+          if (element.scrollHeight - element.scrollTop - element.clientHeight < 480) loadMore()
+        }}
+      >
+        {loading && empty ? (
+          <div className="space-y-px pt-1">
+            {Array.from({ length: 6 }).map((_, index) => (
+              <div key={index} className={cn(GRID, "h-11")}>
+                <div className="h-3 w-40 rounded bg-foreground/[0.06]" />
+                <div className="h-3 w-10 rounded bg-foreground/[0.05]" />
+                <div className="h-3 w-14 rounded bg-foreground/[0.05]" />
+                <div className="h-3 w-32 rounded bg-foreground/[0.05]" />
+                <div className="h-3 w-12 rounded bg-foreground/[0.05]" />
+                <div className="h-3 w-16 rounded bg-foreground/[0.05]" />
+              </div>
+            ))}
+          </div>
+        ) : failed && empty ? (
+          <div className="flex h-full flex-col items-center justify-center gap-3 text-[13px] text-muted-foreground">
+            <span>加载失败</span>
+            <button
+              type="button"
+              onClick={refresh}
+              className="h-8 rounded-md bg-foreground/[0.05] px-3 text-[12.5px] text-foreground transition-colors hover:bg-foreground/[0.08]"
+            >
+              重试
+            </button>
+          </div>
+        ) : empty ? (
+          <div className="flex h-full flex-col items-center justify-center gap-3 text-muted-foreground">
+            <Paperclip className="size-8 opacity-40" />
+            <div className="text-[13px]">
+              {accounts.length === 0
+                ? "还没有配置账户"
+                : filtered
+                  ? "没有匹配的附件"
+                  : "这个邮箱还没有附件"}
+            </div>
+            {filtered && accounts.length > 0 ? (
+              <button
+                type="button"
+                onClick={clearFilters}
+                className="h-8 rounded-md bg-foreground/[0.05] px-3 text-[12.5px] text-foreground transition-colors hover:bg-foreground/[0.08]"
+              >
+                清除筛选
+              </button>
+            ) : null}
+          </div>
+        ) : (
+          <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
+            {virtualRows.map((virtualRow) => {
+              const item = items[virtualRow.index]
+              if (!item) return null
+              return (
+                <AttachmentRow
+                  key={item.id}
+                  item={item}
+                  status={statusOf(item, live)}
+                  progress={progress[item.id]}
+                  last={virtualRow.index === items.length - 1}
+                  onDownload={download}
+                  onOpen={open}
+                  onLocate={locate}
+                  onOpenMessage={onOpenMessage}
+                  style={{
+                    position: "absolute",
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    height: ROW_HEIGHT,
+                    transform: `translateY(${virtualRow.start}px)`
+                  }}
+                />
+              )
+            })}
+          </div>
+        )}
+        <OverlayScrollbar target={scrollRef} />
+      </div>
+
+      <div className="flex h-7 shrink-0 items-center justify-between border-t border-table-line px-4 text-[11.5px] text-muted-foreground">
+        <span className="tabular-nums">
+          已显示 {items.length} / {total}
+          {loadingMore ? " · 正在加载…" : ""}
+        </span>
+        {notice ? <span className="text-[11.5px] text-muted-foreground">{notice}</span> : null}
+      </div>
+    </div>
+  )
+}
+
+function AttachmentRow({
+  item,
+  status,
+  progress,
+  last = false,
+  onDownload,
+  onOpen,
+  onLocate,
+  onOpenMessage,
+  style
+}: {
+  item: AttachmentListItem
+  status: RowStatus
+  progress?: AttachmentProgressView
+  /** 最后一行不再画底线，交给底部状态栏的 border-t（否则两条 1px 线贴在一起变双线） */
+  last?: boolean
+  onDownload: (item: AttachmentListItem) => void
+  onOpen: (item: AttachmentListItem) => void
+  onLocate: (item: AttachmentListItem, action: "reveal" | "copy") => void
+  onOpenMessage: (id: string) => void
+  style: CSSProperties
+}) {
+  const Icon = attachmentIcons[attachmentKind(item.filename, item.mime)]
+  const percent =
+    progress && progress.total && progress.total > 0
+      ? Math.min(99, Math.round((progress.loaded / progress.total) * 100))
+      : null
+  const downloaded = status === "downloaded"
+  const refreshing = status === "prefetching" || status === "downloading"
+
+  const row = (
+    <div
+      className={cn(GRID, "group h-11 cursor-default border-b border-row-line text-[12.5px] hover:bg-row-hover", last && "border-b-0")}
+      style={style}
+      onDoubleClick={() => onOpenMessage(item.messageId)}
+    >
+      <div className="flex min-w-0 items-center gap-2">
+        <Icon className="size-4 shrink-0 text-muted-foreground" />
+        <span className="truncate" title={item.filename ?? "附件"}>
+          {item.filename ?? "附件"}
+        </span>
+      </div>
+      <span className="tabular-nums text-muted-foreground">{formatSize(item.size ?? 0)}</span>
+      <div className="flex min-w-0 flex-col gap-1">
+        <div className="flex items-center gap-1.5">
+          {downloaded ? (
+            <span className="flex items-center gap-1 text-success">
+              <CheckCircle className="size-3.5" /> 已下载
+            </span>
+          ) : refreshing ? (
+            <span className="text-primary">{status === "prefetching" ? "预下载中" : "下载中"}</span>
+          ) : (
+            <span className="text-muted-foreground">未下载</span>
+          )}
+          {refreshing && percent !== null ? (
+            <span className="text-[11px] tabular-nums text-muted-foreground">{percent}%</span>
+          ) : null}
+          <div className="ml-auto flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+            {refreshing ? (
+              status === "downloading" ? (
+                <RowButton label="取消下载" onClick={() => void mail.attachments.cancelDownload(item.id)}>
+                  <X className="size-3.5" />
+                </RowButton>
+              ) : null
+            ) : downloaded ? (
+              <>
+                <RowButton label="打开" onClick={() => onOpen(item)}>
+                  <ArrowSquareOut className="size-3.5" />
+                </RowButton>
+                <RowButton label="在文件夹中显示" onClick={() => onLocate(item, "reveal")}>
+                  <FolderOpen className="size-3.5" />
+                </RowButton>
+              </>
+            ) : (
+              <RowButton label="下载" onClick={() => onDownload(item)}>
+                <DownloadSimple className="size-3.5" />
+              </RowButton>
+            )}
+          </div>
+        </div>
+        {refreshing ? (
+          <div className="h-0.5 w-full overflow-hidden rounded-full bg-foreground/10">
+            <div
+              className="h-full rounded-full bg-primary transition-[width] duration-150"
+              style={{ width: percent === null ? "20%" : `${percent}%` }}
+            />
+          </div>
+        ) : null}
+      </div>
+      <div className="min-w-0">
+        <div className="truncate" title={item.subject ?? ""}>
+          {item.subject || "(无主题)"}
+        </div>
+        <div className="truncate text-[11px] text-muted-foreground">
+          {item.fromName || item.fromAddr || "—"}
+        </div>
+      </div>
+      <span className="truncate text-muted-foreground" title={item.folderName}>
+        {ROLE_LABEL[item.folderRole ?? ""] ?? item.folderName}
+      </span>
+      <span className="text-right tabular-nums text-muted-foreground" title={formatStamp(item.sentAt)}>
+        {formatStamp(item.sentAt)}
+      </span>
+    </div>
+  )
+
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger asChild>{row}</ContextMenuTrigger>
+      <ContextMenuContent className="w-48">
+        {downloaded ? (
+          <>
+            <ContextMenuItem onSelect={() => onOpen(item)}>打开</ContextMenuItem>
+            <ContextMenuItem onSelect={() => onLocate(item, "reveal")}>在文件夹中显示</ContextMenuItem>
+            <ContextMenuItem onSelect={() => onLocate(item, "copy")}>复制文件路径</ContextMenuItem>
+          </>
+        ) : (
+          <ContextMenuItem onSelect={() => onDownload(item)}>下载</ContextMenuItem>
+        )}
+        <ContextMenuSeparator />
+        <ContextMenuItem onSelect={() => onOpenMessage(item.messageId)}>打开所属邮件</ContextMenuItem>
+      </ContextMenuContent>
+    </ContextMenu>
+  )
+}
+
+function RowButton({
+  label,
+  onClick,
+  children
+}: {
+  label: string
+  onClick: () => void
+  children: ReactNode
+}) {
+  return (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      onClick={(event) => {
+        event.stopPropagation()
+        onClick()
+      }}
+      className="flex size-6 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground"
+    >
+      {children}
+    </button>
+  )
+}

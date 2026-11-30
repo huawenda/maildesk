@@ -1,6 +1,13 @@
 import { contextBridge, ipcRenderer } from "electron"
 import { CH } from "@shared/channels"
-import type { AttachmentProgress, DownloadTask, MailApi, SyncEvent } from "@shared/types"
+import type {
+  AttachmentProgress,
+  AttachmentStateEvent,
+  DiagnosticProgress,
+  DownloadTask,
+  MailApi,
+  SyncEvent
+} from "@shared/types"
 
 const api: MailApi = {
   accounts: {
@@ -18,6 +25,7 @@ const api: MailApi = {
   messages: {
     list: (folderId) => ipcRenderer.invoke(CH.messagesList, { folderId }),
     get: (id) => ipcRenderer.invoke(CH.messagesGet, id),
+    summary: (id) => ipcRenderer.invoke(CH.messagesSummary, id),
     setRead: (ids, read) => ipcRenderer.invoke(CH.messagesSetRead, { ids, read }),
     setFlagged: (ids, flagged) => ipcRenderer.invoke(CH.messagesSetFlagged, { ids, flagged }),
   move: (ids, targetFolderId) => ipcRenderer.invoke(CH.messagesMove, { ids, targetFolderId }),
@@ -51,6 +59,18 @@ const api: MailApi = {
       return () => {
         ipcRenderer.removeListener(CH.attachmentsDownloads, listener)
       }
+    },
+    list: (query) => ipcRenderer.invoke(CH.attachmentsList, query),
+    download: (messageId, attachmentId) =>
+      ipcRenderer.invoke(CH.attachmentsDownload, { messageId, attachmentId }),
+    locate: (messageId, attachmentId, action) =>
+      ipcRenderer.invoke(CH.attachmentsLocate, { messageId, attachmentId, action }),
+    onState: (cb) => {
+      const listener = (_event: unknown, payload: AttachmentStateEvent) => cb(payload)
+      ipcRenderer.on(CH.attachmentsState, listener)
+      return () => {
+        ipcRenderer.removeListener(CH.attachmentsState, listener)
+      }
     }
   },
   search: {
@@ -72,6 +92,18 @@ const api: MailApi = {
   settings: {
     get: () => ipcRenderer.invoke(CH.settingsGet),
     set: (patch) => ipcRenderer.invoke(CH.settingsSet, patch)
+  },
+  diagnostics: {
+    run: (accountId) => ipcRenderer.invoke(CH.diagnosticsRun, accountId),
+    cancel: () => ipcRenderer.invoke(CH.diagnosticsCancel),
+    onProgress: (cb) => {
+      const listener = (_event: unknown, payload: DiagnosticProgress) => cb(payload)
+      ipcRenderer.on(CH.diagnosticsProgress, listener)
+      return () => {
+        ipcRenderer.removeListener(CH.diagnosticsProgress, listener)
+      }
+    },
+    copyText: (text) => ipcRenderer.invoke(CH.diagnosticsCopy, text)
   },
   app: {
     getInfo: () => ipcRenderer.invoke(CH.appInfo),

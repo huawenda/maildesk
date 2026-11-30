@@ -24,6 +24,7 @@ export const CH = {
 
   messagesList: "messages:list",
   messagesGet: "messages:get",
+  messagesSummary: "messages:summary",
   messagesSetRead: "messages:set-read",
   messagesSetFlagged: "messages:set-flagged",
   messagesUnreadCounts: "messages:unread-counts",
@@ -39,6 +40,10 @@ export const CH = {
   attachmentsCancel: "attachments:cancel",
   attachmentsReveal: "attachments:reveal",
   attachmentsClearDownloads: "attachments:clear-downloads",
+  attachmentsList: "attachments:list",
+  attachmentsDownload: "attachments:download",
+  attachmentsLocate: "attachments:locate",
+  attachmentsState: "attachments:state",
 
   searchQuery: "search:query",
 
@@ -49,5 +54,10 @@ export const CH = {
   syncEvent: "sync:event",
 
   settingsGet: "settings:get",
-  settingsSet: "settings:set"
+  settingsSet: "settings:set",
+
+  diagnosticsRun: "diagnostics:run",
+  diagnosticsCancel: "diagnostics:cancel",
+  diagnosticsProgress: "diagnostics:progress",
+  diagnosticsCopy: "diagnostics:copy"
 } as const

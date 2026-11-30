@@ -11,7 +11,7 @@ npx vitest run src/main/db/search.test.ts  # 只跑一个文件
 npm run typecheck                          # node + web 两侧
 ```
 
-## 2. 覆盖范围（8 个文件 / 55 例）
+## 2. 覆盖范围（9 个文件 / 61 例）
 
 | 文件 | 覆盖 |
 | --- | --- |
@@ -19,6 +19,7 @@ npm run typecheck                          # node + web 两侧
 | `src/main/sync/body-chunks.test.ts` | 正文按 50 封切块、大图单独成块、小图与文本合并 |
 | `src/main/db/migrations.test.ts` | `user_version` 与 `MIGRATIONS.length` 一致、FTS 触发器存在、事务回滚与提交 |
 | `src/main/db/search.test.ts` | LIKE 的 `%` / `_` 按字面量、中文子串命中、收件人含 cc、时间倒序 |
+| `src/main/db/attachments.test.ts` | 附件管理查询：只含启用文件夹、状态筛选、中文/`%` 搜索、分页与缓存标记 |
 | `src/renderer/src/lib/grouping.test.ts` | 日期 / 体积分组、边界（当天、跨年）、组内排序 |
 | `src/renderer/src/lib/format.test.ts` | 列表时间、紧凑时间、完整时间、文件大小、头像色与首字母 |
 | `src/renderer/src/lib/live.test.ts` | 系统文件夹顺序、`\Noselect` 容器、`visibleNavList` 过滤、摘要/详情映射、附件类型 |
@@ -41,6 +42,7 @@ npm run typecheck                          # node + web 两侧
 
 - 同步引擎与 IMAP 交互（IDLE、UIDVALIDITY、对账、回溯）；
 - 附件下载 / 缓存 LRU / 取消；
+- 服务器健康诊断（DNS/TLS/登录/延迟/传输/并发会话）必须在真实网络与真实服务器上手测，且会占用额外会话；
 - 阅读器 iframe 渲染、`ResizeObserver`、横向滚动；
 - 托盘、Toast、窗口控制、打包。
 
@@ -58,3 +60,4 @@ npm run typecheck                          # node + web 两侧
 | 日期 | 变更 |
 | --- | --- |
 | 2026-11-27 | 建立文档：8 个文件 / 55 例的覆盖清单、纯模块与临时库规则、手测边界。 |
+| 2026-11-30 | 新增 `src/main/db/attachments.test.ts`（附件管理查询 / 状态 / 分页），总数 9 个文件 / 61 例。 |

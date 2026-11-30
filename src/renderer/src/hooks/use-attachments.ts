@@ -1,0 +1,226 @@
+import { useCallback, useEffect, useRef, useState } from "react"
+import type {
+  AttachmentListItem,
+  AttachmentListQuery,
+  AttachmentListStatus,
+  AttachmentStateEvent,
+  DownloadTask
+} from "@shared/types"
+import { mail } from "@/lib/ipc"
+
+const PAGE_SIZE = 200
+
+export type AttachmentSort = NonNullable<AttachmentListQuery["sort"]>
+
+export interface AttachmentProgressView {
+  loaded: number
+  total: number | null
+}
+
+/**
+ * 附件管理页的数据层：分页查询 + 筛选/排序 + 实时状态。
+ *
+ * - 第一页由筛选条件驱动；「加载更多」按 offset 追加，筛选变化时丢弃旧请求（序号防串页）。
+ * - `attachments:state` / `attachments:progress` / `attachments:downloads` 三路事件只更新
+ *   当前页里存在的行（Map 按 attachmentId），不整页重取。
+ * - 同步事件（新邮件 / 对账新增）触发一次防抖静默刷新。
+ */
+export function useAttachments() {
+  const [query, setQuery] = useState("")
+  const [status, setStatus] = useState<AttachmentListStatus>("all")
+  const [accountId, setAccountId] = useState("")
+  const [sort, setSort] = useState<AttachmentSort>("time")
+  const [direction, setDirection] = useState<"asc" | "desc">("desc")
+
+  const [items, setItems] = useState<AttachmentListItem[]>([])
+  const [total, setTotal] = useState(0)
+  const [loading, setLoading] = useState(true)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const [notice, setNotice] = useState<string | null>(null)
+
+  const [live, setLive] = useState<Record<string, AttachmentStateEvent["status"]>>({})
+  const [progress, setProgress] = useState<Record<string, AttachmentProgressView>>({})
+
+  const requestRef = useRef(0)
+  const searchingRef = useRef(false)
+  const [debouncedQuery, setDebouncedQuery] = useState("")
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedQuery(query.trim()), 250)
+    return () => window.clearTimeout(timer)
+  }, [query])
+
+  const buildQuery = useCallback(
+    (offset: number): AttachmentListQuery => ({
+      q: debouncedQuery || undefined,
+      status,
+      accountId: accountId || undefined,
+      offset,
+      limit: PAGE_SIZE,
+      sort,
+      direction
+    }),
+    [debouncedQuery, status, accountId, sort, direction]
+  )
+
+  const load = useCallback(
+    async (offset: number, replace: boolean) => {
+      const seq = ++requestRef.current
+      if (replace) setLoading(true)
+      else setLoadingMore(true)
+      try {
+        const page = await mail.attachments.list(buildQuery(offset))
+        if (seq !== requestRef.current) return
+        setItems((current) => (replace ? page.items : [...current, ...page.items]))
+        setTotal(page.total)
+        setFailed(false)
+      } catch {
+        if (seq === requestRef.current) {
+          setFailed(true)
+          if (replace) setItems([])
+        }
+      } finally {
+        if (seq === requestRef.current) {
+          setLoading(false)
+          setLoadingMore(false)
+        }
+      }
+    },
+    [buildQuery]
+  )
+
+  // 筛选 / 排序变化：从第一页重新取
+  useEffect(() => {
+    searchingRef.current = true
+    void load(0, true).finally(() => {
+      searchingRef.current = false
+    })
+  }, [load])
+
+  const refresh = useCallback(() => {
+    void load(0, true)
+  }, [load])
+
+  const loadMore = useCallback(() => {
+    if (loading || loadingMore || searchingRef.current) return
+    if (items.length >= total) return
+    void load(items.length, false)
+  }, [load, loading, loadingMore, items.length, total])
+
+  const markItemCached = useCallback((attachmentId: string, cachedAt: number) => {
+    setItems((current) =>
+      current.some((item) => item.id === attachmentId)
+        ? current.map((item) => (item.id === attachmentId ? { ...item, cachedAt } : item))
+        : current
+    )
+  }, [])
+
+  useEffect(() => {
+    const offState = mail.attachments.onState((event) => {
+      setLive((current) => {
+        const next = { ...current }
+        if (event.status === "cached") delete next[event.attachmentId]
+        else next[event.attachmentId] = event.status
+        return next
+      })
+      if (event.status === "cached") {
+        markItemCached(event.attachmentId, Date.now())
+        setProgress((current) => {
+          if (!(event.attachmentId in current)) return current
+          const next = { ...current }
+          delete next[event.attachmentId]
+          return next
+        })
+      }
+      if (event.status === "error") {
+        setProgress((current) => {
+          if (!(event.attachmentId in current)) return current
+          const next = { ...current }
+          delete next[event.attachmentId]
+          return next
+        })
+      }
+    })
+
+    const offProgress = mail.attachments.onProgress((event) => {
+      setProgress((current) => ({
+        ...current,
+        [event.attachmentId]: { loaded: event.loaded, total: event.total }
+      }))
+    })
+
+    const offDownloads = mail.attachments.onDownloads((tasks: DownloadTask[]) => {
+      setLive((current) => {
+        const next = { ...current }
+        for (const task of tasks) {
+          if (task.status === "downloading") next[task.attachmentId] = "downloading"
+          else if (task.status === "done") delete next[task.attachmentId]
+          else if (task.status === "error" || task.status === "canceled") delete next[task.attachmentId]
+        }
+        return next
+      })
+      for (const task of tasks) {
+        if (task.status === "done") markItemCached(task.attachmentId, Date.now())
+      }
+    })
+
+    return () => {
+      offState()
+      offProgress()
+      offDownloads()
+    }
+  }, [markItemCached])
+
+  // 同步有新邮件 / 对账新增时静默刷新当前列表（防抖 1s，避免一次同步刷十次）
+  useEffect(() => {
+    let timer: number | null = null
+    const off = mail.sync.onEvent((event) => {
+      if (event.type !== "messages" && event.type !== "reconcile") return
+      if (timer !== null) window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        timer = null
+        void load(0, true)
+      }, 1000)
+    })
+    return () => {
+      off()
+      if (timer !== null) window.clearTimeout(timer)
+    }
+  }, [load])
+
+  const setFilter = useCallback((next: Partial<{ status: AttachmentListStatus; accountId: string }>) => {
+    if (next.status !== undefined) setStatus(next.status)
+    if (next.accountId !== undefined) setAccountId(next.accountId)
+  }, [])
+
+  const clearFilters = useCallback(() => {
+    setQuery("")
+    setStatus("all")
+    setAccountId("")
+  }, [])
+
+  return {
+    query,
+    setQuery,
+    status,
+    accountId,
+    sort,
+    direction,
+    setSort,
+    setDirection,
+    setFilter,
+    clearFilters,
+    items,
+    total,
+    loading,
+    loadingMore,
+    failed,
+    notice,
+    setNotice,
+    progress,
+    live,
+    refresh,
+    loadMore
+  }
+}

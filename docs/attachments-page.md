@@ -1,0 +1,391 @@
+# 附件管理页（Attachment Manager）开发文档
+
+> 状态：已实现（2026-11-30，v1）；第 11 节 5 项决定均已落地。行为口径以 `docs/PRD.md` FR-09 为准，
+> 同步/缓存细节见 `docs/sync.md` §7.1 / §13，迁移与表结构见 `docs/data-model.md`。
+> 涉及同步/缓存的部分同步更新 `docs/sync.md`，涉及列与迁移的部分更新 `docs/data-model.md`。
+
+## 1. 目标与范围
+
+把本地库里所有**带附件的邮件**汇总成一个可管理的列表：能看每个附件的下载状态、能按需下载（带进度）、
+已下载时能定位本地文件。入口在侧栏，页面作为**画布页签**占满整个画布，不做弹层。
+
+**做（v1）**
+
+- 侧栏入口 + 画布单例页签（`附件管理`）。
+- 列表：文件名、大小、状态、所属邮件、文件夹、时间；分页/虚拟滚动。
+- 状态：未下载 / 预下载中 / 下载中 / 已下载；下载中显示百分比与取消。
+- 单条操作：下载、打开、在文件夹中显示、复制本地路径、打开所属邮件。
+- 搜索（文件名 / 主题 / 发件人）与状态、账户筛选；按时间/大小/文件名排序。
+- 多账户、多文件夹汇总；只统计**启用**文件夹（与侧栏、同步口径一致）。
+
+**不做（v1）**
+
+- 多选与批量下载/批量保存（可作为 v2，接口预留）。
+- 页内预览（图片仍走阅读器里的预览层）。
+- 附件的删除/重命名/移动；附件去重（同一文件出现在多封邮件时按附件行计）。
+- 后台定时扫描附件状态（状态在查询与事件里维护，不做独立守护进程）。
+
+## 2. 交互设计
+
+### 2.1 侧栏入口
+
+位置：侧栏底部固定区，**在「选择文件夹」按钮之上**（用户 2026-11-30 指定）。
+
+```
+（文件夹 / 标签列表，flex-1）
+──────────────────────────────
+📎 附件管理                 ← 新增
+📁 选择文件夹
+⟳ 已同步 · 刚刚
+⚙ 设置
+```
+
+- 样式复用侧栏现有导航行：`h-7`、`text-[11.5px]`、`text-muted-foreground`，图标 `Paperclip`（`@phosphor-icons/react`）。
+- 页签激活时该行用 `bg-nav-selected text-foreground`（与文件夹选中同口径）；同时文件夹行不再显示选中态
+  （`Sidebar` 增加 `attachmentsActive`，文件夹的 `active` 条件加上 `!attachmentsActive`）。
+- 点击行为：打开（或聚焦）`附件管理`页签；不切换当前文件夹，不改标题栏搜索。
+- 不做角标计数（全量 `COUNT` 没必要每分钟算一次）。
+
+### 2.2 页签行为
+
+- 页签栏第一个仍是「当前文件夹」页签（不可关）；`附件管理` 是**单例**页签，追加在邮件页签之间，可关闭。
+- 标签：`附件管理`，图标 `Paperclip`；`kind: "attachments"`（`DocTab` 增加这一种）。
+- 已存在时只 `activate`，不重复打开；关闭后回到文件夹页签。
+- 页签激活时画布不再渲染列表/阅读器分栏，`AttachmentsPage` 独占页签栏以下的整块画布。
+- 换文件夹、进搜索、切标签时现有的 `tabs.reset()` 会把激活页签切回文件夹，但**不关闭**附件页签（与其他邮件页签一致）。
+
+### 2.3 页面布局
+
+```
+┌ 页签栏（不变） ───────────────────────────────────────────────┐
+├ 工具条 h-11 ────────────────────────────────────────────────┤
+│ [🔍 搜索文件名/主题/发件人]  [全部|已下载|未下载]  [账户 ▾]  [刷新] │
+├ 表头 h-7 ───────────────────────────────────────────────────┤
+│ 文件名            大小   状态    所属邮件          文件夹  时间  │
+├ 行 h-11（虚拟滚动）──────────────────────────────────────────┤
+│ 📄 报价单.pdf     2.3MB  已下载  回复：Q4 报价…   收件箱  11-28 │
+├──────────────────────────────────────────────────────────────┤
+│ 已显示 200 / 1,234（滚动到底自动加载下一页）                    │
+└──────────────────────────────────────────────────────────────┘
+```
+
+- 工具条、表头固定，只有行区域滚动；滚动条用 `OverlayScrollbar`（与列表/同步面板一致），
+  不出现原生滚动条把列挤窄。
+- 表头沿用紧凑列表的列头口径：`h-7`、`text-[11.5px]`、`text-muted-foreground`、列间 1px 竖线
+  （`--table-line`），行间用 1px 横线，不做斑马纹、不加投影。
+  **最后一个列表项不画底线**（`border-b-0`），否则会和底部状态栏的 `border-t` 贴成 2px 双线（2026-11-30 用户反馈）。
+- 行高 44px（`h-11`），hover 用 `bg-row-hover`；不引入第二套 hover 色。
+- 文件名列：按 MIME/扩展名给 16px 图标（复用阅读器附件的图标选择），文件名单行省略，`title` 给全名。
+- 文件夹列：系统文件夹显示中文角色名（收件箱 / 已发送 / 草稿 / 垃圾邮件 / 已删除 / 归档，与侧栏一致），
+  自建文件夹显示服务器名；`title` 始终给原始 `folder.name`。
+- 状态列：
+  - `未下载`：`text-muted-foreground`；行 hover 时右侧出现「下载」图标按钮。
+  - `预下载中` / `下载中`：`text-primary` + 文件名下方的 2px 进度条 + 百分比（`tabular-nums`）；
+    下载中提供「取消」，预下载中不提供取消（预取与手动下载共用同一个 job，v1 只取消手动下载）。
+  - `已下载`：`text-success` + 勾/圆点；行 hover 出现「打开」「在文件夹中显示」。
+- 路径：不在表格里常驻显示（太长）。`title`/右键菜单给完整路径；右键菜单：
+  `打开` / `在文件夹中显示` / `复制文件路径` / `打开所属邮件`（未下载时前两项置灰，改为「下载」）。
+- 空态：
+  - 没有账户：沿用「还没有配置账户」引导；
+  - 有账户但没有附件：「这个邮箱还没有附件」；
+  - 有筛选条件但无结果：「没有匹配的附件」，附带「清除筛选」按钮。
+- 加载态用骨架行（3–5 行），不用整页 spinner；翻页加载在底部显示一行「正在加载…」。
+- 时间列显示 `yyyy/m/d hh:mm`（与设置里的同步时间同口径，`tabular-nums`），悬停给秒级绝对时间。
+- 所有文案中文；状态必须带文字，不能只靠颜色。
+
+### 2.4 状态判定（唯一事实来源）
+
+| 状态 | 判定（主进程） | 展示 | 可用操作 |
+| --- | --- | --- | --- |
+| 已下载 | 缓存文件存在，或用户保存过的副本 `local_path` 仍存在 | `已下载` | 打开 / 在文件夹中显示 / 复制路径 |
+| 下载中 | `downloads` 里有该 `attachmentId` 的进行中任务（手动下载） | `下载中` + 进度 + 取消 | 取消 |
+| 预下载中 | 预取 job 正在跑（新增 `attachments:state` 事件驱动） | `预下载中` + 进度 | —（v1 不取消） |
+| 未下载 | 以上都不满足 | `未下载` | 下载 |
+
+- 「预下载中」是**进行中**的状态，不是「符合预下载条件但还没下」。打开邮件触发的静默预取会实时反映到这里；
+  **没有开始下载的附件一律显示「未下载」**（不存在额外的候选队列）。
+- 已下载的判定优先级：`local_path` 指向的文件存在 → 位置用保存路径；否则缓存文件存在 → 位置用缓存路径。
+- `local_path` 失效（用户自己删了/移了文件）时，列表查询会把它当未保存处理（不改库，只影响本次展示；
+  可选：发现失效时顺手清空该列）。
+
+## 3. 数据模型
+
+### 3.1 新增列（迁移 v11）
+
+缓存目录是确定性的（`<userData>/attachments/<messageId>/<attachmentId>/<文件名>`），但**是否存在**要能在 SQL 里筛选，
+所以给 `attachment` 增加一个时间戳列：
+
+```sql
+ALTER TABLE attachment ADD COLUMN cached_at INTEGER;
+```
+
+- 写入：附件下载成功（`streamToFile` + rename 完成）时写 `Date.now()`；缓存命中（`download()` 直接返回）也补写。
+- 清理：`pruneAttachmentCache()` 删除目录时返回 `{ messageId, attachmentId }[]`，同步清空对应行的 `cached_at`；
+  永久删除邮件/文件夹/账户、UIDVALIDITY 清空重拉时行会级联删除，无需额外处理。
+- 懒修复：列表查询遇到 `cached_at` 非空但缓存文件不存在（被外部删掉），返回未下载并清空该行的 `cached_at`。
+- `local_path` 保持原义：用户「保存 / 另存为 / 打开」后落到的真实文件路径，不参与缓存 LRU。
+
+### 3.2 查询
+
+新增 `src/main/db/attachments.ts`（不在 `messages.ts` 里继续堆）：
+
+```sql
+SELECT a.id, a.message_id, a.filename, a.mime, a.size, a.local_path, a.cached_at,
+       m.subject, m.from_name, m.from_addr, m.sent_at,
+       f.id AS folder_id, f.name AS folder_name,
+       acc.id AS account_id, acc.email AS account_email
+FROM attachment a
+JOIN message m ON m.id = a.message_id
+JOIN folder f ON f.id = m.folder_id
+JOIN account acc ON acc.id = f.account_id
+WHERE f.enabled = 1
+  -- q：a.filename / m.subject / m.from_name / m.from_addr 四列 LIKE（转义 % _ \）
+  -- status=downloaded：a.cached_at IS NOT NULL OR a.local_path IS NOT NULL
+  -- status=missing：a.cached_at IS NULL AND a.local_path IS NULL
+  -- accountId：可选
+ORDER BY <sort> <dir>, a.id
+LIMIT ? OFFSET ?
+```
+
+- 复用 `messages.ts` 的 LIKE 转义写法（`%` `_` `\`），不要直接拼用户输入。
+- `COUNT(*)` 与列表共用同一段 `WHERE`（抽一个 `buildAttachmentWhere()`），返回 `{ items, total }`；
+  行数超过 2 万时先照样返回（SQLite 计数很快），不做人为截断。
+- 不 JOIN 读取 `body_text/body_html`；列表不需要正文。
+- 索引：现有 `idx_attachment_message(message_id)` 足够支撑 JOIN；先不加新索引，
+  实测 `ORDER BY m.sent_at DESC` 慢（>50ms）再考虑 `message(sent_at)` 或按 `a.id` 的键集分页。
+
+## 4. 契约（shared / IPC / preload）
+
+### 4.1 类型（`src/shared/types.ts`）
+
+```ts
+export interface AttachmentListItem {
+  id: string
+  messageId: string
+  filename: string | null
+  mime: string | null
+  size: number | null
+  subject: string | null
+  fromName: string | null
+  fromAddr: string | null
+  sentAt: number | null
+  folderId: string
+  folderName: string
+  accountId: string
+  accountEmail: string
+  /** 缓存文件的写入时间；null = 未缓存 */
+  cachedAt: number | null
+  /** 用户保存/另存为的路径 */
+  localPath: string | null
+}
+
+export type AttachmentListStatus = "all" | "downloaded" | "missing"
+
+export interface AttachmentListQuery {
+  q?: string
+  status?: AttachmentListStatus
+  accountId?: string
+  offset: number
+  limit: number
+  sort?: "time" | "size" | "name"
+  direction?: "asc" | "desc"
+}
+
+export interface AttachmentStateEvent {
+  attachmentId: string
+  messageId: string
+  status: "prefetching" | "downloading" | "cached" | "error"
+  /** 已缓存/已保存时的路径，供行内直接展示 */
+  path?: string
+}
+
+/** 兼容扩展：预取也会推进度，阅读器可据此忽略预取（保持「静默预取」） */
+export interface AttachmentProgress {
+  attachmentId: string
+  loaded: number
+  total: number | null
+  source?: "manual" | "prefetch"
+}
+```
+
+### 4.2 IPC（`src/shared/channels.ts` + `src/main/ipc/index.ts`）
+
+| 通道 | 入参 | 返回 | 说明 |
+| --- | --- | --- | --- |
+| `attachments:list` | `AttachmentListQuery` | `{ items: AttachmentListItem[]; total: number }` | 分页查询；主进程把 `cachedAt` 与实际文件校验后返回 |
+| `attachments:download` | `{ messageId, attachmentId }` | `{ ok: boolean; path?: string; error?: string }` | 按需下载到缓存；走下载管理器（进度 + 取消） |
+| `attachments:locate` | `{ messageId, attachmentId, action: "reveal" \| "copy" }` | `{ ok: boolean; path?: string }` | `reveal` = `shell.showItemInFolder`；`copy` = 复制路径到剪贴板 |
+| `attachments:state` | 事件（主 → 渲染） | `AttachmentStateEvent` | 预取/下载开始与结束；页面用它做行内就地更新 |
+
+- 现有 `attachments:progress` 增加 `source` 字段（不传视为 `manual`）。阅读器的 chip 只对 `manual` 显示百分比，
+  保持「打开邮件时的预取是静默的」这一既有产品口径。
+- 现有 `attachments:reveal(attachmentId)` 只认识下载管理器里的任务，**不复用**；新页面走 `attachments:locate`
+  （它同时认识 `local_path` 与缓存路径，不要求有下载任务）。
+- 现有 `attachments:open(messageId, attachmentId)` 可复用（会先确保缓存，再交给系统默认程序）。
+- zod：`attachmentListQuerySchema`（`limit` 1–500，默认 200；`offset` 0–1e6；字符串 trim、max 200），
+  `attachmentLocateSchema`（action 枚举）。
+
+### 4.3 preload（`MailApi.attachments`）
+
+```ts
+list(query: AttachmentListQuery): Promise<{ items: AttachmentListItem[]; total: number }>
+download(messageId: string, attachmentId: string): Promise<{ ok: boolean; path?: string; error?: string }>
+locate(
+  messageId: string,
+  attachmentId: string,
+  action: "reveal" | "copy"
+): Promise<{ ok: boolean; path?: string }>
+onState(cb: (event: AttachmentStateEvent) => void): () => void
+```
+
+## 5. 主进程实现
+
+### 5.1 状态与事件
+
+- `AttachmentDownloader` 的 `AttachmentDownloadContext` 增加 `emit(event: AttachmentStateEvent)`：
+  - `download()` 开始时（缓存未命中）发 `downloading`；命中缓存直接发 `cached`；
+  - `prefetch()` 每个附件开始前发 `prefetching`，成功发 `cached`，失败发 `error`；
+  - 手动下载成功由 `manager.downloadAttachment()` 统一发 `cached`（避免两处重复，以 manager 为准）。
+- `prefetch()` 给 `download()` 传 `onProgress`，通过 `attachments:progress` 带上 `source: "prefetch"` 推进度。
+- 事件只广播给所有窗口（与现有 `attachments:downloads` 一致），渲染层按 `attachmentId` 合并。
+
+### 5.2 缓存标记
+
+- `AttachmentDownloader.run()` 在 `streamToFile` 成功后调用 `setAttachmentCached(attachmentId, Date.now())`；缓存命中同样补写。
+- `attachments.ts` 的 `pruneAttachmentCache()` 改成返回被删目录的 `{ messageId, attachmentId }[]`；
+  `manager`/启动流程拿到后调用 `clearAttachmentCached(ids)`。
+- 启动时的 prune 在 DB 打开之后执行（现在是 `index.ts` 里 fire-and-forget，实现时确认顺序）。
+- **迁移 v11 之前的旧缓存没有标记**：启动时 `backfillCacheFlags()` 扫描一遍 `cached_at IS NULL` 的行、
+  文件存在就补写，并用 `setting.attachmentCacheV1` 标记只跑一次；不补的话老缓存会全部显示未下载。
+
+### 5.3 列表接口
+
+`manager.ts` 暴露 `listAttachments(query)`：
+
+1. 调 `db/attachments.ts` 查一页；
+2. 对 `cachedAt` 非空的行做一次 `cachedFile(cachePath)` 校验（并发上限 20），失效的行清标记并按未下载返回；
+3. 对 `localPath` 非空的行做一次 `access` 校验，失效就当没有保存副本（可选顺手清列）；
+4. 返回前把「缓存路径」算好（不返回给渲染层也行，`locate` 时现算）。
+
+### 5.4 下载与定位
+
+- `attachments:download` → `manager.downloadAttachment()`（已有，按账户路由到对应 engine；进度事件现成的）。
+- `attachments:locate`：
+  - 先看 `local_path` 是否 `existsSync`，有就用它；
+  - 否则用 `attachmentCachePath(messageId, attachmentId, filename)`，存在才返回；
+  - `reveal` 调 `shell.showItemInFolder(path)`；`copy` 用 `clipboard.writeText(path)`；
+  - 都不存在返回 `{ ok: false }`，页面提示「文件不在本地，请先下载」。
+
+## 6. 渲染层实现
+
+### 6.1 页签集成
+
+- `use-document-tabs.ts` 改为联合类型：
+  ```ts
+  type DocState =
+    | { kind: "mail"; message: Message }
+    | { kind: "attachments" }
+  ```
+  保留现有 `tabs` / `activeId` API；新增 `openAttachments()`（存在则激活）与 `attachmentsOpen`。
+- `DocumentTabs.tsx`：`DocTab.kind` 增加 `"attachments"`，图标 `Paperclip`；单例（重复点击只激活）。
+- `App.tsx` 渲染分支：
+  ```
+  activeId === "attachments" → <AttachmentsPage />
+  activeId !== "folder"（邮件）→ readerFor(...)
+  否则 → 列表 + 阅读器
+  ```
+  现有 `tabs.reset()` 的 effect 不动；附件页签的 `activeId` 被 reset 后不关闭。
+- `Sidebar` 增加 `attachmentsActive` / `onOpenAttachments`；入口固定在「选择文件夹」上方。
+
+### 6.2 页面组件
+
+新增 `src/renderer/src/components/AttachmentsPage.tsx` + `src/renderer/src/hooks/use-attachments.ts`：
+
+- `useAttachments()`：
+  - `query` 状态：`q`（防抖 250ms）、`status`、`accountId`、`sort`/`direction`；
+  - 分页：`PAGE_SIZE = 200`，`items` 追加；筛选/排序变化时 `offset = 0` 并丢弃旧请求（请求序号防串页）；
+  - 实时：订阅 `attachments.onState`，按 `attachmentId` 覆盖本地状态；
+    订阅 `attachments.onProgress`（`source === "prefetch"` 也收），更新百分比；
+    订阅 `sync.onEvent`（`messages` / `reconcile`）时对当前页做一次静默刷新（防抖 1s）；
+  - 返回 `{ items, total, loading, loadingMore, error, refresh, loadMore, ... }`。
+- 状态合并：`DB status`（cachedAt/localPath）→ 叠加 `stateMap`（prefetching/downloading/cached/error）→ 显示状态。
+- 表格用 `@tanstack/react-virtual`（项目已有依赖），行高固定 44px；滚动容器挂 `OverlayScrollbar`。
+- 工具条控件复用：
+  - 搜索 `<Input>`（`h-8`，左侧放大镜图标）；
+  - 状态 `<ToggleGroup size="sm">`（全部 / 已下载 / 未下载）；
+  - 账户 `<Select>`（全部账户 + 每个账户邮箱）；
+  - 刷新 `<button>`（`ArrowsClockwise`，旋转 300ms）。
+- 行操作按钮 `size-7`、`hover:bg-foreground/10`（与标题栏控件同口径），不抢文件名宽度。
+- 空态/加载态按 2.3；错误只提示一行「加载失败，点击重试」，不弹窗。
+- 双击行 = 打开所属邮件（切到该邮件的邮件页签；需要按 `messageId` 取摘要，见 6.3）。
+
+### 6.3 打开所属邮件
+
+附件行只有 `messageId`，而 App 的邮件页签需要 `Message` 摘要：
+
+- 新增 `messages:summary`（或复用 `messages:get` 后取摘要字段）按 id 返回 `MessageSummary`；
+- App 提供 `openMessageById(id)`：拿到摘要 → `tabs.open(message)` → 选中并标已读；
+- 如果邮件已被删除/移动，`messages:get` 抛 not-found，页面提示「邮件已不存在」并刷新。
+
+## 7. 性能与预算
+
+| 项 | 预算 |
+| --- | --- |
+| 第一页查询（1 万封 / 3 千附件） | < 80 ms |
+| 缓存状态校验（200 行） | < 40 ms |
+| 滚动 | 55 fps 以上（虚拟滚动 + 固定行高） |
+| 内存 | 每页 200 行，最多保留 5 页（1000 行）后回收 |
+
+- 切页签不重新拉数据（组件保持挂载；只在首次进入与筛选变化时请求）。
+- 行内进度更新只 `setState` 单行（用 `Map` + 行组件 memo），不整页重渲染。
+- 搜索防抖 250ms；翻页请求同一时刻只有一个（`loadingMore` 标记）。
+
+## 8. 边界与坑
+
+- **禁用文件夹**不进列表：与 `syncAll` / 托盘统计一致，避免管理页出现不在侧栏的邮件。
+- **内嵌图不是附件**：`attachment` 表本来就只存真实附件（`content_id` 为空的已在外键/迁移里清过），不要额外过滤。
+- **缓存 LRU 会清掉已下载文件**：详情/定位前必须校验文件存在，不能只看 `cached_at`。
+- **保存副本与缓存是两份文件**：`local_path` 可能失效；定位优先保存路径，打开附件仍走缓存（缓存没了会重新下载）。
+- **预取与手动下载共用同一个 job**：同一条附件同时被预取和点下载时只跑一次，进度监听器各自挂；取消只对下载管理器可见。
+- **事件风暴**：一次预取 5 个附件会连发 5 组 state/progress；行组件按 id memo，进度最多 8 次/秒（主进程已节流）。
+- **不要在列表里读正文**：查询只 JOIN 摘要字段；`SELECT *` 会把 `body_html` 拖进内存（列表查询已有先例，实测 43ms → 2ms）。
+- **页签与筛选的联动**：切到附件页签不改变当前文件夹；从附件页双击邮件会打开邮件页签，附件页签保持打开。
+- **不要在渲染层拼路径**：缓存目录由主进程计算，渲染层只展示 `locate` 返回的路径。
+
+## 9. 实施步骤
+
+1. 文档：`docs/PRD.md` 新增「4.2 页面清单」的附件管理行、第 5 章一节「附件管理」、6.x 的表格规范；
+   更新目录与变更记录（版本 v0.7）。
+2. 数据：迁移 v11（`cached_at`）+ `db/attachments.ts` 查询/计数 + `db` 单测。
+3. 主进程：缓存标记、prune 清理、`listAttachments`、`attachments:locate`、prefetch 状态/进度事件。
+4. 契约：`types.ts` / `schema.ts` / `channels.ts` / IPC / preload。
+5. 渲染层：`use-document-tabs` 扩展、`Sidebar` 入口、`DocumentTabs` 图标、`AttachmentsPage` + `use-attachments`。
+6. 文档同步：`sync.md` §7.1 / §13（缓存标记与预取事件）、`data-model.md`（迁移记录）、`pitfalls.md`（缓存校验/事件风暴）。
+7. 测试与验收：`npm run typecheck`、`npm test`、`npm run check:docs`；真实邮箱手测三状态、进度、取消、定位、多账户。
+
+## 10. 测试
+
+**单测（vitest）**
+
+- 迁移 v11 后旧库能打开、`cached_at` 为空；重复打开不重复迁移。
+- `listAttachments`：状态筛选、账户筛选、文件名/主题/发件人中文搜索、LIKE 转义（`%` `_`）、排序与分页边界。
+- `setAttachmentCached` / `clearAttachmentCached`；`prune` 返回的 id 能清标记。
+- 只返回启用文件夹的附件。
+
+**手测**
+
+- 一封多附件：逐个下载 → 状态切换、进度、取消；
+- 打开邮件触发预取 → 附件页显示「预下载中」并推进度，完成后变已下载；
+- 已下载 → 「在文件夹中显示」定位到缓存文件；另存为后再看路径变成保存位置；
+- 手动删掉缓存文件后刷新 → 回到未下载；
+- 两个账户、几千个附件：首屏时间、滚动、翻页、搜索响应；
+- 附件所属邮件被删除后双击行 → 提示并刷新；
+- 关闭/重开页签、切文件夹、切搜索 → 页签状态符合预期。
+
+## 11. 已确认（2026-11-30）
+
+1. 「预下载」只指**正在预下载**；「符合条件但还没开始」= 未下载，不做候选队列。
+2. 侧栏入口放在「选择文件夹」按钮**正上方**（底部固定区），激活时文件夹行不显示选中态。
+3. v1 **不做**多选与批量下载/批量保存；接口按分页预留，v2 再加。
+4. 用户另存的副本**算已下载**，定位时优先使用保存路径。
+5. 列表默认**所有账户**，提供账户筛选控件。

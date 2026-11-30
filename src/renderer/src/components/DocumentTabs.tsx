@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react"
-import { EnvelopeSimple, Folder, X } from "@phosphor-icons/react"
+import { EnvelopeSimple, Folder, Paperclip, X } from "@phosphor-icons/react"
 import { cn } from "@/lib/utils"
 
 export interface DocTab {
@@ -8,8 +8,8 @@ export interface DocTab {
   /** 悬停提示（邮件 tab 用完整主题） */
   title: string
   closable: boolean
-  /** 文件夹页签用文件夹图标、邮件页签用信封图标 */
-  kind: "folder" | "mail"
+  /** 文件夹页签用文件夹图标、邮件页签用信封图标、附件管理用回形针 */
+  kind: "folder" | "mail" | "attachments"
 }
 
 /**
@@ -62,7 +62,7 @@ export function DocumentTabs({
       >
         {tabs.map((tab) => {
           const isActive = tab.id === active
-          const Icon = tab.kind === "folder" ? Folder : EnvelopeSimple
+          const Icon = tab.kind === "folder" ? Folder : tab.kind === "attachments" ? Paperclip : EnvelopeSimple
           return (
             <div
               key={tab.id}

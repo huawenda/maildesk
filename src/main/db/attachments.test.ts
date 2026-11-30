@@ -1,0 +1,164 @@
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { closeDb, openDb, run } from "./index"
+import { clearAttachmentCached, listAttachments, setAttachmentCached } from "./attachments"
+
+const dir = mkdtempSync(join(tmpdir(), "maildesk-attachments-"))
+const ACCOUNT = "acc-1"
+const INBOX = "folder-inbox"
+const HIDDEN = "folder-hidden"
+
+function insertMessage(options: {
+  id: string
+  folderId: string
+  uid: number
+  subject: string | null
+  fromName?: string | null
+  fromAddr?: string | null
+  sentAt: number
+}): void {
+  run(
+    "INSERT INTO message (id, folder_id, uid, subject, from_name, from_addr, sent_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    options.id,
+    options.folderId,
+    options.uid,
+    options.subject,
+    options.fromName ?? null,
+    options.fromAddr ?? null,
+    options.sentAt
+  )
+}
+
+function insertAttachment(options: {
+  id: string
+  messageId: string
+  filename: string
+  size: number
+  cachedAt?: number | null
+  localPath?: string | null
+}): void {
+  run(
+    "INSERT INTO attachment (id, message_id, filename, mime, size, content_id, local_path, cached_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    options.id,
+    options.messageId,
+    options.filename,
+    "application/octet-stream",
+    options.size,
+    null,
+    options.localPath ?? null,
+    options.cachedAt ?? null
+  )
+}
+
+beforeAll(() => {
+  openDb(dir)
+  run(
+    "INSERT INTO account (id, email, imap_host, imap_port, security, username, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    ACCOUNT,
+    "me@example.com",
+    "imap.example.com",
+    993,
+    "tls",
+    "me@example.com",
+    Date.now()
+  )
+  run(
+    "INSERT INTO folder (id, account_id, path, name, enabled) VALUES (?, ?, ?, ?, ?)",
+    INBOX,
+    ACCOUNT,
+    "INBOX",
+    "收件箱",
+    1
+  )
+  run(
+    "INSERT INTO folder (id, account_id, path, name, enabled) VALUES (?, ?, ?, ?, ?)",
+    HIDDEN,
+    ACCOUNT,
+    "Hidden",
+    "隐藏",
+    0
+  )
+
+  insertMessage({
+    id: "m-1",
+    folderId: INBOX,
+    uid: 1,
+    subject: "50% 折扣报表",
+    fromName: "张三",
+    fromAddr: "a_b@example.com",
+    sentAt: 1_700_000_000_000
+  })
+  insertMessage({
+    id: "m-2",
+    folderId: INBOX,
+    uid: 2,
+    subject: "普通附件",
+    fromName: "李四",
+    fromAddr: "lisi@example.com",
+    sentAt: 1_700_000_100_000
+  })
+  insertMessage({
+    id: "m-hidden",
+    folderId: HIDDEN,
+    uid: 1,
+    subject: "隐藏箱的附件",
+    sentAt: 1_700_000_200_000
+  })
+
+  insertAttachment({
+    id: "a-1",
+    messageId: "m-1",
+    filename: "报价单 50%.pdf",
+    size: 2048,
+    cachedAt: 1_700_000_300_000
+  })
+  insertAttachment({ id: "a-2", messageId: "m-2", filename: "photo.jpg", size: 4096 })
+  insertAttachment({ id: "a-3", messageId: "m-2", filename: "存档.zip", size: 8192, localPath: "D:/save/x.zip" })
+  insertAttachment({ id: "a-hidden", messageId: "m-hidden", filename: "secret.pdf", size: 1024 })
+})
+
+afterAll(() => {
+  closeDb()
+  rmSync(dir, { recursive: true, force: true })
+})
+
+const list = (patch: Partial<Parameters<typeof listAttachments>[0]> = {}) =>
+  listAttachments({ offset: 0, limit: 50, ...patch })
+
+describe("listAttachments", () => {
+  it("只返回启用文件夹的附件，并按时间倒序", () => {
+    const page = list()
+    expect(page.total).toBe(3)
+    expect(page.items.map((item) => item.id)).toEqual(["a-2", "a-3", "a-1"])
+  })
+
+  it("已下载 = 有缓存标记或保存路径；未下载 = 两者都没有", () => {
+    expect(list({ status: "downloaded" }).items.map((item) => item.id)).toEqual(["a-2", "a-3", "a-1"].filter((id) => id !== "a-2"))
+    expect(list({ status: "missing" }).items.map((item) => item.id)).toEqual(["a-2"])
+  })
+
+  it("附件名里的 % 按字面量匹配，不当通配符", () => {
+    expect(list({ q: "50%" }).items.map((item) => item.id)).toEqual(["a-1"])
+    expect(list({ q: "%" }).items.map((item) => item.id)).toEqual(["a-1"])
+  })
+
+  it("主题与发件人也能命中", () => {
+    expect(list({ q: "普通" }).items.map((item) => item.id)).toEqual(["a-2", "a-3"])
+    expect(list({ q: "a_b" }).items.map((item) => item.id)).toEqual(["a-1"])
+  })
+
+  it("limit / offset 分页且保留 total", () => {
+    const page = list({ limit: 2, offset: 1 })
+    expect(page.total).toBe(3)
+    expect(page.items.map((item) => item.id)).toEqual(["a-3", "a-1"])
+  })
+
+  it("缓存标记可写可清", () => {
+    setAttachmentCached("a-2", 1_700_000_400_000)
+    expect(list({ status: "downloaded" }).total).toBe(3)
+    clearAttachmentCached(["a-2"])
+    expect(list({ status: "missing" }).items.map((item) => item.id)).toEqual(["a-2"])
+  })
+})

@@ -120,7 +120,7 @@ export function useAttachments() {
     const offState = mail.attachments.onState((event) => {
       setLive((current) => {
         const next = { ...current }
-        if (event.status === "cached") delete next[event.attachmentId]
+        if (event.status === "cached" || event.status === "canceled") delete next[event.attachmentId]
         else next[event.attachmentId] = event.status
         return next
       })
@@ -133,7 +133,7 @@ export function useAttachments() {
           return next
         })
       }
-      if (event.status === "error") {
+      if (event.status === "error" || event.status === "canceled") {
         setProgress((current) => {
           if (!(event.attachmentId in current)) return current
           const next = { ...current }
@@ -150,20 +150,27 @@ export function useAttachments() {
       }))
     })
 
-    const offDownloads = mail.attachments.onDownloads((tasks: DownloadTask[]) => {
+    const applyTasks = (tasks: DownloadTask[]) => {
       setLive((current) => {
         const next = { ...current }
         for (const task of tasks) {
-          if (task.status === "downloading") next[task.attachmentId] = "downloading"
-          else if (task.status === "done") delete next[task.attachmentId]
-          else if (task.status === "error" || task.status === "canceled") delete next[task.attachmentId]
+          if (task.status === "downloading" || task.status === "prefetching") {
+            next[task.attachmentId] = task.status
+          } else if (task.status === "error") {
+            next[task.attachmentId] = "error"
+          } else {
+            delete next[task.attachmentId]
+          }
         }
         return next
       })
       for (const task of tasks) {
         if (task.status === "done") markItemCached(task.attachmentId, Date.now())
       }
-    })
+    }
+    const offDownloads = mail.attachments.onDownloads(applyTasks)
+    // 页面挂载时可能已经有自动预取在跑：补一次快照，避免只显示「未下载」
+    void mail.attachments.downloads().then(applyTasks).catch(() => undefined)
 
     return () => {
       offState()

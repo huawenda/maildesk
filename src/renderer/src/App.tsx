@@ -6,6 +6,7 @@ import { Notice } from "@/components/Notice"
 import { Reader } from "@/components/Reader"
 import { FolderPickerDialog } from "@/components/FolderPickerDialog"
 import { SettingsDialog } from "@/components/SettingsDialog"
+import { EmptyFolderDialog, type EmptyFolderTarget } from "@/components/EmptyFolderDialog"
 import { SyncStatusDialog } from "@/components/SyncStatusDialog"
 import { ServerDiagnosticsDialog } from "@/components/ServerDiagnosticsDialog"
 import { DocumentTabs } from "@/components/DocumentTabs"
@@ -121,11 +122,17 @@ export default function App() {
     setAttachmentPrefetch,
     attachmentPrefetchMaxMb,
     setAttachmentPrefetchMaxMb,
+    bodyConcurrency,
+    setBodyConcurrency,
+    bodyPrefetchDays,
+    setBodyPrefetchDays,
     saveError
   } = useSettings()
   const peek = useSidebarPeek(collapsed)
   const { width: listWidth, paneRef: listPaneRef, startResize, reset: resetListWidth } = useListWidth()
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [emptyTarget, setEmptyTarget] = useState<EmptyFolderTarget | null>(null)
+  const [emptying, setEmptying] = useState(false)
   const [syncStatusOpen, setSyncStatusOpen] = useState(false)
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -598,6 +605,70 @@ export default function App() {
     })()
   }, [live, liveFolders, folderId, activeAccountId, tabs, showNotice])
 
+  /** 侧栏文件夹右键：整箱标为已读（服务端一次 STORE + 本地一次 SQL） */
+  const markFolderRead = useCallback(
+    async (id: string) => {
+      if (!live) return
+      try {
+        const result = await mail.folders.markRead(id)
+        const patch = (list: Message[]) =>
+          list.map((message) => (message.folderId === id && message.unread ? { ...message, unread: false } : message))
+        setItems(patch)
+        search.setResults(patch)
+        setUnreadCounts((current) => ({ ...current, [id]: 0 }))
+        setRefreshTick((tick) => tick + 1)
+        setUnreadTick((tick) => tick + 1)
+        showNotice(result.updated > 0 ? `已将 ${result.updated} 封标为已读` : "这个文件夹没有未读邮件")
+      } catch (error) {
+        showNotice("标记已读失败 · " + describeIpcError(error))
+      }
+    },
+    [live, search, showNotice]
+  )
+
+  /** 普通文件夹右键「清空文件夹」：先弹确认，再永久删除服务器与本地邮件 */
+  const requestEmptyFolder = useCallback(
+    (id: string) => {
+      const folder = liveFolders.find((item) => item.id === id)
+      if (!folder) return
+      const label = navList.find((item) => item.id === id)?.label ?? folder.name
+      setEmptyTarget({ id, label, total: folder.totalCount })
+    },
+    [liveFolders, navList]
+  )
+
+  const performEmptyFolder = useCallback(async () => {
+    if (!emptyTarget || !live) return
+    setEmptying(true)
+    try {
+      const result = await mail.folders.empty(emptyTarget.id)
+      const ids = tabs.tabs.flatMap((tab) =>
+        tab.kind === "mail" && tab.message.folderId === emptyTarget.id ? [tab.message.id] : []
+      )
+      tabs.remove(ids)
+      folderCacheRef.current.delete(`${activeAccountId ?? ""}|${emptyTarget.id}`)
+      if (folderId === emptyTarget.id) {
+        setItems([])
+        setSelectedId(null)
+        setSelectedIds([])
+      }
+      setRefreshTick((tick) => tick + 1)
+      setFolderTick((tick) => tick + 1)
+      setUnreadTick((tick) => tick + 1)
+      showNotice(
+        result.failed > 0
+          ? `已删除 ${result.deleted} 封，${result.failed} 封被服务器拒绝`
+          : `已清空「${emptyTarget.label}」（${result.deleted} 封）`
+      )
+      setEmptyTarget(null)
+    } catch (error) {
+      showNotice("清空失败 · " + describeIpcError(error))
+      setEmptyTarget(null)
+    } finally {
+      setEmptying(false)
+    }
+  }, [emptyTarget, live, tabs, activeAccountId, folderId, showNotice])
+
   /** 组头右键：把一组邮件整体标已读 / 未读（乐观更新 + 回读未读角标） */
   const setReadMany = useCallback(
     (ids: string[], read: boolean) => {
@@ -861,6 +932,9 @@ export default function App() {
     [tabs, showNotice]
   )
 
+  // 点托盘通知：打开对应邮件页签（不改变当前列表位置，附件页等入口也走同一个函数）
+  useEffect(() => mail.notify.onOpen((id) => void openMessageById(id)), [openMessageById])
+
   // 换文件夹 / 进搜索 / 切标签页时回到「文件夹」页签：这几个动作都是导航，不该停在某封邮件的正文里
   useEffect(() => {
     tabs.reset()
@@ -969,6 +1043,7 @@ export default function App() {
           onMouseLeave={peek.closeSoon}
         >
           <Sidebar
+            accountEmail={selfAccount?.email}
             onOpenSettings={() => setSettingsOpen(true)}
             folders={navList}
             folderId={folderId}
@@ -991,6 +1066,8 @@ export default function App() {
               if (collapsed) peek.close()
             }}
             onManageFolders={() => setFolderPickerOpen(true)}
+            onMarkAllRead={(id) => void markFolderRead(id)}
+            onEmptyFolder={requestEmptyFolder}
             attachmentsActive={tabs.activeId === "attachments"}
             onOpenAttachments={() => {
               tabs.openAttachments()
@@ -1163,6 +1240,10 @@ export default function App() {
         onAttachmentPrefetchChange={setAttachmentPrefetch}
         attachmentPrefetchMaxMb={attachmentPrefetchMaxMb}
         onAttachmentPrefetchMaxMbChange={setAttachmentPrefetchMaxMb}
+        bodyConcurrency={bodyConcurrency}
+        onBodyConcurrencyChange={setBodyConcurrency}
+        bodyPrefetchDays={bodyPrefetchDays}
+        onBodyPrefetchDaysChange={setBodyPrefetchDays}
         remoteImages={remoteImages}
         onRemoteImagesChange={setRemoteImages}
         accounts={accounts}
@@ -1180,6 +1261,13 @@ export default function App() {
             })
             .catch(() => showNotice("打开日志文件夹失败"))
         }}
+      />
+
+      <EmptyFolderDialog
+        target={emptyTarget}
+        busy={emptying}
+        onCancel={() => setEmptyTarget(null)}
+        onConfirm={() => void performEmptyFolder()}
       />
 
       <AccountDialog

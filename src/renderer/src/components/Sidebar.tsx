@@ -24,6 +24,8 @@ const folderIcons = {
 interface SidebarProps {
   onOpenSettings: () => void
   folders: NavFolder[]
+  /** 当前账户邮箱：显示在文件夹分组标题上（侧栏一次只展示一个账户） */
+  accountEmail?: string | null
   folderId: string
   activeLabel: string | null
   unreadOf: (id: string) => number
@@ -34,6 +36,10 @@ interface SidebarProps {
   onSelectLabel: (label: string) => void
   /** 打开「选择要显示的文件夹」弹窗 */
   onManageFolders: () => void
+  /** 文件夹右键：全部标为已读 */
+  onMarkAllRead: (folderId: string) => void
+  /** 文件夹右键：清空文件夹（普通文件夹；已删除仍走 onEmptyTrash） */
+  onEmptyFolder: (folderId: string) => void
   /** 附件管理页签是否激活 + 打开入口 */
   attachmentsActive: boolean
   onOpenAttachments: () => void
@@ -54,6 +60,7 @@ interface SidebarProps {
 export function Sidebar({
   onOpenSettings,
   folders,
+  accountEmail,
   folderId,
   activeLabel,
   unreadOf,
@@ -62,6 +69,8 @@ export function Sidebar({
   onSelectFolder,
   onSelectLabel,
   onManageFolders,
+  onMarkAllRead,
+  onEmptyFolder,
   attachmentsActive,
   onOpenAttachments,
   showLabels,
@@ -97,6 +106,15 @@ export function Sidebar({
 
   return (
     <aside className="flex h-full w-[220px] shrink-0 flex-col px-2.5 pb-2 pt-2.5">
+      {accountEmail ? (
+        <div
+          title={accountEmail}
+          className="mb-1 flex h-6 shrink-0 items-center gap-2 px-2 text-[11.5px] font-medium text-muted-foreground"
+        >
+          <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-primary/70" />
+          <span className="truncate">{accountEmail}</span>
+        </div>
+      ) : null}
       <nav
         ref={navRef}
         // 文件夹列表吃掉设置区以上的全部高度：公司邮箱的个人文件夹很多，
@@ -162,19 +180,31 @@ export function Sidebar({
           )
           const isTrash = trashFolderId !== undefined && folder.id === trashFolderId && onEmptyTrash
           const trashLabel = "清空已删除邮件" + (trashCount ? "（" + trashCount + " 封）" : "")
+          const emptyLabel = "清空文件夹"
           return (
             <Fragment key={folder.id}>
               {dividerOf(folder, index)}
-              {isTrash ? (
-                <ContextMenu>
-                  <ContextMenuTrigger asChild>{row}</ContextMenuTrigger>
-                  <ContextMenuContent className="w-44">
+              <ContextMenu>
+                <ContextMenuTrigger asChild>{row}</ContextMenuTrigger>
+                <ContextMenuContent className="w-48">
+                  <ContextMenuItem
+                    disabled={unreadOf(folder.id) === 0}
+                    onSelect={() => onMarkAllRead(folder.id)}
+                  >
+                    全部标为已读
+                  </ContextMenuItem>
+                  {isTrash ? (
                     <ContextMenuItem onSelect={onEmptyTrash}>{trashLabel}</ContextMenuItem>
-                  </ContextMenuContent>
-                </ContextMenu>
-              ) : (
-                row
-              )}
+                  ) : (
+                    <ContextMenuItem
+                      disabled={totalOf(folder.id) === 0}
+                      onSelect={() => onEmptyFolder(folder.id)}
+                    >
+                      {emptyLabel}
+                    </ContextMenuItem>
+                  )}
+                </ContextMenuContent>
+              </ContextMenu>
             </Fragment>
           )
         })}

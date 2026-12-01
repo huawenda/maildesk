@@ -15,7 +15,7 @@ import {
   Paperclip,
   X
 } from "@phosphor-icons/react"
-import type { Account, AttachmentListItem } from "@shared/types"
+import type { Account, AttachmentListItem, AttachmentStateEvent } from "@shared/types"
 import { OverlayScrollbar } from "@/components/OverlayScrollbar"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -28,6 +28,7 @@ import {
   ContextMenuTrigger
 } from "@/components/ui/context-menu"
 import { useAttachments, type AttachmentProgressView, type AttachmentSort } from "@/hooks/use-attachments"
+import { attachmentDisplayStatus } from "@/lib/attachment-status"
 import { attachmentKind } from "@/lib/live"
 import { formatSize } from "@/lib/format"
 import { mail } from "@/lib/ipc"
@@ -77,15 +78,18 @@ function friendlyError(error: string | undefined): string {
   return error.replace(/^[a-z-]+:\s*/i, "")
 }
 
-type RowStatus = "downloaded" | "prefetching" | "downloading" | "missing"
+type RowStatus = "downloaded" | "prefetching" | "downloading" | "error" | "missing"
 
 function statusOf(
   item: AttachmentListItem,
-  live: Record<string, "prefetching" | "downloading" | "cached" | "error">
+  live: Record<string, AttachmentStateEvent["status"]>
 ): RowStatus {
-  const overlay = live[item.id]
-  if (overlay === "prefetching" || overlay === "downloading") return overlay
-  if (item.cachedAt !== null || item.localPath) return "downloaded"
+  const display = attachmentDisplayStatus({
+    transferStatus: live[item.id],
+    cached: item.cachedAt !== null || Boolean(item.localPath)
+  })
+  if (display === "prefetching" || display === "downloading" || display === "error") return display
+  if (display === "cached" || display === "saving" || display === "saved") return "downloaded"
   return "missing"
 }
 
@@ -407,6 +411,7 @@ function AttachmentRow({
       : null
   const downloaded = status === "downloaded"
   const refreshing = status === "prefetching" || status === "downloading"
+  const failed = status === "error"
 
   const row = (
     <div
@@ -428,7 +433,9 @@ function AttachmentRow({
               <CheckCircle className="size-3.5" /> 已下载
             </span>
           ) : refreshing ? (
-            <span className="text-primary">{status === "prefetching" ? "预下载中" : "下载中"}</span>
+            <span className="text-primary">{status === "prefetching" ? "自动下载中" : "下载中"}</span>
+          ) : failed ? (
+            <span className="text-destructive">失败</span>
           ) : (
             <span className="text-muted-foreground">未下载</span>
           )}
@@ -452,7 +459,7 @@ function AttachmentRow({
                 </RowButton>
               </>
             ) : (
-              <RowButton label="下载" onClick={() => onDownload(item)}>
+              <RowButton label={failed ? "重新下载" : "下载"} onClick={() => onDownload(item)}>
                 <DownloadSimple className="size-3.5" />
               </RowButton>
             )}
@@ -495,7 +502,9 @@ function AttachmentRow({
             <ContextMenuItem onSelect={() => onLocate(item, "copy")}>复制文件路径</ContextMenuItem>
           </>
         ) : (
-          <ContextMenuItem onSelect={() => onDownload(item)}>下载</ContextMenuItem>
+          <ContextMenuItem onSelect={() => onDownload(item)}>
+            {failed ? "重新下载" : "下载"}
+          </ContextMenuItem>
         )}
         <ContextMenuSeparator />
         <ContextMenuItem onSelect={() => onOpenMessage(item.messageId)}>打开所属邮件</ContextMenuItem>

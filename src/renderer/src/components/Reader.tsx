@@ -21,7 +21,9 @@ import { OverlayScrollbar } from "@/components/OverlayScrollbar"
 import { ipcErrorMessage, mail } from "@/lib/ipc"
 import { summaryToMessage } from "@/lib/live"
 import { avatarColor, formatFullTime, formatSize, initials } from "@/lib/format"
+import { attachmentDisplayStatus, type AttachmentDisplayStatus } from "@/lib/attachment-status"
 import type { Attachment, Message } from "@/lib/message"
+import type { AttachmentStateEvent } from "@shared/types"
 import { cn } from "@/lib/utils"
 
 const attachmentIcons = {
@@ -136,8 +138,11 @@ export function Reader({
   const [senderBusy, setSenderBusy] = useState(false)
   const [senderMessages, setSenderMessages] = useState<Message[]>([])
   const senderListRef = useRef<HTMLDivElement>(null)
-  // 附件下载进度（attachmentId → 0–100），用于 chip 上的百分比
+  // 附件下载进度（attachmentId → 0–100）与实时状态；三个入口（chips / 下载浮层 / 附件管理页）同一口径
   const [downloadProgress, setDownloadProgress] = useState<Record<string, number>>({})
+  const [transfers, setTransfers] = useState<
+    Record<string, { status: AttachmentStateEvent["status"]; source: "manual" | "prefetch"; error?: string }>
+  >({})
   // 图片附件内联预览：点开时才回 IMAP 取，不预先下载
   const [preview, setPreview] = useState<{ attachment: Attachment; name: string; dataUrl: string } | null>(null)
   const [previewBusy, setPreviewBusy] = useState(false)
@@ -153,18 +158,58 @@ export function Reader({
     }, 120)
   }
 
-  // 订阅主进程的附件下载进度：只更新百分比，不参与下载流程
-  useEffect(
-    () =>
-      mail.attachments.onProgress(({ attachmentId, loaded, total, source }) => {
-        // 预取是静默的：百分比只给手动下载（附件管理页自己订阅全部进度）
-        if (source === "prefetch") return
-        const percent = total && total > 0 ? Math.min(100, Math.round((loaded / total) * 100)) : null
-        if (percent === null) return
-        setDownloadProgress((current) => ({ ...current, [attachmentId]: percent }))
-      }),
-    []
-  )
+  // 订阅主进程的附件下载状态/进度：chips 与下载浮层、附件管理页共用同一套状态
+  useEffect(() => {
+    const clearProgress = (attachmentId: string) =>
+      setDownloadProgress((current) => {
+        if (!(attachmentId in current)) return current
+        const next = { ...current }
+        delete next[attachmentId]
+        return next
+      })
+    const offState = mail.attachments.onState((event) => {
+      setTransfers((current) => ({
+        ...current,
+        [event.attachmentId]: { status: event.status, source: event.source, error: event.error }
+      }))
+      if (event.status === "cached" || event.status === "error" || event.status === "canceled") {
+        clearProgress(event.attachmentId)
+      }
+    })
+    const offProgress = mail.attachments.onProgress(({ attachmentId, loaded, total }) => {
+      const percent = total && total > 0 ? Math.min(100, Math.round((loaded / total) * 100)) : null
+      if (percent === null) return
+      setDownloadProgress((current) => ({ ...current, [attachmentId]: percent }))
+    })
+    const applyTasks = (tasks: { attachmentId: string; status: string; source: "manual" | "prefetch"; error?: string }[]) => {
+      setTransfers((current) => {
+        const next = { ...current }
+        for (const task of tasks) {
+          if (task.status === "downloading" || task.status === "prefetching") {
+            next[task.attachmentId] = {
+              status: task.status as "downloading" | "prefetching",
+              source: task.source
+            }
+          } else if (task.status === "done") {
+            next[task.attachmentId] = { status: "cached", source: task.source }
+          } else if (task.status === "error") {
+            next[task.attachmentId] = { status: "error", source: task.source, error: task.error }
+          } else {
+            delete next[task.attachmentId]
+          }
+        }
+        return next
+      })
+    }
+    const offDownloads = mail.attachments.onDownloads(applyTasks)
+    // 打开邮件时可能已经有自动预取在跑：补一次快照，再靠事件增量更新
+    void mail.attachments.downloads().then(applyTasks).catch(() => undefined)
+    return () => {
+      offState()
+      offProgress()
+      offDownloads()
+    }
+  }, [])
 
   // 抽屉：Esc 收起；换一封邮件（尤其换了发件人）时直接收起，避免看到上一位发件人的列表
   useEffect(() => {
@@ -480,17 +525,36 @@ export function Reader({
                       {label}
                     </span>
                   ))}
-                  {attachments.map((attachment) => (
-                    <AttachmentChip
-                      key={attachment.id ?? attachment.name}
-                      attachment={attachment}
-                      state={attachment.id ? saveStates[attachment.id] : undefined}
-                      progress={attachment.id ? downloadProgress[attachment.id] : undefined}
-                      onOpen={() => void openAttachment(attachment)}
-                      onSave={() => void saveAttachment(attachment)}
-                      onSaveAll={() => void saveAllAttachments()}
-                    />
-                  ))}
+                  {attachments.map((attachment) => {
+                    const id = attachment.id
+                    const transfer = id ? transfers[id] : undefined
+                    const active =
+                      transfer?.status === "downloading" || transfer?.status === "prefetching"
+                    const saved = (id ? saveStates[id] === "saved" : false) || Boolean(attachment.localPath)
+                    const status = attachmentDisplayStatus({
+                      transferStatus: transfer?.status,
+                      saving: Boolean(id && saveStates[id] === "saving"),
+                      saved,
+                      cached: attachment.cachedAt !== null
+                    })
+                    const progress =
+                      active || status === "saving"
+                        ? id
+                          ? downloadProgress[id]
+                          : undefined
+                        : undefined
+                    return (
+                      <AttachmentChip
+                        key={attachment.id ?? attachment.name}
+                        attachment={attachment}
+                        status={status}
+                        progress={progress}
+                        onOpen={() => void openAttachment(attachment)}
+                        onSave={() => void saveAttachment(attachment)}
+                        onSaveAll={() => void saveAllAttachments()}
+                      />
+                    )
+                  })}
                   {hiddenCount > 0 ? (
                     <button
                       onClick={() => setShowAllAttachments(true)}
@@ -684,15 +748,15 @@ export function Reader({
 
 function AttachmentChip({
   attachment,
-  state,
+  status,
   progress,
   onOpen,
   onSave,
   onSaveAll
 }: {
   attachment: Attachment
-  state?: SaveState
-  /** 下载百分比（0–100），只在 saving 时显示 */
+  status: AttachmentDisplayStatus
+  /** 下载/保存百分比（0–100），只在进行中时显示 */
   progress?: number
   onOpen: () => void
   onSave: () => void
@@ -700,30 +764,53 @@ function AttachmentChip({
 }) {
   const Icon = attachmentIcons[attachment.type] ?? FileText
   const savable = Boolean(attachment.id)
-  const hint = savable ? "双击打开" : "演示数据不可打开"
-  // 第二行文案：正常态是文件大小，下载/保存/失败各自给一句状态（比只换图标更好读）
+  const active = status === "prefetching" || status === "downloading" || status === "saving"
+  const done = status === "saved" || status === "cached"
+  const failed = status === "error"
+  const hint = !savable
+    ? "演示数据不可打开"
+    : status === "prefetching"
+      ? "正在自动下载"
+      : status === "downloading" || status === "saving"
+        ? "正在下载"
+        : status === "cached"
+          ? "已下载，双击打开"
+          : status === "saved"
+            ? "已保存，双击打开"
+            : "双击打开"
+  // 第二行文案与颜色：下载/保存/已缓存/失败各自给一句状态，剩余空间与大小同款
   const meta =
-    state === "saving"
+    status === "prefetching"
       ? progress !== undefined
-        ? `正在下载 ${progress}%`
-        : "正在下载…"
-      : state === "saved"
-        ? "已保存"
-        : state === "error"
-          ? "打开失败"
-          : formatSize(attachment.size)
+        ? `自动下载中 ${progress}%`
+        : "自动下载中…"
+      : status === "downloading"
+        ? progress !== undefined
+          ? `下载中 ${progress}%`
+          : "下载中…"
+        : status === "saving"
+          ? progress !== undefined
+            ? `正在保存 ${progress}%`
+            : "正在保存…"
+          : status === "cached"
+            ? "已下载"
+            : status === "saved"
+              ? "已保存"
+              : failed
+                ? "下载失败"
+                : formatSize(attachment.size)
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>
         <button
           title={`${attachment.name} · ${formatSize(attachment.size)} · ${hint}`}
           onDoubleClick={savable ? onOpen : undefined}
-          disabled={!savable || state === "saving"}
+          disabled={!savable || status === "saving" || status === "downloading"}
           className={cn(
             // 附件是「文件卡片」而不是灰胶囊：白底 + 1px 结构线 + 主色淡底图标块，
             // 两行文字（文件名 / 大小·状态），和邮件正文的白画布拉开层次但不抢眼。
             "group relative flex h-9 items-center gap-2 overflow-hidden rounded-lg border bg-card py-1 pl-1.5 pr-2.5 text-left transition-colors",
-            state === "error" ? "border-destructive/40" : "border-border",
+            failed ? "border-destructive/40" : "border-border",
             savable && "hover:border-primary/40 hover:bg-accent",
             !savable && "cursor-default"
           )}
@@ -731,21 +818,21 @@ function AttachmentChip({
           <span
             className={cn(
               "flex size-6 shrink-0 items-center justify-center rounded-md transition-colors",
-              state === "error"
+              failed
                 ? "bg-destructive/10 text-destructive"
-                : state === "saved"
+                : done
                   ? "bg-success/10 text-success"
                   : "bg-primary/10 text-primary",
-              savable && !state && "group-hover:bg-primary/15"
+              savable && !active && "group-hover:bg-primary/15"
             )}
           >
-            {state === "saving" ? (
+            {active ? (
               progress !== undefined ? (
                 <span className="text-[10px] leading-none tabular-nums">{progress}%</span>
               ) : (
                 <CircleNotch className="size-3.5 animate-spin" />
               )
-            ) : state === "saved" ? (
+            ) : done ? (
               <Check className="size-3.5" />
             ) : (
               <Icon className="size-3.5" />
@@ -758,17 +845,19 @@ function AttachmentChip({
             <span
               className={cn(
                 "text-[10.5px] leading-[13px] tabular-nums",
-                state === "error"
+                failed
                   ? "text-destructive"
-                  : state === "saved"
+                  : done
                     ? "text-success"
-                    : "text-muted-foreground"
+                    : active
+                      ? "text-primary"
+                      : "text-muted-foreground"
               )}
             >
               {meta}
             </span>
           </span>
-          {state === "saving" && progress !== undefined ? (
+          {active && progress !== undefined ? (
             <span aria-hidden className="absolute inset-x-0 bottom-0 h-[2px] bg-primary/15">
               <span
                 className="block h-full bg-primary transition-[width] duration-150 ease-out"
@@ -781,7 +870,7 @@ function AttachmentChip({
       <ContextMenuContent>
         <ContextMenuItem disabled={!savable} onSelect={onOpen}>
           <ArrowSquareOut className="size-4" />
-          打开
+          {status === "cached" || status === "saved" ? "打开" : "下载并打开"}
         </ContextMenuItem>
         <ContextMenuItem disabled={!savable} onSelect={onSave}>
           <DownloadSimple className="size-4" />

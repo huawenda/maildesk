@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest"
+import type { MessageStructureObject } from "imapflow"
 import {
   attachmentsFromParts,
+  buildInlineImages,
   decodeBinaryPart,
   embedCidImages,
   headerField,
@@ -91,8 +93,71 @@ describe("embedCidImages", () => {
   })
 })
 
-describe("decodeBinaryPart", () => {
-  it("base64 忽略换行", () => {
+describe("buildInlineImages", () => {
+  const structure = {
+    childNodes: [
+      { part: "1", type: "text/html" },
+      { part: "2", type: "image/png", id: "<img1@x>", disposition: "inline", encoding: "base64", size: 8 },
+      { part: "3", type: "image/jpeg", id: "<img2@x>", disposition: "inline", encoding: "base64", size: 8 }
+    ]
+  } as unknown as MessageStructureObject
+
+  it("把取到的 part 解码成 data URL，并保留 content-id", () => {
+    const built = buildInlineImages(
+      structure,
+      new Map([["2", Buffer.from("YWFhYQ==")]]),
+      { maxImage: 1024, maxTotal: 1024 }
+    )
+    expect(built.images.get("img1@x")).toBe("data:image/png;base64,YWFhYQ==")
+    expect(built.totalBytes).toBe(4)
+    expect(built.skipped).toEqual([
+      { part: "3", mime: "image/jpeg", encoding: "base64", size: 8, reason: "missing-part" }
+    ])
+  })
+
+  it("区分缺 part、单图超限与整封超限", () => {
+    const built = buildInlineImages(
+      structure,
+      new Map([["2", Buffer.from("YWFhYQ==")]]),
+      { maxImage: 1024, maxTotal: 2 }
+    )
+    expect(built.images.size).toBe(0)
+    expect(built.skipped.map((item) => item.reason)).toEqual(["total-cap", "missing-part"])
+
+    const tooLarge = buildInlineImages(
+      structure,
+      new Map([["2", Buffer.from("YWFhYQ==")]]),
+      { maxImage: 2, maxTotal: 1024 }
+    )
+    expect(tooLarge.skipped.map((item) => item.reason)).toEqual(["too-large", "too-large"])
+  })
+
+  it("解码后为空也算跳过，不写空 data URL", () => {
+    const built = buildInlineImages(
+      structure,
+      new Map([["2", Buffer.alloc(0)]]),
+      { maxImage: 1024, maxTotal: 1024 }
+    )
+    expect(built.images.size).toBe(0)
+    expect(built.skipped[0].reason).toBe("empty")
+  })
+
+  it("只处理指定的 content-id，补图时不用把已嵌入的图再解码一遍", () => {
+    const built = buildInlineImages(
+      structure,
+      new Map([
+        ["2", Buffer.from("YWFhYQ==")],
+        ["3", Buffer.from("YmJiYg==")]
+      ]),
+      { maxImage: 1024, maxTotal: 1024 },
+      new Set(["img2@x"])
+    )
+    expect([...built.images.keys()]).toEqual(["img2@x"])
+    expect(built.skipped).toEqual([])
+  })
+})
+
+describe("decodeBinaryPart", () => {  it("base64 忽略换行", () => {
     const encoded = Buffer.from("hello", "utf8").toString("base64")
     const wrapped = encoded.slice(0, 4) + "\r\n" + encoded.slice(4)
     expect(decodeBinaryPart(Buffer.from(wrapped, "ascii"), "base64").toString("utf8")).toBe("hello")

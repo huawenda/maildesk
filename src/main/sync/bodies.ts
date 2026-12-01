@@ -4,19 +4,23 @@ import type { Folder, SyncEvent } from "@shared/types"
 import { getFolder } from "../db/folders"
 import {
   countMessagesNeedingBody,
+  getMessageBodyHtml,
   idsNeedingBody,
   messageIdsByUids,
   messagesNeedingBody,
-  setMessageBody
+  setMessageBody,
+  setMessageHtml
 } from "../db/messages"
+import { getSettings } from "../db/settings"
 import {
   attachmentsFromParts,
   bodyFromParts,
+  buildInlineImages,
   collectAttachmentParts,
   collectInlineImages,
   collectTextParts,
-  decodeBinaryPart,
   embedCidImages,
+  normalizeCid,
   toSnippet
 } from "./parse"
 import { bodyChunks } from "./body-chunks"
@@ -48,8 +52,10 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 export interface BodySyncContext {
   accountId: string
   accountEmail: string
-  /** 正文链最多几条连接（MAILDESK_BODY_CONCURRENCY，默认 5，上限 6）。 */
-  concurrency: number
+  /** 正文链最多几条连接（设置项 bodyConcurrency，1–6，默认 5）。 */
+  concurrency(): number
+  /** 正文刚落库（供「新邮件自动预取附件」判断附件元数据是否已经可读）。 */
+  onBodySaved?(messageId: string): void
   client(): ImapFlow | null
   workerClient(index: number): Promise<ImapFlow | null>
   stopped(): boolean
@@ -151,6 +157,7 @@ export class BodySync {
       logger.warn("[sync] body has no text part", { messageId: id, uid: item.uid, leaves })
       const attachments = attachmentsFromParts(collectAttachmentParts(item.structure), id)
       setMessageBody(id, "", null, false, attachments)
+      this.ctx.onBodySaved?.(id)
     }
     for (const group of groups.values()) {
       for (const chunk of bodyChunks(group.uids, byUid)) {
@@ -158,6 +165,37 @@ export class BodySync {
         for await (const message of client.fetch(chunk.join(","), { bodyParts: group.ids }, { uid: true })) {
           if (typeof message.uid === "number" && message.bodyParts) {
             bodies.set(message.uid, message.bodyParts)
+          }
+        }
+        // 某些服务器/网关会在一次多 part FETCH 里漏掉个别 part（日志里 = missing-part）：
+        // 对漏掉的图片单独再要一次，能救回来的就不留到「打开时补图」。
+        const missing = new Map<number, Set<string>>()
+        for (const uid of chunk) {
+          const item = byUid.get(uid)
+          if (!item) continue
+          const got = bodies.get(uid)
+          const parts = new Set<string>()
+          for (const image of collectInlineImages(item.structure)) {
+            if (image.size !== null && image.size > MAX_INLINE_IMAGE) continue
+            if (!got?.has(image.part)) parts.add(image.part)
+          }
+          if (parts.size > 0) missing.set(uid, parts)
+        }
+        if (missing.size > 0) {
+          const partIds = [...new Set([...missing.values()].flatMap((set) => [...set]))]
+          try {
+            for await (const message of client.fetch([...missing.keys()].join(","), { bodyParts: partIds }, { uid: true })) {
+              if (typeof message.uid !== "number" || !message.bodyParts) continue
+              const target = bodies.get(message.uid) ?? new Map<string, Buffer>()
+              for (const [part, buffer] of message.bodyParts) target.set(part, buffer)
+              bodies.set(message.uid, target)
+            }
+          } catch (error) {
+            logger.warn("[sync] inline image refetch failed", {
+              uids: [...missing.keys()],
+              parts: partIds,
+              error: String(error)
+            })
           }
         }
         for (const uid of chunk) {
@@ -169,39 +207,22 @@ export class BodySync {
           let html = body.html
           if (html) {
             // 内嵌截图：cid: 引用换成本地 data URL，正文里直接可见
-            const images = new Map<string, string>()
-            let total = 0
-            let skipped = 0
-            for (const image of collectInlineImages(item.structure)) {
-              if (image.size !== null && image.size > MAX_INLINE_IMAGE) {
-                skipped += 1
-                continue
-              }
-              const raw = bodyParts.get(image.part)
-              if (!raw) {
-                skipped += 1
-                continue
-              }
-              const buffer = decodeBinaryPart(raw, image.encoding)
-              if (buffer.length === 0 || buffer.length > MAX_INLINE_IMAGE) {
-                skipped += 1
-                continue
-              }
-              if (total + buffer.length > MAX_INLINE_TOTAL) break
-              total += buffer.length
-              images.set(image.contentId.toLowerCase(), `data:${image.mime};base64,${buffer.toString("base64")}`)
-            }
+            const built = buildInlineImages(item.structure, bodyParts, {
+              maxImage: MAX_INLINE_IMAGE,
+              maxTotal: MAX_INLINE_TOTAL
+            })
             // 纯图片邮件里漏一张就是整封空白：把「为什么跳过」写进日志，免得只能靠猜
-            if (skipped > 0) {
+            if (built.skipped.length > 0) {
               logger.warn("[sync] inline image skipped", {
                 messageId: id,
                 uid,
-                skipped,
-                embedded: images.size,
-                totalBytes: total
+                skipped: built.skipped.length,
+                embedded: built.images.size,
+                totalBytes: built.totalBytes,
+                details: built.skipped.slice(0, 5)
               })
             }
-            html = embedCidImages(html, images)
+            html = embedCidImages(html, built.images)
           }
           const attachments = attachmentsFromParts(collectAttachmentParts(item.structure), id)
           setMessageBody(
@@ -212,23 +233,94 @@ export class BodySync {
             attachments,
             toSnippet(body.text || html || "")
           )
+          this.ctx.onBodySaved?.(id)
         }
       }
     }
   }
 
   /**
+   * 打开邮件时补内嵌图：正文已落库但 HTML 里还剩 `cid:`（当初某张图没取到）。
+   * 只更新 body_html，不重写 attachment 表——否则已下载附件的 local_path 会被清空。
+   */
+  async repairInlineImages(
+    uid: number,
+    messageId: string,
+    structure: MessageStructureObject,
+    client: ImapFlow
+  ): Promise<boolean> {
+    const html = getMessageBodyHtml(messageId)
+    if (!html || !/cid:/i.test(html)) return false
+    // 只补 HTML 里确实还引用着的 cid：已经嵌入的图不再下载（公司链路实测 138KB/s，
+    // 一张 1.5MB 的图要 11s，不能因为漏一张就把整封图重拉一遍）。
+    const needed = new Set<string>()
+    for (const match of html.matchAll(/cid:([^"'>\s)]+)/gi)) {
+      let id = match[1]
+      try {
+        id = decodeURIComponent(id)
+      } catch {
+        /* 保留原串 */
+      }
+      needed.add(normalizeCid(id).toLowerCase())
+    }
+    if (needed.size === 0) return false
+    const images = collectInlineImages(structure).filter(
+      (image) =>
+        needed.has(image.contentId.toLowerCase()) &&
+        (image.size === null || image.size <= MAX_INLINE_IMAGE)
+    )
+    if (images.length === 0) return false
+    const ids = [...new Set(images.map((image) => image.part))]
+    const bodyParts = new Map<string, Buffer>()
+    try {
+      for await (const message of client.fetch(String(uid), { bodyParts: ids }, { uid: true })) {
+        if (message.uid !== uid || !message.bodyParts) continue
+        for (const [part, buffer] of message.bodyParts) bodyParts.set(part, buffer)
+      }
+    } catch (error) {
+      logger.warn("[sync] inline image repair failed", { messageId, uid, error: String(error) })
+      return false
+    }
+    const built = buildInlineImages(
+      structure,
+      bodyParts,
+      { maxImage: MAX_INLINE_IMAGE, maxTotal: MAX_INLINE_TOTAL },
+      needed
+    )
+    if (built.images.size === 0) {
+      logger.warn("[sync] inline image repair empty", {
+        messageId,
+        uid,
+        skipped: built.skipped.slice(0, 5)
+      })
+      return false
+    }
+    const next = embedCidImages(html, built.images)
+    if (next === html) return false
+    setMessageHtml(messageId, next)
+    logger.info("[sync] inline image repaired", {
+      messageId,
+      uid,
+      embedded: built.images.size,
+      skipped: built.skipped.length
+    })
+    return true
+  }
+
+  /**
    * 正文补齐：库里还没有正文的邮件（最近优先），分批取 BODYSTRUCTURE 再取 part 落库。
    *
    * 慢链路（公司自建 IMAP / VPN）上单连接串行几乎全是排队等网络，Foxmail / Outlook 都是多连接，
-   * 所以这里最多开 BODY_CONCURRENCY 条会话把同一批切成 BODY_CHUNK 并发下载；服务端拒绝额外
+   * 所以这里最多开 bodyConcurrency 条会话把同一批切成 BODY_CHUNK 并发下载；服务端拒绝额外
    * 会话时 `ensureWorkerClient` 返回 null，自动退回主连接。`bodyRunning` 保证只有一条链在跑。
+   * `bodyPrefetchDays` > 0 时只补最近这些天，更早的邮件点开时走懒加载（单个 part，不扫全箱）。
    */
   async runBackfill(): Promise<void> {
     if (this.running) return
     this.running = true
     try {
-      const total = countMessagesNeedingBody(this.ctx.accountId)
+      const days = getSettings().bodyPrefetchDays
+      const total = countMessagesNeedingBody(this.ctx.accountId, days)
       if (total === 0) return
       let done = 0
       const report = () => {
@@ -242,7 +334,7 @@ export class BodySync {
         this.ctx.emit({ type: "bodies", accountId: this.ctx.accountId, done: total, total, finished: true })
       }
       while (!this.ctx.stopped()) {
-        const candidates = messagesNeedingBody(this.ctx.accountId, BODY_BATCH)
+        const candidates = messagesNeedingBody(this.ctx.accountId, BODY_BATCH, days)
         if (candidates.length === 0) {
           finish()
           return
@@ -295,7 +387,7 @@ export class BodySync {
   }
 
   /**
-   * 一个文件夹的缺正文邮件切成若干块，交给最多 BODY_CONCURRENCY 条连接并行下载。
+   * 一个文件夹的缺正文邮件切成若干块，交给最多 bodyConcurrency 条连接并行下载。
    * 每完成一块才回调进度（进度只按真正落库的封数前进）。
    */
   private async download(
@@ -398,7 +490,7 @@ export class BodySync {
     const clients: ImapFlow[] = []
     const main = this.ctx.client()
     if (main) clients.push(main)
-    for (let index = 0; clients.length < this.ctx.concurrency; index += 1) {
+    for (let index = 0; clients.length < this.ctx.concurrency(); index += 1) {
       if (clients.length === 0) return []
       const worker = await this.ctx.workerClient(index)
       if (!worker) break

@@ -28,6 +28,7 @@ import { listFolders, setFolderSelection } from "../db/folders"
 import {
   getMessage,
   getMessageSummary,
+  hasUnresolvedInlineImages,
   needsBody,
   listMessages,
   messageIdsInAccount,
@@ -46,6 +47,8 @@ import {
   revealAttachment,
   loadMessageBody,
   markReadRemote,
+  markFolderRead,
+  emptyFolder,
   moveMessages,
   deleteMessages,
   scanFolders,
@@ -53,7 +56,6 @@ import {
   stopAccountSync,
   reconnectAccount,
   syncNow,
-  prefetchMessageAttachments,
   cacheAttachment,
   listAttachments,
   syncOverview,
@@ -196,24 +198,31 @@ export function registerIpc(): void {
     return folders
   })
 
+  // 文件夹右键：整箱标已读 / 清空（永久）。
+  ipcMain.handle(CH.foldersMarkRead, (_event, raw: unknown) => markFolderRead(parse(idSchema, raw)))
+  ipcMain.handle(CH.foldersEmpty, (_event, raw: unknown) => emptyFolder(parse(idSchema, raw)))
+
   ipcMain.handle(CH.messagesList, (_event, raw: unknown) => {
     const query = parse(listQuerySchema, raw)
     return listMessages(query.folderId)
   })
 
-  // 正文懒加载：库里没有就回源头拉一次（PRD 7.6）；拉到正文后顺手预取附件，
-  // 用户点「保存」时文件通常已经在缓存里（对齐 Foxmail 的体验）。
+  // 正文懒加载：库里没有就回源头拉一次（PRD 7.6）。
+  // 打开邮件不再预取附件（2026-12-01）：附件只在收到新邮件时自动下载，或用户手动保存/预览时按需下载。
   ipcMain.handle(CH.messagesGet, async (_event, raw: unknown) => {
     const id = parse(idSchema, raw)
     const detail = getMessage(id)
     if (!needsBody(id)) {
-      if (detail.attachments.length > 0) prefetchMessageAttachments(id)
+      // 正文在库里但 HTML 还残留 cid:（当初某张内嵌图没取到）：补一次再返回，
+      // 只补 image part，不动正文与附件表。
+      if (hasUnresolvedInlineImages(id)) {
+        const loaded = await loadMessageBody(id)
+        return loaded ? getMessage(id) : detail
+      }
       return detail
     }
     const loaded = await loadMessageBody(id)
-    const next = loaded ? getMessage(id) : detail
-    if (next.attachments.length > 0) prefetchMessageAttachments(id)
-    return next
+    return loaded ? getMessage(id) : detail
   })
 
   // 附件管理页「打开所属邮件」：只取摘要，不为一封跨文件夹的信读整段 body_html

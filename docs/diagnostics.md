@@ -75,3 +75,4 @@ TLS 证书自签名、只允许少量会话、NOOP 抖动大、大附件限速�
 | 日期 | 变更 |
 | --- | --- |
 | 2026-11-30 | 建立：15 阶段通用 IMAP 体检、结构化报告 + `.log`/`.json`、并发会话首次失败即停、传输上限 512KB |
+| 2026-12-01 | 传输测试的 part/类型/文件名归一化：正文块用 `TextPart.id`（以前直接取 `pick.part` 得到 undefined，报告里显示 `—`、JSON 里字段消失）；`environment.connection.bodyConcurrency` 改为读取设置项 |

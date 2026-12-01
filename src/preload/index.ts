@@ -20,7 +20,9 @@ const api: MailApi = {
   folders: {
     list: (accountId) => ipcRenderer.invoke(CH.foldersList, accountId),
     scan: (accountId) => ipcRenderer.invoke(CH.foldersScan, accountId),
-    setEnabled: (accountId, paths) => ipcRenderer.invoke(CH.foldersSetEnabled, accountId, paths)
+    setEnabled: (accountId, paths) => ipcRenderer.invoke(CH.foldersSetEnabled, accountId, paths),
+    markRead: (folderId) => ipcRenderer.invoke(CH.foldersMarkRead, folderId),
+    empty: (folderId) => ipcRenderer.invoke(CH.foldersEmpty, folderId)
   },
   messages: {
     list: (folderId) => ipcRenderer.invoke(CH.messagesList, { folderId }),
@@ -86,6 +88,15 @@ const api: MailApi = {
       ipcRenderer.on(CH.syncEvent, listener)
       return () => {
         ipcRenderer.removeListener(CH.syncEvent, listener)
+      }
+    }
+  },
+  notify: {
+    onOpen: (cb) => {
+      const listener = (_event: unknown, messageId: string) => cb(messageId)
+      ipcRenderer.on(CH.notifyOpen, listener)
+      return () => {
+        ipcRenderer.removeListener(CH.notifyOpen, listener)
       }
     }
   },

@@ -280,6 +280,71 @@ export function collectInlineImages(root?: MessageStructureObject): InlineImageP
   return parts
 }
 
+/** 内嵌图没嵌进去的具体原因（写日志 / 补取时用，不要只记数量）。 */
+export type InlineImageSkipReason = "too-large" | "missing-part" | "empty" | "total-cap"
+
+export interface InlineImageSkip {
+  part: string
+  mime: string
+  encoding: string
+  size: number | null
+  reason: InlineImageSkipReason
+}
+
+export interface InlineImageBuild {
+  images: Map<string, string>
+  totalBytes: number
+  skipped: InlineImageSkip[]
+}
+
+/**
+ * 把 BODYSTRUCTURE 里收集到的内嵌图解码成 data URL。
+ *
+ * 抽成纯函数：正文链与「打开时补图」共用同一套判定，测试里也能直接构造结构验证
+ * 「为什么跳过」（缺 part / 空文件 / 超过单图或整封上限）。
+ */
+export function buildInlineImages(
+  root: MessageStructureObject | undefined,
+  bodyParts: Map<string, Buffer>,
+  limits: { maxImage: number; maxTotal: number },
+  /** 只处理这些 content-id（小写）；补图时避免把已经嵌入的图片再解码一遍。 */
+  onlyContentIds?: Set<string>
+): InlineImageBuild {
+  const images = new Map<string, string>()
+  const skipped: InlineImageSkip[] = []
+  let totalBytes = 0
+  for (const image of collectInlineImages(root)) {
+    if (onlyContentIds && !onlyContentIds.has(image.contentId.toLowerCase())) continue
+    const skip = (reason: InlineImageSkipReason) =>
+      skipped.push({ part: image.part, mime: image.mime, encoding: image.encoding, size: image.size, reason })
+    if (image.size !== null && image.size > limits.maxImage) {
+      skip("too-large")
+      continue
+    }
+    const raw = bodyParts.get(image.part)
+    if (!raw) {
+      skip("missing-part")
+      continue
+    }
+    const buffer = decodeBinaryPart(raw, image.encoding)
+    if (buffer.length === 0) {
+      skip("empty")
+      continue
+    }
+    if (buffer.length > limits.maxImage) {
+      skip("too-large")
+      continue
+    }
+    if (totalBytes + buffer.length > limits.maxTotal) {
+      skip("total-cap")
+      continue
+    }
+    totalBytes += buffer.length
+    images.set(image.contentId.toLowerCase(), `data:${image.mime};base64,${buffer.toString("base64")}`)
+  }
+  return { images, totalBytes, skipped }
+}
+
 const decode = (buffer: Buffer, charset: string): string => {
   try {
     if (!iconv.encodingExists(charset)) return buffer.toString("utf8")
@@ -424,6 +489,7 @@ export function attachmentsFromParts(parts: AttachmentPart[], messageId: string)
     size: codedToDecoded(part.size, part.encoding),
     contentId: null,
     localPath: null,
+    cachedAt: null,
     part: part.part
   }))
 }

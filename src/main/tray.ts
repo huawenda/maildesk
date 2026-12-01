@@ -1,5 +1,6 @@
 import { app, BrowserWindow, Menu, Notification, Tray, nativeImage, nativeTheme, type NativeImage } from "electron"
 import { join } from "node:path"
+import { CH } from "@shared/channels"
 import { all } from "./db"
 import { countUnread, latestInFolder } from "./db/messages"
 import { logger } from "./log"
@@ -9,6 +10,10 @@ let tray: Tray | null = null
 let unsubscribe: (() => void) | null = null
 let themeListener: (() => void) | null = null
 let tooltipTimer: NodeJS.Timeout | null = null
+/** 通知合并窗口：首封到达后等 2s，把同一波新邮件合成一条 toast。 */
+const NOTIFY_BATCH_MS = 2_000
+let pendingNotify = new Map<string, number>()
+let notifyTimer: NodeJS.Timeout | null = null
 
 /** 打包后 resources 走 extraResources，开发期直接读仓库里的 resources/。 */
 function resourcePath(name: string): string {
@@ -41,24 +46,61 @@ function notifyNewMail(folderId: string, force = false): void {
   const win = BrowserWindow.getAllWindows()[0]
   // 窗口在前台时不打扰：用户自己就能看见列表刷新
   if (!force && win && !win.isDestroyed() && win.isFocused()) return
-  if (!Notification.isSupported()) return
   const latest = latestInFolder(folderId)
   if (!latest) return
-  const title = latest.fromName || latest.fromAddr || "新邮件"
-  const notification = new Notification({
-    title,
-    body: latest.subject || latest.snippet || "（无主题）",
-    silent: false
-  })
+  showNotification(latest, 1, 1)
+}
+
+type LatestMessage = NonNullable<ReturnType<typeof latestInFolder>>
+
+function showNotification(latest: LatestMessage, total: number, folderCount: number): void {
+  if (!Notification.isSupported()) return
+  const title =
+    total === 1 ? latest.fromName || latest.fromAddr || "新邮件" : `${total} 封新邮件`
+  const body =
+    total === 1
+      ? latest.subject || latest.snippet || "（无主题）"
+      : `${folderCount} 个文件夹 · 最新：${latest.subject || latest.snippet || "（无主题）"}`
+  const notification = new Notification({ title, body, silent: false })
   notification.on("click", () => {
     const target = BrowserWindow.getAllWindows()[0]
     if (!target) return
     if (target.isMinimized()) target.restore()
     target.show()
     target.focus()
+    // 打开对应的邮件页签；渲染层负责取摘要并落到阅读器
+    target.webContents.send(CH.notifyOpen, latest.id)
   })
   notification.show()
-  logger.info("[tray] notify", { folderId, title })
+  logger.info("[tray] notify", { total, folders: folderCount, title, messageId: latest.id })
+}
+
+/** 2s 合并窗口：批量新邮件只弹一条，避免一串 Toast 轰炸。 */
+function queueNotify(folderId: string, count: number): void {
+  const win = BrowserWindow.getAllWindows()[0]
+  if (win && !win.isDestroyed() && win.isFocused()) return
+  pendingNotify.set(folderId, (pendingNotify.get(folderId) ?? 0) + Math.max(1, count))
+  if (notifyTimer) return
+  notifyTimer = setTimeout(flushNotify, NOTIFY_BATCH_MS)
+  notifyTimer.unref?.()
+}
+
+function flushNotify(): void {
+  notifyTimer = null
+  const batch = pendingNotify
+  pendingNotify = new Map()
+  if (batch.size === 0) return
+  const win = BrowserWindow.getAllWindows()[0]
+  if (win && !win.isDestroyed() && win.isFocused()) return
+  let total = 0
+  let latest: LatestMessage | null = null
+  for (const [folderId, count] of batch) {
+    total += count
+    const item = latestInFolder(folderId)
+    if (item && (!latest || (item.sentAt ?? 0) > (latest.sentAt ?? 0))) latest = item
+  }
+  if (!latest) return
+  showNotification(latest, total, batch.size)
 }
 
 export function createTray(): Tray {
@@ -104,7 +146,7 @@ export function createTray(): Tray {
     if (event.type === "state") refreshTooltip()
     if (event.type === "messages" && event.added > 0) {
       refreshTooltip()
-      notifyNewMail(event.folderId)
+      queueNotify(event.folderId, event.added)
     }
   })
   // 已读数也会变（打开邮件即已读），定时刷一次就够，不必为它加事件
@@ -132,6 +174,11 @@ export function destroyTray(): void {
     clearInterval(tooltipTimer)
     tooltipTimer = null
   }
+  if (notifyTimer) {
+    clearTimeout(notifyTimer)
+    notifyTimer = null
+  }
+  pendingNotify = new Map()
   if (tray && !tray.isDestroyed()) tray.destroy()
   tray = null
 }

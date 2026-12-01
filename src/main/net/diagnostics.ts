@@ -19,6 +19,7 @@ import type {
 } from "@shared/types"
 import { ipcError } from "@shared/errors"
 import { getAccount } from "../db/accounts"
+import { getSettings } from "../db/settings"
 import { openPassword } from "../security/credentials"
 import { buildImapOptions } from "../sync/connection"
 import { collectAttachmentParts, collectTextParts } from "../sync/parse"
@@ -726,7 +727,13 @@ export async function runDiagnostics(
         const attachment = attachments
           .filter((item) => item.size === null || item.size <= 20 * 1024 * 1024)
           .sort((a, b) => (a.size ?? 0) - (b.size ?? 0))[0]
-        const pick = attachment ?? texts[0]
+        const text = texts[0]
+        // TextPart 用 id / html，没有 part / mime：以前直接取 pick.part，报告里就成了 undefined
+        const pick = attachment
+          ? { part: attachment.part, mime: attachment.mime, filename: attachment.filename }
+          : text
+            ? { part: text.id, mime: text.html ? "text/html" : "text/plain", filename: null }
+            : null
         if (!pick) return { status: "skip", summary: "这封邮件没有可测的正文/附件 part" }
         const started = now()
         const download = await current.download(String(latest.uid), pick.part, {
@@ -756,15 +763,15 @@ export async function runDiagnostics(
           ms: elapsed,
           bytesPerSecond: Math.round((bytes / elapsed) * 1000),
           part: pick.part,
-          filename: ("filename" in pick ? pick.filename : undefined) ?? undefined
+          filename: pick.filename ?? undefined
         }
         return {
           value: result,
           summary: `${(result.bytesPerSecond / 1024).toFixed(1)} KB/s（${bytes} bytes / ${elapsed} ms）`,
           details: [
             detail("part", pick.part),
-            detail("类型", ("mime" in pick ? pick.mime : undefined) ?? "—"),
-            detail("文件名", result.filename),
+            detail("类型", pick.mime ?? "—"),
+            detail("文件名", pick.filename ?? "—"),
             detail("下载字节", bytes),
             detail("耗时", `${elapsed} ms`),
             detail("速度", `${(result.bytesPerSecond / 1024).toFixed(1)} KB/s`),
@@ -903,7 +910,7 @@ export async function runDiagnostics(
         greetingTimeout: 30_000,
         socketTimeout: 120_000,
         bodySocketTimeout: 90_000,
-        bodyConcurrency: Number(process.env.MAILDESK_BODY_CONCURRENCY ?? 5)
+        bodyConcurrency: getSettings().bodyConcurrency
       }
     },
     checks: ctx.checks,

@@ -1,0 +1,44 @@
+/**
+ * 附件在 UI 上的统一展示状态（2026-12-01）。
+ *
+ * 三处入口（正文 chips / 标题栏下载浮层 / 附件管理页）共享同一套优先级：
+ * 进行中 > 正在保存 > 已保存 > 已缓存 > 失败 > 未下载。
+ *
+ * 关键点：
+ * - 进行中来自主进程 `attachments:state` / `attachments:downloads`；
+ * - `saved` / `cached` 是持久状态（localPath / cachedAt），不会因为一次失败被抹掉；
+ * - canceled 与 idle 等价，有缓存时仍显示已缓存。
+ */
+export type AttachmentTransferStatus =
+  | "prefetching"
+  | "downloading"
+  | "cached"
+  | "error"
+  | "canceled"
+
+export type AttachmentDisplayStatus =
+  | "idle"
+  | "prefetching"
+  | "downloading"
+  | "saving"
+  | "saved"
+  | "cached"
+  | "error"
+
+export function attachmentDisplayStatus(input: {
+  /** 主进程最近一次 transfer 状态 */
+  transferStatus?: AttachmentTransferStatus
+  /** 本次会话的保存动作是否进行中 / 已成功 */
+  saving?: boolean
+  saved?: boolean
+  /** 有缓存文件（cachedAt） */
+  cached?: boolean
+}): AttachmentDisplayStatus {
+  const transfer = input.transferStatus
+  if (transfer === "prefetching" || transfer === "downloading") return transfer
+  if (input.saving) return "saving"
+  if (input.saved) return "saved"
+  if (input.cached || transfer === "cached") return "cached"
+  if (transfer === "error") return "error"
+  return "idle"
+}

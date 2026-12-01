@@ -18,7 +18,7 @@ import type {
 } from "@shared/types"
 import { listAccounts } from "../db/accounts"
 import { getFolder, listFolders } from "../db/folders"
-import { getMessageLocator } from "../db/messages"
+import { getAttachment, getMessageLocator } from "../db/messages"
 import { clearAttachmentCached, listAttachments as queryAttachments } from "../db/attachments"
 import { attachmentCachePath, cachedFile, type CachedAttachment } from "../attachments"
 import { SyncEngine } from "./engine"
@@ -64,6 +64,8 @@ function engineFor(accountId: string): SyncEngine | null {
 
 /** 附件状态广播（附件管理页）：所有窗口都收，渲染层按 attachmentId 合并。 */
 export function broadcastAttachmentState(event: AttachmentStateEvent): void {
+  recordTransferState(event)
+  emitDownloads()
   for (const win of BrowserWindow.getAllWindows()) {
     if (!win.isDestroyed()) win.webContents.send(CH.attachmentsState, event)
   }
@@ -71,6 +73,7 @@ export function broadcastAttachmentState(event: AttachmentStateEvent): void {
 
 /** 附件进度广播：预取进度与手动下载共用同一通道，靠 source 区分。 */
 export function broadcastAttachmentProgress(progress: AttachmentProgress): void {
+  recordTransferProgress(progress)
   for (const win of BrowserWindow.getAllWindows()) {
     if (!win.isDestroyed()) win.webContents.send(CH.attachmentsProgress, progress)
   }
@@ -131,20 +134,105 @@ export async function syncNow(accountId?: string): Promise<void> {
 
 const downloads = new Map<string, DownloadTask>()
 const MAX_FINISHED = 20
+let downloadsEmitTimer: NodeJS.Timeout | null = null
+let downloadsEmittedAt = 0
 
 function emitDownloads(): void {
+  if (downloadsEmitTimer) {
+    clearTimeout(downloadsEmitTimer)
+    downloadsEmitTimer = null
+  }
+  downloadsEmittedAt = Date.now()
   const tasks = listAttachmentDownloads()
   for (const win of BrowserWindow.getAllWindows()) {
     if (!win.isDestroyed()) win.webContents.send(CH.attachmentsDownloads, tasks)
   }
 }
 
-/** 下载中的排前面，其余按开始时间倒序；只保留最近 20 条已完成记录。 */
+/** 进度每秒最多推 5 次，避免自动预取给浮层造成事件风暴。 */
+function emitDownloadsThrottled(): void {
+  const wait = 200 - (Date.now() - downloadsEmittedAt)
+  if (wait <= 0) {
+    emitDownloads()
+    return
+  }
+  if (downloadsEmitTimer) return
+  downloadsEmitTimer = setTimeout(() => {
+    downloadsEmitTimer = null
+    emitDownloads()
+  }, wait)
+  downloadsEmitTimer.unref?.()
+}
+
+/** 统一状态 → 下载管理器记录：自动预取只保留进行中，手动下载保留历史。 */
+function recordTransferState(event: AttachmentStateEvent): void {
+  const now = Date.now()
+  if (event.status === "prefetching" || event.status === "downloading") {
+    const previous = downloads.get(event.attachmentId)
+    if (previous) {
+      const wasActive = previous.status === "downloading" || previous.status === "prefetching"
+      previous.status = event.status
+      previous.source = event.source
+      previous.error = undefined
+      if (!wasActive) {
+        // 上一次已经结束（历史记录）：重新开始，不要把旧进度/旧路径带进来
+        previous.loaded = 0
+        previous.startedAt = now
+        previous.finishedAt = null
+        previous.path = null
+      }
+      return
+    }
+    downloads.set(event.attachmentId, {
+      attachmentId: event.attachmentId,
+      messageId: event.messageId,
+      filename: getAttachment(event.attachmentId)?.filename ?? "附件",
+      status: event.status,
+      source: event.source,
+      loaded: 0,
+      total: null,
+      startedAt: now,
+      finishedAt: null,
+      path: null,
+      error: undefined
+    })
+    return
+  }
+  // 自动预取的完成/失败不进「下载历史」，只用于把进行中条目移出浮层
+  if (event.source === "prefetch") {
+    downloads.delete(event.attachmentId)
+    return
+  }
+  const task = downloads.get(event.attachmentId)
+  if (!task) return
+  task.finishedAt = now
+  if (event.status === "cached") {
+    task.status = "done"
+    task.path = event.path ?? task.path
+    task.error = undefined
+  } else if (event.status === "error") {
+    task.status = "error"
+    task.error = event.error
+  } else {
+    task.status = "canceled"
+  }
+}
+
+function recordTransferProgress(progress: AttachmentProgress): void {
+  const task = downloads.get(progress.attachmentId)
+  if (!task) return
+  task.loaded = progress.loaded
+  task.total = progress.total ?? task.total
+  if (progress.source) task.source = progress.source
+  emitDownloadsThrottled()
+}
+
+/** 下载中的排前面，其余只保留最近 20 条**手动**下载记录（自动预取不刷历史）。 */
 export function listAttachmentDownloads(): DownloadTask[] {
   const all = [...downloads.values()]
-  const active = all.filter((task) => task.status === "downloading")
+  const active = all.filter((task) => task.status === "downloading" || task.status === "prefetching")
   const finished = all
-    .filter((task) => task.status !== "downloading")
+    .filter((task) => task.status !== "downloading" && task.status !== "prefetching" && task.source === "manual")
     .sort((a, b) => (b.finishedAt ?? b.startedAt) - (a.finishedAt ?? a.startedAt))
     .slice(0, MAX_FINISHED)
   return [...active, ...finished]
@@ -172,7 +260,7 @@ export function revealAttachment(attachmentId: string): boolean {
 
 export function cancelAttachmentDownload(attachmentId: string): boolean {
   const task = downloads.get(attachmentId)
-  if (!task || task.status !== "downloading") return false
+  if (!task || task.source !== "manual" || task.status !== "downloading") return false
   for (const engine of engines.values()) {
     if (engine.cancelDownload(attachmentId)) break
   }
@@ -182,11 +270,12 @@ export function cancelAttachmentDownload(attachmentId: string): boolean {
   return true
 }
 
-/** 清除下载记录：只删已结束的（完成/失败/取消），正在下载的不动。 */
+/** 清除下载记录：只删已结束的手动下载（完成/失败/取消），自动预取与正在下载的不动。 */
 export function clearAttachmentDownloads(): number {
   let removed = 0
   for (const [id, task] of [...downloads]) {
-    if (task.status === "downloading") continue
+    if (task.status === "downloading" || task.status === "prefetching") continue
+    if (task.source !== "manual") continue
     downloads.delete(id)
     removed += 1
   }
@@ -205,33 +294,39 @@ export async function downloadAttachment(
   const engine = engineFor(folder.accountId)
   if (!engine) return null
   const previous = downloads.get(attachmentId)
-  const task: DownloadTask = {
-    attachmentId,
-    messageId,
-    filename: previous?.filename ?? "附件",
-    status: "downloading",
-    loaded: 0,
-    total: previous?.total ?? null,
-    startedAt: Date.now(),
-    finishedAt: null,
-    path: null
+  const shared =
+    previous?.status === "downloading" || previous?.status === "prefetching"
+  // 自动预取正在进行时用户点保存/打开：共用同一个 job，不要把预取任务改写成手动任务
+  // （否则浮层会出现「可取消」，取消会把用户正在等待的保存也一起杀掉）
+  const task: DownloadTask = shared && previous
+    ? previous
+    : {
+        attachmentId,
+        messageId,
+        filename: previous?.filename ?? getAttachment(attachmentId)?.filename ?? "附件",
+        status: "downloading",
+        source: "manual",
+        loaded: 0,
+        total: previous?.total ?? null,
+        startedAt: Date.now(),
+        finishedAt: null,
+        path: null,
+        error: undefined
+      }
+  if (!shared) {
+    downloads.set(attachmentId, task)
+    emitDownloads()
   }
-  downloads.set(attachmentId, task)
-  emitDownloads()
   try {
     const result = await engine.downloadAttachment(messageId, attachmentId, (loaded, total) => {
       task.loaded = loaded
       task.total = total ?? task.total
-      for (const win of BrowserWindow.getAllWindows()) {
-        if (!win.isDestroyed()) {
-          win.webContents.send(CH.attachmentsProgress, { attachmentId, loaded, total })
-        }
-      }
-      emitDownloads()
+      if (!shared) broadcastAttachmentProgress({ attachmentId, loaded, total, source: "manual" })
     })
     if (task.status === "canceled") return null
     task.status = result ? "done" : "error"
     task.finishedAt = Date.now()
+    task.error = result ? undefined : "下载失败"
     if (result?.filename) task.filename = result.filename
     emitDownloads()
     return result
@@ -239,26 +334,10 @@ export async function downloadAttachment(
     if (task.status !== "canceled") {
       task.status = "error"
       task.finishedAt = Date.now()
+      task.error = error instanceof Error ? error.message : String(error)
       emitDownloads()
     }
     throw error
-  }
-}
-
-/**
- * 打开邮件后静默预取该邮件的附件（对齐 Foxmail：点保存时文件已经在本地）。
- * 不进下载管理器、不推进度：只影响「点保存」的等待时间；手动保存会复用同一次下载。
- */
-export function prefetchMessageAttachments(messageId: string): void {
-  try {
-    const locator = getMessageLocator(messageId)
-    const folder = getFolder(locator.folderId)
-    if (!folder) return
-    const engine = engineFor(folder.accountId)
-    if (!engine) return
-    void engine.prefetchMessageAttachments(messageId).catch(() => undefined)
-  } catch {
-    // 邮件刚被删除/移动时定位不到，忽略即可
   }
 }
 
@@ -374,6 +453,24 @@ export async function moveMessages(
   })
   const result = await engine.moveMessages(idsInAccount, targetFolderId)
   return { moved: result.moved, failed: result.failed + (ids.length - idsInAccount.length) }
+}
+
+/** 侧栏文件夹右键：全部标为已读（服务端一次性 STORE，本地一次性 SQL）。 */
+export async function markFolderRead(folderId: string): Promise<{ updated: number }> {
+  const folder = getFolder(folderId)
+  if (!folder) throw ipcError("not-found", "folder")
+  const engine = engines.get(folder.accountId)
+  if (!engine) throw ipcError("network", "未连接")
+  return engine.markFolderRead(folderId)
+}
+
+/** 侧栏文件夹右键：清空文件夹（服务器与本地，永久删除）。 */
+export async function emptyFolder(folderId: string): Promise<{ deleted: number; failed: number }> {
+  const folder = getFolder(folderId)
+  if (!folder) throw ipcError("not-found", "folder")
+  const engine = engines.get(folder.accountId)
+  if (!engine) throw ipcError("network", "未连接")
+  return engine.emptyFolder(folderId)
 }
 
 /** 本地发起的删除：默认进垃圾箱，离线/没有垃圾箱时由引擎按永久删除处理。 */

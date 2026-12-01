@@ -28,6 +28,8 @@ export function useSettings() {
   const [fitWidth, setFitWidth] = useState<boolean>(() => readStored("maildesk.fitWidth", false))
   const [attachmentPrefetch, setAttachmentPrefetch] = useState<boolean>(true)
   const [attachmentPrefetchMaxMb, setAttachmentPrefetchMaxMb] = useState<number>(0)
+  const [bodyConcurrency, setBodyConcurrency] = useState<number>(5)
+  const [bodyPrefetchDays, setBodyPrefetchDays] = useState<number>(0)
 
   const ready = useRef(false)
 
@@ -51,6 +53,8 @@ export function useSettings() {
         setFitWidth(settings.fitWidth)
         setAttachmentPrefetch(settings.attachmentPrefetch)
         setAttachmentPrefetchMaxMb(settings.attachmentPrefetchMaxMb)
+        setBodyConcurrency(settings.bodyConcurrency)
+        setBodyPrefetchDays(settings.bodyPrefetchDays)
       })
       .catch(() => undefined)
       .finally(() => {
@@ -136,6 +140,16 @@ export function useSettings() {
     persist({ attachmentPrefetchMaxMb })
   }, [attachmentPrefetchMaxMb, persist])
 
+  useEffect(() => {
+    if (!ready.current) return
+    persist({ bodyConcurrency })
+  }, [bodyConcurrency, persist])
+
+  useEffect(() => {
+    if (!ready.current) return
+    persist({ bodyPrefetchDays })
+  }, [bodyPrefetchDays, persist])
+
   return {
     density,
     setDensity,
@@ -165,6 +179,10 @@ export function useSettings() {
     setAttachmentPrefetch,
     attachmentPrefetchMaxMb,
     setAttachmentPrefetchMaxMb,
+    bodyConcurrency,
+    setBodyConcurrency,
+    bodyPrefetchDays,
+    setBodyPrefetchDays,
     saveError
   }
 }

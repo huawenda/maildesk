@@ -21,6 +21,8 @@ export const CH = {
   foldersList: "folders:list",
   foldersScan: "folders:scan",
   foldersSetEnabled: "folders:set-enabled",
+  foldersMarkRead: "folders:mark-read",
+  foldersEmpty: "folders:empty",
 
   messagesList: "messages:list",
   messagesGet: "messages:get",
@@ -52,6 +54,7 @@ export const CH = {
   syncOverview: "sync:overview",
   syncReconnect: "sync:reconnect",
   syncEvent: "sync:event",
+  notifyOpen: "notify:open",
 
   settingsGet: "settings:get",
   settingsSet: "settings:set",

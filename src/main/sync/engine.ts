@@ -26,6 +26,10 @@ import {
   countMessagesNeedingBody,
   deleteMessages as deleteMessageRows,
   getMessageLocator,
+  hasUnresolvedInlineImages,
+  idsNeedingBody,
+  markFolderReadRows,
+  messageIdsByUids,
   messageLocators,
   messagesMissingSnippet,
   moveMessageRow,
@@ -66,15 +70,9 @@ const BATCH_SIZE = 50
  */
 const BACKFILL_BATCH = 500
 /**
- * 正文下载的并发连接数。公司自建 IMAP 常见「单连接串行 + 高 RTT」，
- * 只开一条连接时首次同步的时间几乎全是排队等待；Foxmail / Outlook 都是多连接。
- * 服务端拒绝额外会话时自动退回单连接，不影响同步本身。
+ * 正文下载的并发连接数由设置项 `bodyConcurrency` 提供（1–6，默认 5）。
+ * 附件预取复用 worker 0：不额外占会话，imapflow 会把同一条连接上的命令串起来。
  */
-const BODY_CONCURRENCY = (() => {
-  const raw = Number(process.env.MAILDESK_BODY_CONCURRENCY ?? 5)
-  if (!Number.isFinite(raw)) return 5
-  return Math.min(6, Math.max(1, Math.round(raw)))
-})()
 /** 正文 worker 的 socket 超时：比主连接的 120s 短一截，但 40s 对弱网/大附件太激进（2026-11-30 稳定优先）。 */
 const BODY_SOCKET_TIMEOUT = 90_000
 /** worker 空闲保活间隔：比网关的回收窗口短一截，别让它有机会静默断掉 */
@@ -161,7 +159,7 @@ export class SyncEngine {
   private readonly attachments = new AttachmentDownloader({
     client: () => this.client,
     ensureConnected: () => this.ensureConnected(),
-    workerClient: () => this.ensureWorkerClient(BODY_CONCURRENCY),
+    workerClient: () => this.ensureWorkerClient(0),
     stopped: () => this.stopped,
     emitState: (event) => this.hooks.emitAttachmentState(event),
     emitProgress: (progress) => this.hooks.emitAttachmentProgress(progress)
@@ -181,6 +179,8 @@ export class SyncEngine {
   private pollTimer: NodeJS.Timeout | null = null
   private reconcileTimer: NodeJS.Timeout | null = null
   private reconciling = false
+  /** 上一次对账的开始时刻：手动同步与 3 分钟定时器排队撞车时，跳过刚跑过的定时轮。 */
+  private lastReconcileStartedAt = 0
   /** 上次成功刷新文件夹树（LIST + STATUS）的时刻；0 表示本进程还没刷过。 */
   private lastFolderRefreshAt = 0
   /** 本轮 LIST 拿到的 STATUS 快照（messages:unseen:uidNext），未变化就不必全量扫 UID。 */
@@ -197,6 +197,17 @@ export class SyncEngine {
   private readonly serverCounts = new Map<string, number>()
   /** 会话内每个文件夹最后一次同步完成的时刻。 */
   private readonly lastFolderSyncAt = new Map<string, number>()
+  /** 会话内已经尝试过补内嵌图的邮件，避免每次点开都回服务器要一次。 */
+  private readonly repairedInline = new Set<string>()
+  /**
+   * 新邮件自动预取附件：只有账户已经同步过（不是首次导入）才启用；
+   * 首次同步/历史回溯的邮件不触发，否则等于把整个邮箱的附件全下下来。
+   */
+  private autoPrefetchReady = false
+  /** 已登记、等正文写库后再预取的邮件 id。 */
+  private readonly pendingAutoPrefetch = new Set<string>()
+  private readonly autoPrefetchQueue: string[] = []
+  private autoPrefetchRunning = false
   /** 当前正在回溯的文件夹与进度。 */
   private backfillProgress: { folderId: string; done: number; total: number } | null = null
   private nextPollAt?: number
@@ -207,11 +218,17 @@ export class SyncEngine {
     private readonly account: Account,
     private readonly hooks: EngineHooks
   ) {
+    // 已有游标的账户才算「同步过」：首次添加账户时文件夹 lastSyncedUid 都是 0，
+    // 这一轮只铺首屏，不自动下载历史附件。
+    this.autoPrefetchReady = listFolders(account.id).some(
+      (folder) => folder.uidValidity !== null && folder.lastSyncedUid > 0
+    )
     // 字段初始化里读 this.account 会拿到 undefined（parameter property 在 constructor body 才赋值），所以放这里
     this.bodies = new BodySync({
       accountId: account.id,
       accountEmail: account.email,
-      concurrency: BODY_CONCURRENCY,
+      concurrency: () => getSettings().bodyConcurrency,
+      onBodySaved: (messageId) => this.handleBodySaved(messageId),
       client: () => this.client,
       workerClient: (index) => this.ensureWorkerClient(index),
       stopped: () => this.stopped,
@@ -355,6 +372,7 @@ export class SyncEngine {
       try {
         await this.ensureConnected()
         await this.syncAll()
+        this.autoPrefetchReady = true
         await this.reconcileAccount("manual")
         await this.openInboxForIdle()
         this.lastSyncAt = Date.now()
@@ -442,11 +460,35 @@ export class SyncEngine {
   /**
    * 点开邮件时补正文：走和同步同一条 BODYSTRUCTURE + part 路径，
    * 内嵌截图也一并取回（旧实现只取整封前 2MB 的 MIME 源，拿不到内嵌图）。
+   * 正文已在库里但 HTML 仍残留 `cid:` 时，只补内嵌图，不重写附件表。
    */
   fetchBody(messageId: string): Promise<boolean> {
     return this.schedule(async () => {
       const locator = getMessageLocator(messageId)
-      if (locator.hasBody) return true
+      if (locator.hasBody) {
+        if (this.repairedInline.has(messageId) || !hasUnresolvedInlineImages(messageId)) return true
+        const folder = getFolder(locator.folderId)
+        if (!folder) return true
+        await this.ensureConnected()
+        const client = this.client
+        if (!client) return true
+        const lock = await client.getMailboxLock(folder.path)
+        try {
+          const found = await client.fetchOne(String(locator.uid), { bodyStructure: true }, { uid: true })
+          if (!found || !found.bodyStructure) return true
+          const repaired = await this.bodies.repairInlineImages(
+            locator.uid,
+            messageId,
+            found.bodyStructure,
+            client
+          )
+          // 只有真补上了才记住；网络失败下次打开还能再试
+          if (repaired) this.repairedInline.add(messageId)
+        } finally {
+          lock.release()
+        }
+        return true
+      }
       const folder = getFolder(locator.folderId)
       if (!folder) return false
       await this.ensureConnected()
@@ -473,8 +515,56 @@ export class SyncEngine {
     return this.attachments.download(messageId, attachmentId, onProgress)
   }
 
-  prefetchMessageAttachments(messageId: string): Promise<void> {
-    return this.attachments.prefetch(messageId)
+  /**
+   * 新邮件自动预取附件：只登记，不立刻联网。附件元数据要等正文写库后才存在，
+   * 所以正文落库时会通过 `BodySyncContext.onBodySaved` 回到 `handleBodySaved` 再开始。
+   * 首次同步/历史回溯的邮件不会经过这里（`trackNewMessages` 只在增量批次调用）。
+   */
+  private trackNewMessages(folderId: string, uids: number[]): void {
+    if (!this.autoPrefetchReady || this.stopped || uids.length === 0) return
+    // 离线很久后一次可能收到几千封：分块查 id，别撞 SQLite 的绑定参数上限
+    for (let offset = 0; offset < uids.length; offset += 500) {
+      const ids = [...messageIdsByUids(folderId, uids.slice(offset, offset + 500)).values()]
+      if (ids.length === 0) continue
+      const needing = idsNeedingBody(ids)
+      for (const id of ids) {
+        if (needing.has(id)) this.pendingAutoPrefetch.add(id)
+        else this.enqueueAutoPrefetch(id)
+      }
+    }
+  }
+
+  /** 正文刚写库：登记过的邮件现在可以预取附件了。 */
+  private handleBodySaved(messageId: string): void {
+    if (!this.pendingAutoPrefetch.delete(messageId)) return
+    this.enqueueAutoPrefetch(messageId)
+  }
+
+  private enqueueAutoPrefetch(messageId: string): void {
+    if (!this.autoPrefetchReady || this.stopped) return
+    if (DEBUG) logger.info("[sync] auto prefetch attachment", messageId)
+    this.autoPrefetchQueue.push(messageId)
+    void this.drainAutoPrefetch()
+  }
+
+  /** 串行下载，避免一次收到几十封带附件的邮件时把服务端会话打满。 */
+  private async drainAutoPrefetch(): Promise<void> {
+    if (this.autoPrefetchRunning) return
+    this.autoPrefetchRunning = true
+    try {
+      while (this.autoPrefetchQueue.length > 0 && !this.stopped) {
+        const messageId = this.autoPrefetchQueue.shift()
+        if (!messageId) break
+        try {
+          // 只用 worker 连接：调用方可能还握着主连接的文件夹锁
+          await this.attachments.prefetch(messageId, { workerOnly: true })
+        } catch (error) {
+          logger.error("[sync] auto prefetch attachment failed", messageId, String(error))
+        }
+      }
+    } finally {
+      this.autoPrefetchRunning = false
+    }
   }
 
   /** 取消正在进行的附件下载（下载管理器用）。 */
@@ -519,6 +609,8 @@ export class SyncEngine {
       // 新文件夹（uidValidity 还是 null）对账会跳过，交给随后的 syncAll 建立游标。
       await this.reconcileAccount("bootstrap")
       await this.syncAll()
+      // 首轮同步完成：之后收到的邮件才自动预取附件（首次导入的历史附件不碰）
+      this.autoPrefetchReady = true
       await this.openInboxForIdle()
       this.lastSyncAt = Date.now()
       this.setState("idling")
@@ -1043,6 +1135,8 @@ export class SyncEngine {
       }
 
       const highest = Math.max(uidNext - 1, 0)
+      // 这一轮是不是增量（非首次窗口/非 UIDVALIDITY 重建）：只有增量收到的新邮件才自动预取附件
+      const incremental = lastSyncedUid > 0
       const from = lastSyncedUid > 0 ? lastSyncedUid + 1 : Math.max(1, highest - limit + 1)
       // 本轮要取的封数：首次同步是首屏窗口（limit），增量就是新增的 UID 段。
       // 再用服务端真实封数夹一次，避免窗口比整箱还大时进度一开始就虚高。
@@ -1115,6 +1209,9 @@ export class SyncEngine {
       // 头部落库后先让列表出现：主题 / 发件人 / 时间立刻可见，摘要等正文下完再补。
       // 一个文件夹只多发一次整箱读取，比白等十几秒划算。
       if (added > 0) this.hooks.emit({ type: "messages", accountId: this.account.id, folderId: folder.id, added })
+      if (added > 0 && incremental) {
+        this.trackNewMessages(folder.id, bodyItems.map((item) => item.uid))
+      }
       if (bodyItems.length > 0) {
         if (bodyItems.length <= INLINE_BODY_LIMIT) {
           // 正常收信（几封到几十封）顺手在同一把 lock 里把正文取回来，点开时不再请求服务器
@@ -1162,6 +1259,94 @@ export class SyncEngine {
       const result = await this.moveByFolder(locators, target)
       this.afterLocalChange(locators.map((item) => item.folderId).concat(target.id))
       return result
+    })
+  }
+
+  /** 整个文件夹标为已读：服务端一次 STORE 1:*，本地一次 SQL，不同步逐封推送。 */
+  markFolderRead(folderId: string): Promise<{ updated: number }> {
+    return this.schedule(async () => {
+      const folder = getFolder(folderId)
+      if (!folder) throw ipcError("not-found", "folder")
+      await this.ensureConnected()
+      const client = this.client
+      if (!client) throw ipcError("network", "未连接")
+      const updated = countFolder(folder.id).unread
+      const lock = await client.getMailboxLock(folder.path)
+      try {
+        const mailbox = client.mailbox
+        if (mailbox && Number(mailbox.exists ?? 0) > 0) {
+          await client.messageFlagsAdd("1:*", ["\\Seen"], { uid: false })
+        }
+      } finally {
+        lock.release()
+      }
+      markFolderReadRows(folder.id)
+      updateFolderCounts(folder.id, countFolder(folder.id))
+      this.afterLocalChange([folder.id])
+      return { updated }
+    })
+  }
+
+  /** 清空文件夹：服务端 EXPUNGE 整个 UID 空间，本地一并清库；失败不动本地。 */
+  emptyFolder(folderId: string): Promise<{ deleted: number; failed: number }> {
+    return this.schedule(async () => {
+      const folder = getFolder(folderId)
+      if (!folder) throw ipcError("not-found", "folder")
+      await this.ensureConnected()
+      const client = this.client
+      if (!client) throw ipcError("network", "未连接")
+      const ids = messageIdsInFolder(folder.id)
+      const lock = await client.getMailboxLock(folder.path)
+      let remaining = 0
+      let serverBefore = 0
+      try {
+        const mailbox = client.mailbox
+        if (!mailbox) return { deleted: 0, failed: ids.length }
+        const before = Number(mailbox.exists ?? 0)
+        serverBefore = before
+        if (before > 0) {
+          await client.messageDelete("1:*", { uid: false })
+          // QQ/部分服务器对批量 EXPUNGE 不可靠：复查一次，剩下的按 UID 逐批补删。
+          // 服务器已经把 exists 归零时不必再 FETCH（空箱的 1:* 有些服务器会回 BAD）。
+          const current = client.mailbox
+          if (current && Number(current.exists ?? 0) > 0) {
+            const left: number[] = []
+            for await (const message of client.fetch("1:*", { uid: true }, { uid: true })) {
+              if (typeof message.uid === "number") left.push(message.uid)
+            }
+            if (left.length > 0) {
+              await client.messageDelete(left.join(","), { uid: true })
+              for await (const message of client.fetch("1:*", { uid: true }, { uid: true })) {
+                if (typeof message.uid === "number") remaining += 1
+              }
+            }
+          }
+        }
+        if (remaining === 0) {
+          const uidNext = Math.max(Number(mailbox.uidNext), folder.uidNext ?? 0)
+          updateFolderCursor(folder.id, {
+            uidValidity: Number(mailbox.uidValidity),
+            uidNext,
+            lastSyncedUid: Math.max(0, uidNext - 1)
+          })
+        }
+      } catch (error) {
+        logger.error("[sync] empty folder failed", folder.path, String(error))
+        return { deleted: 0, failed: ids.length }
+      } finally {
+        lock.release()
+      }
+      if (remaining > 0) {
+        logger.error("[sync] empty folder left", remaining, "on server", folder.path)
+        return { deleted: Math.max(0, ids.length - remaining), failed: remaining }
+      }
+      dropMessageCaches(ids)
+      clearFolderMessages(folder.id)
+      resetBackfillUid(folder.id)
+      updateFolderCounts(folder.id, countFolder(folder.id))
+      this.lastFolderSyncAt.set(folder.id, Date.now())
+      this.hooks.emit({ type: "messages", accountId: this.account.id, folderId: folder.id, added: 0 })
+      return { deleted: Math.max(ids.length, serverBefore), failed: 0 }
     })
   }
 
@@ -1355,6 +1540,9 @@ export class SyncEngine {
   private async reconcileAccount(reason: string): Promise<void> {
     const client = this.client
     if (!client || this.stopped || this.reconciling) return
+    // 手动同步后紧跟一个定时轮没有意义：队列串行执行时它会晚 1s 再扫一遍同样的文件夹
+    if (reason === "timer" && Date.now() - this.lastReconcileStartedAt < 60_000) return
+    this.lastReconcileStartedAt = Date.now()
     this.reconciling = true
     try {
       // 先推本地待发的已读态，再拿 STATUS：否则刚推上去的已读会把快照立刻弄脏
@@ -1407,6 +1595,7 @@ export class SyncEngine {
           stopped: () => this.stopped,
           pendingFlag: (folderId, uid) => this.pendingFlags.has(folderId + ":" + String(uid)),
           fetchBodies: (folderId, items) => this.fetchBodies(folderId, items),
+          trackArrivals: (folderId, uids) => this.trackNewMessages(folderId, uids),
           emit: (event) => this.hooks.emit(event)
         },
         {

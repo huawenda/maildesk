@@ -11,17 +11,19 @@ npx vitest run src/main/db/search.test.ts  # 只跑一个文件
 npm run typecheck                          # node + web 两侧
 ```
 
-## 2. 覆盖范围（9 个文件 / 61 例）
+## 2. 覆盖范围（11 个文件 / 70 例）
 
 | 文件 | 覆盖 |
 | --- | --- |
-| `src/main/sync/parse.test.ts` | 地址头解析、RFC2047、cid 归一化、HTML 去标签、base64 / quoted-printable、附件识别与尺寸 |
+| `src/main/sync/parse.test.ts` | 地址头解析、RFC2047、cid 归一化、HTML 去标签、base64 / quoted-printable、附件识别与尺寸、内嵌图构建（缺 part / 单图超限 / 整封超限 / 空文件） |
 | `src/main/sync/body-chunks.test.ts` | 正文按 50 封切块、大图单独成块、小图与文本合并 |
+| `src/main/sync/attachment-tail.test.ts` | 附件「数据收完但流不结束」的收尾判定（大小误差 ≤4、字节超出/未知时不收尾） |
 | `src/main/db/migrations.test.ts` | `user_version` 与 `MIGRATIONS.length` 一致、FTS 触发器存在、事务回滚与提交 |
 | `src/main/db/search.test.ts` | LIKE 的 `%` / `_` 按字面量、中文子串命中、收件人含 cc、时间倒序 |
 | `src/main/db/attachments.test.ts` | 附件管理查询：只含启用文件夹、状态筛选、中文/`%` 搜索、分页与缓存标记 |
 | `src/renderer/src/lib/grouping.test.ts` | 日期 / 体积分组、边界（当天、跨年）、组内排序 |
 | `src/renderer/src/lib/format.test.ts` | 列表时间、紧凑时间、完整时间、文件大小、头像色与首字母 |
+| `src/renderer/src/lib/attachment-status.test.ts` | 附件展示状态优先级（进行中 / 保存中 / 已保存 / 已缓存 / 失败 / 未下载） |
 | `src/renderer/src/lib/live.test.ts` | 系统文件夹顺序、`\Noselect` 容器、`visibleNavList` 过滤、摘要/详情映射、附件类型 |
 | `src/renderer/src/lib/ipc.test.ts` | 从 Electron 包装错误里拆 code、错误码人话映射 |
 
@@ -41,7 +43,9 @@ npm run typecheck                          # node + web 两侧
 ## 4. 只能手测的部分
 
 - 同步引擎与 IMAP 交互（IDLE、UIDVALIDITY、对账、回溯）；
-- 附件下载 / 缓存 LRU / 取消；
+- 附件下载 / 缓存 LRU / 取消 / 新邮件自动预取（首次同步不触发、增量触发）；
+- 同一附件的状态在三处同步：自动预取进行中/完成/失败、手动下载取消，正文 chips、下载浮层、附件管理页要同时变化；
+- 文件夹右键：全部标为已读（服务器 `1:*` + 本地一次 SQL、角标归零）、清空文件夹（确认框、服务器复查剩余 UID、失败不动本地）；
 - 服务器健康诊断（DNS/TLS/登录/延迟/传输/并发会话）必须在真实网络与真实服务器上手测，且会占用额外会话；
 - 阅读器 iframe 渲染、`ResizeObserver`、横向滚动；
 - 托盘、Toast、窗口控制、打包。
@@ -61,3 +65,7 @@ npm run typecheck                          # node + web 两侧
 | --- | --- |
 | 2026-11-27 | 建立文档：8 个文件 / 55 例的覆盖清单、纯模块与临时库规则、手测边界。 |
 | 2026-11-30 | 新增 `src/main/db/attachments.test.ts`（附件管理查询 / 状态 / 分页），总数 9 个文件 / 61 例。 |
+| 2026-12-01 | `parse.test.ts` 增加 `buildInlineImages` 的 4 例（缺 part、单图/整封超限、空文件、只处理指定 cid），总数 9 个文件 / 65 例。 |
+| 2026-12-01 | 新增 `attachment-tail.test.ts`（收尾判定的安全边界），总数 10 个文件 / 67 例。 |
+| 2026-12-01 | 手测清单补「新邮件自动预取」：首次同步不触发、增量/对账触发、关闭开关后不下载。 |
+| 2026-12-01 | 新增 `attachment-status.test.ts`（三处入口共用的状态优先级），总数 11 个文件 / 70 例。 |

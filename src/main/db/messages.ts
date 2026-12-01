@@ -52,6 +52,7 @@ interface AttachmentRow {
   content_id: string | null
   local_path: string | null
   part: string | null
+  cached_at: number | null
 }
 
 const parseAddresses = (json: string | null): Address[] => {
@@ -115,6 +116,7 @@ const toAttachment = (row: AttachmentRow): Attachment => ({
   size: row.size,
   contentId: row.content_id,
   localPath: row.local_path,
+  cachedAt: row.cached_at,
   part: row.part
 })
 
@@ -148,6 +150,14 @@ export function getMessage(id: string): MessageDetail {
   return { ...toSummary(row), bodyText: row.body_text, bodyHtml: row.body_html, attachments }
 }
 
+/** 只取附件元数据（自动预取批量跑时不必把 24MB 的 body_html 读进内存）。 */
+export function getMessageAttachments(messageId: string): Attachment[] {
+  return all<AttachmentRow>(
+    "SELECT * FROM attachment WHERE message_id = ? ORDER BY filename ASC",
+    messageId
+  ).map(toAttachment)
+}
+
 /** 下载附件时需要文件名与 mime，单独取一条，避免整封信的 detail 往返。 */
 export function getAttachment(id: string): Attachment | null {
   const row = get<AttachmentRow>("SELECT * FROM attachment WHERE id = ?", id)
@@ -165,6 +175,11 @@ export function setRead(ids: string[], read: boolean): void {
   if (ids.length === 0) return
   const placeholders = ids.map(() => "?").join(",")
   run(`UPDATE message SET is_read = ? WHERE id IN (${placeholders})`, boolean(read), ...ids)
+}
+
+/** 整个文件夹标为已读（本地）；服务器侧由引擎一次性 STORE 1:* +FLAGS \Seen。 */
+export function markFolderReadRows(folderId: string): void {
+  run("UPDATE message SET is_read = 1 WHERE folder_id = ? AND is_read = 0", folderId)
 }
 
 export function setFlagged(ids: string[], flagged: boolean): void {
@@ -327,10 +342,24 @@ export function countUnread(): number {
 /** 通知气泡用：某文件夹里最新的一封（按 sent_at，缺时间用 rowid）。 */
 export function latestInFolder(
   folderId: string
-): { subject: string | null; fromName: string | null; fromAddr: string | null; snippet: string | null } | null {
+): {
+  id: string
+  subject: string | null
+  fromName: string | null
+  fromAddr: string | null
+  snippet: string | null
+  sentAt: number | null
+} | null {
   return (
-    get<{ subject: string | null; fromName: string | null; fromAddr: string | null; snippet: string | null }>(
-      "SELECT subject, from_name AS fromName, from_addr AS fromAddr, snippet FROM message WHERE folder_id = ? ORDER BY COALESCE(sent_at, 0) DESC, rowid DESC LIMIT 1",
+    get<{
+      id: string
+      subject: string | null
+      fromName: string | null
+      fromAddr: string | null
+      snippet: string | null
+      sentAt: number | null
+    }>(
+      "SELECT id, subject, from_name AS fromName, from_addr AS fromAddr, snippet, sent_at AS sentAt FROM message WHERE folder_id = ? ORDER BY COALESCE(sent_at, 0) DESC, rowid DESC LIMIT 1",
       folderId
     ) ?? null
   )
@@ -438,13 +467,16 @@ export function setSnippet(id: string, snippet: string): void {
  * 必须按账户取：多账户同时 bootstrap 时，拿全库计数会让两个引擎抢同一批行、
  * 甚至用 A 的连接去开 B 的文件夹（INBOX 这类路径两边都存在，会写错正文）。
  */
-export function countMessagesNeedingBody(accountId: string): number {
+export function countMessagesNeedingBody(accountId: string, days = 0): number {
+  const cutoff = days > 0 ? Date.now() - days * 24 * 60 * 60 * 1000 : null
   const row = get<{ c: number }>(
     `SELECT COUNT(*) AS c FROM message m
      JOIN folder f ON f.id = m.folder_id
      WHERE f.account_id = ? AND f.enabled = 1
-       AND (m.body_text IS NULL OR (m.has_html = 1 AND m.body_html IS NULL))`,
-    accountId
+       AND (m.body_text IS NULL OR (m.has_html = 1 AND m.body_html IS NULL))
+       ${cutoff === null ? "" : "AND (m.sent_at IS NULL OR m.sent_at >= ?)"}`,
+    accountId,
+    ...(cutoff === null ? [] : [cutoff])
   )
   return Number(row?.c ?? 0)
 }
@@ -455,15 +487,19 @@ export function countMessagesNeedingBody(accountId: string): number {
  */
 export function messagesNeedingBody(
   accountId: string,
-  limit: number
+  limit: number,
+  days = 0
 ): { id: string; folderId: string; uid: number }[] {
+  const cutoff = days > 0 ? Date.now() - days * 24 * 60 * 60 * 1000 : null
   return all<{ id: string; folder_id: string; uid: number }>(
     `SELECT m.id, m.folder_id, m.uid FROM message m
      JOIN folder f ON f.id = m.folder_id
      WHERE f.account_id = ? AND f.enabled = 1
        AND (m.body_text IS NULL OR (m.has_html = 1 AND m.body_html IS NULL))
+       ${cutoff === null ? "" : "AND (m.sent_at IS NULL OR m.sent_at >= ?)"}
      ORDER BY COALESCE(m.sent_at, 0) DESC LIMIT ?`,
     accountId,
+    ...(cutoff === null ? [] : [cutoff]),
     limit
   ).map((row) => ({ id: row.id, folderId: row.folder_id, uid: row.uid }))
 }
@@ -520,6 +556,26 @@ export function setMessageBody(
       )
     }
   })
+}
+
+/** 正文 HTML 原样读出（补内嵌图时只改这一列，不重写 attachment 表）。 */
+export function getMessageBodyHtml(id: string): string | null {
+  return get<{ html: string | null }>("SELECT body_html AS html FROM message WHERE id = ?", id)?.html ?? null
+}
+
+/** 只更新正文 HTML：内嵌图补齐用，避免 setMessageBody 重插附件丢掉已下载的 local_path。 */
+export function setMessageHtml(id: string, html: string): void {
+  run("UPDATE message SET body_html = ?, has_html = 1 WHERE id = ?", html, id)
+}
+
+/** 正文里还残留 cid: 引用，说明有内嵌图当初没取到；打开时尝试补一次。 */
+export function hasUnresolvedInlineImages(id: string): boolean {
+  return Boolean(
+    get<{ hit: number }>(
+      "SELECT 1 AS hit FROM message WHERE id = ? AND has_html = 1 AND body_html LIKE '%cid:%'",
+      id
+    )
+  )
 }
 
 /** FTS5 查询串按字面量匹配，避免用户输入被当成语法（未闭合引号会直接报错）。 */

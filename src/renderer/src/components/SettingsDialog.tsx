@@ -31,6 +31,13 @@ const formatSyncTime = (ms: number): string => {
   return `${date.getFullYear()}/${date.getMonth() + 1}/${date.getDate()} ${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 const PAGE_SIZES = [100, 200, 500, 1000]
+const BODY_CONCURRENCY_OPTIONS = [1, 3, 5, 6]
+const BODY_PREFETCH_DAYS: { value: string; label: string }[] = [
+  { value: "30", label: "30 天" },
+  { value: "90", label: "90 天" },
+  { value: "365", label: "365 天" },
+  { value: "0", label: "全部" }
+]
 /** 预下载上限：0 = 无上限（服务器单附件最大 40 MB，实际等同 40 MB） */
 const PREFETCH_LIMITS: { value: string; label: string }[] = [
   { value: "1", label: "1 MB" },
@@ -65,6 +72,10 @@ interface SettingsDialogProps {
   onAttachmentPrefetchChange: (value: boolean) => void
   attachmentPrefetchMaxMb: number
   onAttachmentPrefetchMaxMbChange: (value: number) => void
+  bodyConcurrency: number
+  onBodyConcurrencyChange: (value: number) => void
+  bodyPrefetchDays: number
+  onBodyPrefetchDaysChange: (value: number) => void
   remoteImages: boolean
   onRemoteImagesChange: (value: boolean) => void
   accounts: Account[]
@@ -162,6 +173,10 @@ export function SettingsDialog({
   onAttachmentPrefetchChange,
   attachmentPrefetchMaxMb,
   onAttachmentPrefetchMaxMbChange,
+  bodyConcurrency,
+  onBodyConcurrencyChange,
+  bodyPrefetchDays,
+  onBodyPrefetchDaysChange,
   remoteImages,
   onRemoteImagesChange,
   accounts,
@@ -466,14 +481,52 @@ export function SettingsDialog({
                       ))}
                     </ToggleGroup>
                   </Row>
+                  <Row
+                    label="正文下载连接数"
+                    hint="同时开几条连接预下载正文，异常时调低"
+                  >
+                    <ToggleGroup
+                      type="single"
+                      value={String(bodyConcurrency)}
+                      onValueChange={(value) => value && onBodyConcurrencyChange(Number(value))}
+                      aria-label="正文下载连接数"
+                      size="sm"
+                      className="gap-0.5 rounded-md bg-foreground/[0.05] p-0.5"
+                    >
+                      {BODY_CONCURRENCY_OPTIONS.map((count) => (
+                        <ToggleGroupItem key={count} value={String(count)}>
+                          {count}
+                        </ToggleGroupItem>
+                      ))}
+                    </ToggleGroup>
+                  </Row>
+                  <Row
+                    label="正文预下载范围"
+                    hint="启动后只补最近这些天的正文"
+                  >
+                    <ToggleGroup
+                      type="single"
+                      value={String(bodyPrefetchDays)}
+                      onValueChange={(value) => value && onBodyPrefetchDaysChange(Number(value))}
+                      aria-label="正文预下载范围"
+                      size="sm"
+                      className="gap-0.5 rounded-md bg-foreground/[0.05] p-0.5"
+                    >
+                      {BODY_PREFETCH_DAYS.map((item) => (
+                        <ToggleGroupItem key={item.value} value={item.value}>
+                          {item.label}
+                        </ToggleGroupItem>
+                      ))}
+                    </ToggleGroup>
+                  </Row>
                 </Section>
                 <Section label="附件">
                   <Row
-                    label="后台预下载附件"
-                    hint="打开邮件后在后台把附件下载到本地，点「保存」时几乎立刻落盘"
+                    label="新邮件自动下载附件"
+                    hint="收到新邮件并在正文落库后，自动把附件下载到本地；首次同步的历史邮件不下载"
                   >
                     <Switch
-                      label="后台预下载附件"
+                      label="新邮件自动下载附件"
                       checked={attachmentPrefetch}
                       onChange={onAttachmentPrefetchChange}
                     />
@@ -526,7 +579,7 @@ export function SettingsDialog({
                   </Row>
                   <Row
                     label="服务器健康诊断"
-                    hint="逐项检测 DNS / TLS / 登录 / 能力 / 延迟 / 传输 / 并发会话，报告写入日志目录"
+                    hint="逐项检测 DNS / TLS / 登录 / 能力 / 延迟 / 传输 / 并发会话"
                   >
                     <button type="button" onClick={onOpenDiagnostics} className={SECONDARY_BUTTON}>
                       开始诊断…

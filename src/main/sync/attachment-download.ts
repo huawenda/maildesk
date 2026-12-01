@@ -6,8 +6,9 @@ import { logger } from "../log"
  * 因此这里看不到同步状态机，也不需要知道文件夹刷新/回溯。
  */
 import type { ImapFlow } from "imapflow"
+import { PassThrough } from "node:stream"
 import type { Attachment, AttachmentProgress, AttachmentStateEvent } from "@shared/types"
-import { getAttachment, getMessage, getMessageLocator } from "../db/messages"
+import { getAttachment, getMessageAttachments, getMessageLocator } from "../db/messages"
 import { getFolder } from "../db/folders"
 import { getSettings } from "../db/settings"
 import { clearAttachmentCached, setAttachmentCached } from "../db/attachments"
@@ -20,11 +21,25 @@ import {
   type CachedAttachment
 } from "../attachments"
 import { collectAttachmentParts } from "./parse"
+import { shouldFinalizeCompletePayload } from "./attachment-tail"
 
 const DEBUG = process.env.MAILDESK_SYNC_DEBUG === "1"
 
-/** imapflow 默认窗口只有 64KB，50MB 附件要 ~1000 次往返；32MB 实测 17.6 秒。 */
-const ATTACHMENT_CHUNK = 32 * 1024 * 1024
+/**
+ * 每次 IMAP 部分取回（`BODY[part]<start.length>`）的窗口大小。
+ *
+ * 旧值 32MB 在普通链路上最快，但公司网关常按「单次响应时长」掐流（实测 138KB/s × 90s ≈ 12MB，
+ * 24.5MB 的附件每次都在一半停住、连接不断但不再吐字节）。窗口改成 2MB 后，每次请求约 15s，
+ * 远低于网关阈值；失败重试时还会对半缩小（见 run()），不需要重新编译就能用环境变量调。
+ * 2MB 在 50MB 附件上是 25 次往返，比 64KB 的 800 次省得多。
+ */
+const ATTACHMENT_CHUNK = (() => {
+  const raw = Number(process.env.MAILDESK_ATTACHMENT_CHUNK ?? 2 * 1024 * 1024)
+  if (!Number.isFinite(raw)) return 2 * 1024 * 1024
+  return Math.min(8 * 1024 * 1024, Math.max(256 * 1024, Math.round(raw)))
+})()
+/** 重试时窗口最小缩到多少：再小就全是往返开销了。 */
+const ATTACHMENT_CHUNK_MIN = 256 * 1024
 
 /** 服务器半路不吐数据时别无限等。 */
 const ATTACHMENT_STALL_MS = 60_000
@@ -68,7 +83,8 @@ export class AttachmentDownloader {
     messageId: string,
     attachmentId: string,
     onProgress?: (loaded: number, total: number | null) => void,
-    source: "manual" | "prefetch" = "manual"
+    source: "manual" | "prefetch" = "manual",
+    workerOnly = false
   ): Promise<CachedAttachment | null> {
     const job = this.jobs.get(attachmentId)
     if (job) {
@@ -77,28 +93,28 @@ export class AttachmentDownloader {
     }
     const listeners = new Set<(loaded: number, total: number | null) => void>()
     if (onProgress) listeners.add(onProgress)
-    const promise = this.run(messageId, attachmentId, listeners, source).finally(() => {
+    const promise = this.run(messageId, attachmentId, listeners, source, workerOnly).finally(() => {
       this.jobs.delete(attachmentId)
     })
     this.jobs.set(attachmentId, { promise, listeners })
     return promise
   }
 
-  /** 打开邮件后静默预取附件；设置关闭或超过大小上限时跳过，失败只记日志。 */
-  async prefetch(messageId: string): Promise<void> {
+  /** 新邮件自动预取；设置关闭或超过大小上限时跳过，失败只记日志。 */
+  async prefetch(messageId: string, options: { workerOnly?: boolean } = {}): Promise<void> {
     const settings = getSettings()
     if (!settings.attachmentPrefetch) return
     // 0 / 非法值 = 无上限（服务器单附件最大 40 MB，实际等同 40 MB）
     const raw = Number(settings.attachmentPrefetchMaxMb)
     const limitMb = Number.isFinite(raw) && raw > 0 ? Math.min(raw, 1024) : 0
     const maxBytes = limitMb > 0 ? limitMb * 1024 * 1024 : Number.POSITIVE_INFINITY
-    let detail
+    let attachments: Attachment[]
     try {
-      detail = getMessage(messageId)
+      attachments = getMessageAttachments(messageId)
     } catch {
       return
     }
-    for (const item of detail.attachments) {
+    for (const item of attachments) {
       if (this.ctx.stopped()) return
       // 上限按单个附件算：视频/镜像这类大文件不该因为打开一封邮件就吃掉几百 MB 流量
       if ((item.size ?? 0) > maxBytes) continue
@@ -108,7 +124,8 @@ export class AttachmentDownloader {
           item.id,
           (loaded, total) =>
             this.ctx.emitProgress({ attachmentId: item.id, loaded, total, source: "prefetch" }),
-          "prefetch"
+          "prefetch",
+          options.workerOnly ?? false
         )
       } catch (error) {
         logger.error("[sync] attachment prefetch failed", messageId, String(error))
@@ -129,7 +146,8 @@ export class AttachmentDownloader {
     messageId: string,
     attachmentId: string,
     listeners: Set<(loaded: number, total: number | null) => void>,
-    source: "manual" | "prefetch"
+    source: "manual" | "prefetch",
+    workerOnly: boolean
   ): Promise<CachedAttachment | null> {
     const locator = getMessageLocator(messageId)
     const folder = getFolder(locator.folderId)
@@ -140,44 +158,65 @@ export class AttachmentDownloader {
     if (await cachedFile(target)) {
       await touchCacheFile(target)
       setAttachmentCached(attachmentId, Date.now())
-      this.ctx.emitState({ attachmentId, messageId, status: "cached", path: target })
+      this.ctx.emitState({ attachmentId, messageId, status: "cached", source, path: target })
       const size = Number(attachment.size ?? 0)
       for (const listener of listeners) listener(size, size || null)
       return { filename: name, mime: attachment.mime, path: target }
     }
 
     // 弱网/公司网关会在一段 part 中途断流：整段重下，最多 ATTACHMENT_RETRIES 次。
-    // 断点续传要自己拼 BODY[part]<offset.length>，这里优先保证「一定能下完」。
+    // 断点续传要自己拼 BODY[part]<offset.length>，这里优先保证「一定能下完」；
+    // 每次失败后把取回窗口对半缩小——网关按响应时长掐流时，小窗口能绕过去。
     let lastError: unknown
+    let chunkSize = ATTACHMENT_CHUNK
     for (let attempt = 0; attempt < ATTACHMENT_RETRIES; attempt += 1) {
       if (this.canceled.has(attachmentId) || this.ctx.stopped()) return null
       try {
-        return await this.downloadAttempt(messageId, attachmentId, folder, locator.uid, attachment, target, listeners, source)
+        return await this.downloadAttempt(
+          messageId,
+          attachmentId,
+          folder,
+          locator.uid,
+          attachment,
+          target,
+          listeners,
+          source,
+          chunkSize,
+          workerOnly
+        )
       } catch (error) {
         lastError = error
         if (this.canceled.has(attachmentId) || this.ctx.stopped()) return null
         const message = error instanceof Error ? error.message : String(error)
         const transient = ATTACHMENT_TRANSIENT.test(message)
         if (!transient || attempt >= ATTACHMENT_RETRIES - 1) {
-          if (source === "prefetch") {
-            this.ctx.emitState({ attachmentId, messageId, status: "error" })
-          }
+          this.ctx.emitState({
+            attachmentId,
+            messageId,
+            status: "error",
+            source,
+            error: message
+          })
           throw error
         }
+        const nextChunk = Math.max(ATTACHMENT_CHUNK_MIN, Math.floor(chunkSize / 2))
         logger.warn(
           "[sync] attachment retry",
           attachmentId,
           attempt + 1,
           "/",
           ATTACHMENT_RETRIES,
-          message
+          message,
+          { chunkSize, nextChunk }
         )
+        chunkSize = nextChunk
         // 让界面上的百分比回到 0，避免重试时停在上一轮的 90%
         for (const listener of listeners) listener(0, attachment.size ?? null)
         this.ctx.emitState({
           attachmentId,
           messageId,
-          status: source === "prefetch" ? "prefetching" : "downloading"
+          status: source === "prefetch" ? "prefetching" : "downloading",
+          source
         })
         await sleep(Math.min(1_000 * 2 ** attempt, 8_000))
       }
@@ -194,16 +233,22 @@ export class AttachmentDownloader {
     attachment: Attachment,
     target: string,
     listeners: Set<(loaded: number, total: number | null) => void>,
-    source: "manual" | "prefetch"
+    source: "manual" | "prefetch",
+    chunkSize: number,
+    workerOnly: boolean
   ): Promise<CachedAttachment | null> {
     await this.ctx.ensureConnected()
-    // 附件走独立连接：不排在正文补齐/历史回溯那条串行队列后面
-    const client = (await this.ctx.workerClient()) ?? this.ctx.client()
+    // 附件走独立连接：不排在正文补齐/历史回溯那条串行队列后面。
+    // 自动预取（收到新邮件时）只用 worker：调用方可能正握着主连接的文件夹锁，
+    // 回退到主连接会自己等自己的锁。
+    const worker = await this.ctx.workerClient()
+    const client = worker ?? (workerOnly ? null : this.ctx.client())
     if (!client) return null
     this.ctx.emitState({
       attachmentId,
       messageId,
-      status: source === "prefetch" ? "prefetching" : "downloading"
+      status: source === "prefetch" ? "prefetching" : "downloading",
+      source
     })
     if (DEBUG) {
       logger.info("[attach] begin", {
@@ -212,7 +257,8 @@ export class AttachmentDownloader {
         uid,
         part: attachment.part,
         size: attachment.size,
-        filename: attachment.filename
+        filename: attachment.filename,
+        chunkSize
       })
     }
     const lock = await client.getMailboxLock(folder.path)
@@ -233,7 +279,7 @@ export class AttachmentDownloader {
       }
       const download = await client.download(String(uid), part, {
         uid: true,
-        chunkSize: ATTACHMENT_CHUNK
+        chunkSize
       })
       if (!download?.content) return null
       if (DEBUG) {
@@ -246,23 +292,49 @@ export class AttachmentDownloader {
             : null
         })
       }
-      // 允许下载管理器取消：销毁流，写盘中断后按 canceled 返回 null
-      this.active.set(attachmentId, () => download.content?.destroy(new Error("canceled")))
-      this.canceled.delete(attachmentId)
       const total = attachment.size ?? download.meta?.expectedSize ?? null
       const report = (loaded: number) => {
         for (const listener of listeners) listener(loaded, total)
       }
+      // 自己拿一层 PassThrough：个别 Exchange/网关在「最后一段数据」发完后不结束 FETCH 响应，
+      // imapflow 会一直等。若已收到的字节数达到附件大小且 5s 没有新字节，就主动收尾。
+      const output = new PassThrough()
+      download.content.pipe(output)
+      // pipe 不转发 error：源流出错时必须让 pipeline 也能 reject，否则 watchdog 之前会一直挂着
+      download.content.once("error", (error) => output.destroy(error))
+      let finalized = false
       let lastReport = 0
       let lastBytes = 0
       let lastBytesAt = Date.now()
+      const streamStartedAt = lastBytesAt
+      this.active.set(attachmentId, () => {
+        download.content?.unpipe(output)
+        download.content?.destroy(new Error("canceled"))
+        output.destroy(new Error("canceled"))
+      })
+      this.canceled.delete(attachmentId)
       const watchdog = setInterval(() => {
-        if (Date.now() - lastBytesAt > ATTACHMENT_STALL_MS) {
-          download.content?.destroy(new Error("stalled"))
+        const idle = Date.now() - lastBytesAt
+        // 数据已齐、只是协议流没结束：别把完整文件当成 stalled 重下；是否安全收尾见 attachment-tail.ts
+        if (!finalized && shouldFinalizeCompletePayload(lastBytes, total, idle)) {
+          finalized = true
+          logger.warn("[sync] attachment stream did not end, finalizing complete payload", {
+            attachmentId,
+            lastBytes,
+            total
+          })
+          download.content?.unpipe(output)
+          download.content?.destroy()
+          output.end()
+          return
         }
-      }, 5_000)
+        if (!finalized && idle > ATTACHMENT_STALL_MS) {
+          download.content?.destroy(new Error("stalled"))
+          output.destroy(new Error("stalled"))
+        }
+      }, 2_000)
       try {
-        const loaded = await streamToFile(download.content, target, (bytes) => {
+        const loaded = await streamToFile(output, target, (bytes) => {
           lastBytes = bytes
           lastBytesAt = Date.now()
           // 进度最多 8 次/秒：IPC 太密没必要，chip 上的百分比够用
@@ -277,16 +349,23 @@ export class AttachmentDownloader {
       } catch (error) {
         if (this.canceled.has(attachmentId)) {
           logger.error("[sync] attachment download canceled", attachmentId, lastBytes)
+          this.ctx.emitState({ attachmentId, messageId, status: "canceled", source })
           return null
         }
         // stalled / socket 错误交给 run() 重试；不要当成用户取消静默吞掉
-        logger.warn("[sync] attachment attempt failed", attachmentId, lastBytes, String(error))
+        logger.warn("[sync] attachment attempt failed", attachmentId, lastBytes, String(error), {
+          chunkSize,
+          elapsedMs: Date.now() - streamStartedAt,
+          bytesPerSecond: Math.round(lastBytes / Math.max(1, (Date.now() - streamStartedAt) / 1000))
+        })
         throw error
       } finally {
         clearInterval(watchdog)
+        // 正常结束时也要解绑：source 已经 end，destroy 不会影响已完成的 output
+        download.content?.unpipe(output)
       }
       setAttachmentCached(attachmentId, Date.now())
-      this.ctx.emitState({ attachmentId, messageId, status: "cached", path: target })
+      this.ctx.emitState({ attachmentId, messageId, status: "cached", source, path: target })
       void pruneAttachmentCache().then((removed) => {
         if (removed.length > 0) clearAttachmentCached(removed.map((item) => item.attachmentId))
       })

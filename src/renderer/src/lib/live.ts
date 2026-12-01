@@ -203,7 +203,9 @@ export function detailToMessage(detail: MessageDetail): Message {
     name: item.filename ?? "未命名附件",
     size: item.size ?? 0,
     type: attachmentKind(item.filename, item.mime),
-    mime: item.mime
+    mime: item.mime,
+    cachedAt: item.cachedAt,
+    localPath: item.localPath
   }))
   return {
     ...base,

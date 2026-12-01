@@ -67,18 +67,22 @@ export interface Address {
   address: string
 }
 
-/** 下载管理器里的一条记录（会话内保留，最多 20 条） */
+/** 下载管理器里的一条记录（会话内保留；自动预取只保留进行中，手动下载保留最近 20 条） */
 export interface DownloadTask {
   attachmentId: string
   messageId: string
   filename: string
-  status: "downloading" | "done" | "error" | "canceled"
+  status: "prefetching" | "downloading" | "done" | "error" | "canceled"
+  /** 自动预取还是用户手动保存/打开/下载 */
+  source: "manual" | "prefetch"
   loaded: number
   total: number | null
   startedAt: number
   finishedAt: number | null
   /** 落盘位置（保存或打开后才有），用于「打开文件夹」 */
   path: string | null
+  /** 失败原因（人话/原始错误） */
+  error?: string
 }
 
 /** 附件下载进度（主进程 → 渲染层，用于 chip 上的百分比） */
@@ -87,7 +91,7 @@ export interface AttachmentProgress {
   loaded: number
   /** 解码后的总字节数，拿不到时为 null */
   total: number | null
-  /** 预取（打开邮件时的静默下载）还是用户手动下载；不传视为 manual */
+  /** 自动预取（收到新邮件）还是用户手动下载；不传视为 manual */
   source?: "manual" | "prefetch"
 }
 
@@ -125,13 +129,17 @@ export interface AttachmentListQuery {
   direction?: "asc" | "desc"
 }
 
-/** 附件状态变化（主进程 → 渲染层）：预取/下载开始与结束 */
+/** 附件状态变化（主进程 → 渲染层）：预取/下载开始与结束；三处 UI 共用同一口径 */
 export interface AttachmentStateEvent {
   attachmentId: string
   messageId: string
-  status: "prefetching" | "downloading" | "cached" | "error"
+  status: "prefetching" | "downloading" | "cached" | "error" | "canceled"
+  /** 自动预取还是用户手动下载 */
+  source: "manual" | "prefetch"
   /** 已缓存/已保存时的路径，供行内直接展示 */
   path?: string
+  /** 失败原因（status = error） */
+  error?: string
 }
 
 /** 服务器健康诊断（通用 IMAP 体检，不绑定具体服务商） */
@@ -238,6 +246,8 @@ export interface Attachment {
   size: number | null
   contentId: string | null
   localPath: string | null
+  /** 缓存文件写入时间；null = 未缓存。正文 chips 用它显示「已下载」 */
+  cachedAt: number | null
   /** BODYSTRUCTURE 的 part 号（如 "1.2"），保存/预览时直接按它下载，省掉一次结构查询 */
   part: string | null
 }
@@ -312,6 +322,10 @@ export interface Settings {
   attachmentPrefetch: boolean
   /** 预下载单个附件的上限（MB）；0 表示不限制（服务器单附件最大 40 MB） */
   attachmentPrefetchMaxMb: number
+  /** 正文下载并发连接数（1–6，默认 5）；服务器限制会话时调低 */
+  bodyConcurrency: number
+  /** 正文预下载范围（天）；0 = 全部，更早的邮件点开时再取 */
+  bodyPrefetchDays: number
 }
 
 export type TestResult =
@@ -437,6 +451,10 @@ export interface MailApi {
     scan(accountId: string): Promise<Folder[]>
     /** 保存勾选：paths 为要启用的路径，其余隐藏；收件箱强制启用 */
     setEnabled(accountId: string, paths: string[]): Promise<Folder[]>
+    /** 整箱标为已读（本地 + 服务器一次 STORE） */
+    markRead(folderId: string): Promise<{ updated: number }>
+    /** 清空文件夹（服务器与本地永久删除） */
+    empty(folderId: string): Promise<{ deleted: number; failed: number }>
   }
   messages: {
     /** 一次返回该文件夹全部邮件：连接上账户就全量下载，不做渐进式分页。 */
@@ -512,6 +530,10 @@ export interface MailApi {
     reconnect(accountId: string): Promise<boolean>
     /** 订阅同步事件，返回取消订阅函数。 */
     onEvent(cb: (event: SyncEvent) => void): () => void
+  }
+  notify: {
+    /** 点击系统通知后打开对应邮件；返回取消订阅函数。 */
+    onOpen(cb: (messageId: string) => void): () => void
   }
   settings: {
     get(): Promise<Settings>

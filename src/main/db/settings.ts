@@ -16,7 +16,11 @@ export const DEFAULT_SETTINGS: Settings = {
   fitWidth: false,
   attachmentPrefetch: true,
   // 0 = 无上限（服务器单附件最大 40 MB，实际等同 40 MB）
-  attachmentPrefetchMaxMb: 0
+  attachmentPrefetchMaxMb: 0,
+  // 沿用正文链历史上的默认并发；设置项可覆盖
+  bodyConcurrency: 5,
+  // 0 = 全部；保持与 PRD「同步时把正文一并落库」一致的默认行为
+  bodyPrefetchDays: 0
 }
 
 export function getSettings(): Settings {

@@ -34,7 +34,9 @@ export const settingsSchema = z.object({
   closeToTray: z.boolean(),
   fitWidth: z.boolean(),
   attachmentPrefetch: z.boolean(),
-  attachmentPrefetchMaxMb: z.number().int().min(0).max(1024)
+  attachmentPrefetchMaxMb: z.number().int().min(0).max(1024),
+  bodyConcurrency: z.number().int().min(1).max(6),
+  bodyPrefetchDays: z.number().int().min(0).max(3650)
 })
 
 export const settingsPatchSchema = settingsSchema.partial()

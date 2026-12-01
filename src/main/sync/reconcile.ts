@@ -37,6 +37,8 @@ export interface ReconcileContext {
   /** 用户刚点的已读还没推上去时，别被服务器旧状态覆盖。 */
   pendingFlag(folderId: string, uid: number): boolean
   fetchBodies(folderId: string, items: { uid: number; structure?: MessageStructureObject }[]): Promise<void>
+  /** 对账时新插入的邮件（含离线期间到达的）：同步层据此自动预取附件。 */
+  trackArrivals?(folderId: string, uids: number[]): void
   emit(event: SyncEvent): void
 }
 
@@ -132,6 +134,7 @@ export async function reconcileFolders(ctx: ReconcileContext, opts: ReconcileOpt
         const chunk = arrival.uids.slice(offset, offset + RECONCILE_FETCH)
         let batch: IncomingMessage[] = []
         const bodyItems: { uid: number; structure?: MessageStructureObject }[] = []
+        const newUids: number[] = []
         const flush = () => {
           if (batch.length === 0) return
           added += saveIncoming(arrival.folder.id, batch)
@@ -158,10 +161,12 @@ export async function reconcileFolders(ctx: ReconcileContext, opts: ReconcileOpt
           } else {
             batch.push(incoming)
             bodyItems.push({ uid: incoming.uid, structure: message.bodyStructure })
+            newUids.push(incoming.uid)
           }
           if (batch.length >= BATCH_SIZE) flush()
         }
         flush()
+        if (newUids.length > 0) ctx.trackArrivals?.(arrival.folder.id, newUids)
         await ctx.fetchBodies(arrival.folder.id, bodyItems)
       }
     } finally {
@@ -179,6 +184,8 @@ export async function reconcileFolders(ctx: ReconcileContext, opts: ReconcileOpt
   }
 
   let flagged = 0
+  /** 这条日志只在真有修正时打；带上原因和样本，才能区分「手机改的」与「本地推不上去」。 */
+  const flagSamples: string[] = []
   for (const folder of folders) {
     const server = serverIndex.get(folder.id)
     if (!server) continue
@@ -191,6 +198,7 @@ export async function reconcileFolders(ctx: ReconcileContext, opts: ReconcileOpt
       if (row.isRead !== isRead) {
         setReadById(row.id, seen)
         flagged += 1
+        if (flagSamples.length < 8) flagSamples.push(`${folder.path}#${uid}`)
       }
     }
     const meta = serverMeta.get(folder.id)
@@ -215,7 +223,12 @@ export async function reconcileFolders(ctx: ReconcileContext, opts: ReconcileOpt
     logger.info(
       "[sync] reconcile",
       ctx.accountEmail,
-      "added", added, "moved", moved, "removed", expired.length, "flags", flagged
+      "reason", opts.reason,
+      "added", added,
+      "moved", moved,
+      "removed", expired.length,
+      "flags", flagged,
+      ...(flagSamples.length > 0 ? ["samples", flagSamples] : [])
     )
     ctx.emit({
       type: "reconcile",

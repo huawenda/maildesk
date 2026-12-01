@@ -178,8 +178,10 @@ Manager (单例)
   - 都没有时用 HTML 去标签兜出纯文本；
   - `snippet` 从正文生成，随 `setMessageBody` 写入。
 - 内嵌图：`collectInlineImages`（`image/*`、带 Content-ID、且 disposition 不是 attachment）在同步时一并取回，
-  转 `data:` URL 替换 `cid:` 引用；**单张 ≤10MB（BODYSTRUCTURE 的编码尺寸）、整封合计 ≤16MB（解码后）**，
-  超限保留占位并打 `[sync] inline image skipped`（含 messageId/uid/跳过数与已嵌入数）。
+  转 `data:` URL 替换 `cid:` 引用；**单张 ≤10MB（BODYSTRUCTURE 的编码尺寸）、整封合计 ≤16MB（解码后）**。
+  跳过时打 `[sync] inline image skipped`，除 messageId/uid/数量外还带 `details`（part、MIME、编码、声明尺寸、
+  原因 `too-large` / `missing-part` / `empty` / `total-cap`，最多 5 条）——2026-12-01 之前只记数量，无法判断是哪一种。
+  若首轮多 part FETCH 漏了图片，正文链会对漏掉的 part 单独再要一次（`inline image refetch failed` 只记失败）。
   上限判断必须按编码尺寸理解：base64 比原图大 1/3，旧的 2MB 上限等价于原图 1.5MB，
   正好卡掉「整封 2MB 以上的纯图片宣传邮件」，整封渲染成空白（2026-11-26 用户实测）。
   带 filename 或 `Content-Disposition: attachment` 的才是附件；inline 图片不计入附件、不挂回形针。
@@ -189,12 +191,13 @@ Manager (单例)
 - **正文下载走后台链 + 多连接并行**（首次同步 / 历史回溯的主力）：
   - 触发：`syncFolder` 一批正文超过 `INLINE_BODY_LIMIT`、`backfillBatch` 每批头部落库后、
     启动时的 `backgroundUpkeep`；`bodyRunning` 保证同一时刻只有一条链。
-  - 每轮 `messagesNeedingBody(account, BODY_BATCH=500)`，按 `sent_at DESC` 最近优先。
+  - 每轮 `messagesNeedingBody(account, BODY_BATCH=500, bodyPrefetchDays)`，按 `sent_at DESC` 最近优先；
+    `bodyPrefetchDays > 0` 时只补最近这些天（设置项默认 `0`＝全部），更早的邮件点开时走懒加载。
   - 一个文件夹的 500 封切成 `BODY_CHUNK`（默认 200，`MAILDESK_BODY_CHUNK` 可覆盖，20–500）的块，
-    交给最多 `BODY_CONCURRENCY`（默认 5，上限 6）条会话并发；
+    交给最多 `bodyConcurrency`（设置项，1–6，默认 5）条会话并发；
     主连接算一条，其余由 `ensureWorkerClient()` 懒连（`disableAutoIdle`，不参与 IDLE/推送）。
     服务端拒绝并发会话时 connect 失败 → 只记日志并退回主连接，不影响同步。
-    `MAILDESK_BODY_CONCURRENCY=1` 可强制单连接。
+    并发数每轮从设置读取，改设置后下一条正文链生效。
   - **worker 保活与速死**（2026-11-29）：正文连接空闲时每 `BODY_KEEPALIVE_MS=60s` 发一次 `NOOP`，
     `socketTimeout` 单独设成 `BODY_SOCKET_TIMEOUT=90s`（公司网关 2~3 分钟回收空闲会话，
     空闲靠 NOOP 保活；40s 对弱网/大正文块太激进，2026-11-30 改回 90s，稳定优先）；
@@ -207,6 +210,9 @@ Manager (单例)
     `messages { added: 0, bodiesDone: true }` 让摘要刷新（**每个 `BODY_BATCH` 批次结束后都会发一次**，不是整轮结束才发）。
 - 兜底 `fetchBody(messageId)`：点开缺正文的邮件时走同一条 BODYSTRUCTURE + part 路径
   （旧实现只取整封前 2MB 的 MIME 源，内嵌图拿不到）。
+  正文已在库里但 HTML 仍残留 `cid:`（当初某张图没取到）时，打开会尝试补一次内嵌图：
+  只更新 `body_html`，不重写 attachment 表（否则已下载附件的 `local_path` 会被清空）；
+  同一会话内每封只试一次，失败下次打开再试。
 - 单批 `FETCH` 的估算字节上限 `BODY_FETCH_BUDGET=32MB`（图片编码尺寸 + 每块正文 64KB），
   内嵌图上限放到 10MB 后 50 封大图邮件一次拉回来会吃几百 MB 内存。
 
@@ -222,26 +228,47 @@ Manager (单例)
 - 删除随库走：永久删除邮件、删除文件夹、删除账户、`UIDVALIDITY` 变化清空重拉时，
   先用 `messageIdsInFolder()` / `messageIdsInAccount()` 取 id，再 `dropMessageCaches(ids)`
   把 `<messageId>` 目录整个删掉，不等 LRU 兜底（账户删除走外键级联，必须在 `removeAccount()` 之前取）。
-- 下载：`client.download(uid, part, { chunkSize: 32MB })` 的流直接 `pipeline` 进 `createWriteStream`，
+- 下载：`client.download(uid, part, { chunkSize: 2MB })` 的流直接 `pipeline` 进 `createWriteStream`，
   先写 `.part` 再 `rename`（中断不会留下能被当成缓存的半截文件），进度按已写字节节流 120ms 推给渲染层。
-  **`chunkSize` 必须显式给**：imapflow 默认 64KB，一个 50MB 的视频就是 ~1000 次往返，
-  实测 6 分钟只走了 286KB；32MB 窗口下同一个附件 17.6 秒下完（约 2.9MB/s，接近单连接上限）。
+  **`chunkSize` 必须显式给，默认 2MB（`MAILDESK_ATTACHMENT_CHUNK` 可覆盖，256KB–8MB）**：
+  imapflow 默认 64KB，一个 50MB 的视频就是 ~800 次往返；而 32MB 这种大窗口会撞上公司网关的
+  「单次响应时长」上限——实测 24.5MB 附件每次都在一半（约 90s / 12MB）停住，连接不断但不再吐字节，
+  watchdog 判 `stalled` 后整段重下，于是永远卡在同一半。2MB 窗口在 138KB/s 下约 15s，
+  远低于阈值；重试时窗口还会对半缩小（最小 256KB），慢链路/未知网关限制也能逐步绕过去。
+  失败日志带 `chunkSize / elapsedMs / bytesPerSecond`，下次拿日志就能判断是时长限制还是字节限制。
+- **「数据已收完但流不结束」兜底**（2026-12-01 公司实测）：个别 Exchange/网关在最后一段数据之后
+  不发 FETCH 的结束标记，imapflow 会一直等；此时进度已到 100% 却永远不落盘，60s 后判 `stalled`
+  并整段重下。现在下载流外面包一层 `PassThrough`：若已收到字节数 ≥ 附件大小、且 5s 没有新字节，
+  主动解绑并 `end()`，按成功收尾（日志 `attachment stream did not end, finalizing complete payload`）。
+  只有真正缺数据（字节数不足）才走 stalled 重试。
   60 秒没有任何新字节就判定卡死、销毁流按失败上报（`ATTACHMENT_STALL_MS`）。
   **不再整包 `Buffer`**：内存占用只有一个窗口大小。
-- **不在 `schedule()` 队列里**：附件下载走独立连接（`ensureWorkerClient(BODY_CONCURRENCY)`，
-  连不上退回主连接），不会被正文补齐/历史回溯堵住；`attachmentJobs` 按 attachmentId 去重，
+- **不在 `schedule()` 队列里**：附件下载走独立连接（复用正文 worker 0，连不上退回主连接；
+  但**新邮件自动预取只用 worker**，不回退——它可能在同步任务持锁期间触发，回退主连接会自己等自己的锁），
+  不会被正文补齐/历史回溯堵住；`attachmentJobs` 按 attachmentId 去重，
   预取与手动保存共用同一次下载，进度监听器按调用方各自挂。
-- **预取**：`messagesGet`（打开邮件）之后调 `prefetchMessageAttachments`，逐个下载该邮件的附件。
-  预取受设置控制：`setting.attachmentPrefetch`（默认 `true`）关闭时整段跳过；
-  上限 `setting.attachmentPrefetchMaxMb`（1 MB / 10 MB / `0`＝无上限，默认 `0`）
-  按**单个附件**判断，超过就跳过，不是按整封邮件体积；服务器单附件最大 40 MB，
-  所以「无上限」实际等同 40 MB。手动保存 / 打开 / 预览不受这两项限制。
+- **预取只有一个触发点：收到新邮件**（2026-12-01）。`messagesGet`（打开邮件）**不再预取附件**；
+  手动保存 / 预览 / 打开附件时才按需下载。
+  - 后台增量同步/对账插入新行后，等正文写库、附件元数据可读，再按邮件串行下载
+    （引擎侧 `drainAutoPrefetch` 排队，一次收到几十封也不会把会话打满）。
+  - 首次同步、UIDVALIDITY 重建窗口、历史回填/正文补齐的邮件**不触发**：只有账户已经同步过
+    （`autoPrefetchReady`，构造时按「文件夹有游标」判断）且该轮是增量（`lastSyncedUid > 0`）才登记。
+    所以首次添加账户/首次打开新文件夹仍保持原来的「只铺首屏、附件点开再下」流程。
+  - 受设置控制：`setting.attachmentPrefetch`（默认 `true`）关闭时整段跳过；
+    上限 `setting.attachmentPrefetchMaxMb`（1 MB / 10 MB / `0`＝无上限，默认 `0`）
+    按**单个附件**判断，超过就跳过，不是按整封邮件体积；服务器单附件最大 40 MB，
+    所以「无上限」实际等同 40 MB。手动保存 / 打开 / 预览不受这两项限制。
   预取与手动下载共用 `download()`，但预取静默：不进下载管理器；进度仍会以
-  `source: "prefetch"` 推 `attachments:progress`（阅读器过滤掉，附件管理页用它显示「预下载中」）。
+  `source: "prefetch"` 推 `attachments:progress`；三处 UI 都按同一 `source` 与状态渲染（进行中的自动下载在浮层也会出现，完成不留历史）。
 - **缓存标记**：`download()` 命中缓存或 `streamToFile` 成功后写 `attachment.cached_at`；
   `pruneAttachmentCache()` 返回被删附件 id，调用方清标记；列表查询还会用 `cachedFile()` 懒校验。
   状态事件（`attachments:state`）在开始与结束时广播 `prefetching / downloading / cached / error`。
-  预取静默：不进下载管理器；进度仍以 `source: "prefetch"` 广播（阅读器过滤，附件管理页用它显示进度）。
+  预取进度也以 `source: "prefetch"` 广播；自动预取在进行中会出现在下载浮层，完成后不保留历史。
+- **统一状态（2026-12-01）**：`attachments:state` 在开始/结束时广播
+  `prefetching / downloading / cached / error / canceled`，并带 `source`（manual / prefetch）与失败原因；
+  `attachments:progress` 也带 `source`。下载管理器快照（`attachments:downloads`）=
+  **进行中（自动 + 手动）** + 最近 20 条**手动**下载历史；自动预取完成/失败不留在历史里，只把进行中条目移出。
+  正文 chips、标题栏浮层、附件管理页都只订阅这组事件与 `attachment.cached_at`，不各自维护状态机。
 - **断流重试**（2026-11-30）：附件下载整段重试，最多 5 次（1s、2s、4s、8s 退避）。
   `socket / timeout / closed / stalled` 这类瞬时错误会重下整段（IMAP part 没有简单的断点续传；
   速度让位于稳定），重试前把进度回到 0 并重新 `ensureConnected` + 取可用 worker 连接；
@@ -325,6 +352,15 @@ Manager (单例)
    `folders` 是删掉的文件夹数量；即使其余计数全为 0，侧栏也要据此重拉清单。
 
 `reconciling` 标志防止重入；整个函数外层 try/catch，失败只记日志，`finally` 复位。
+
+- **去重**：手动同步后 60s 内的定时轮直接跳过——两者都进 `schedule()` 队列时，定时轮会晚 1s
+  再扫一遍同样的文件夹（实测日志里出现两行 `reconcile ... flags 2`）。
+- **日志**：`[sync] reconcile <邮箱> reason <manual|timer|bootstrap> ... flags N samples [...]`，
+  `samples` 是最多 8 条 `文件夹#UID`；同一批 flags 反复出现时，据此判断是手机端改的还是本地推不上去。
+- **文件夹级操作**（2026-12-01，侧栏右键）：`markFolderRead` 先在服务端 `STORE 1:* +FLAGS \Seen`
+  （序列号，覆盖服务端全部邮件，包括尚未回溯到本地的），再一次性把本地行标已读并刷新计数；
+  `emptyFolder` 用 `messageDelete("1:*")` 永久清空，复查剩余 UID、必要时按 UID 补删，
+  确认服务器为空后才清本地库（`dropMessageCaches` + 清行 + 重置回溯游标），失败不动本地。
 
 ## 11. 实时性与定时器
 
@@ -452,8 +488,8 @@ FTS5 的触发器挂在 `message` 的 INSERT/DELETE/UPDATE 上；删文件夹必
 | 环境变量 | 作用 |
 | --- | --- |
 | `MAILDESK_SYNC_DEBUG=1` | 打印 `[sync] scan` / `[sync] folder`（含 `selectMs` / `fetchMs`）/ `[sync] body batch` 明细 |
-| `MAILDESK_BODY_CONCURRENCY=<n>` | 正文下载并发连接数（1–6，默认 5）；服务端限制会话时设成 1 |
 | `MAILDESK_BODY_CHUNK=<n>` | 正文每块封数（20–500，默认 200）；慢链路/易超时可调小 |
+| `MAILDESK_ATTACHMENT_CHUNK=<n>` | 附件下载窗口字节数（256KB–8MB，默认 2MB）；公司网关掐大响应时调小（如 262144） |
 | `MAILDESK_DATA_DIR=<dir>` | 指向隔离库，避免污染真实数据 |
 | `MAILDESK_SELFTEST=1` | 主进程跑数据层自检并退出 |
 | `MAILDESK_TEST_EMAIL/HOST/PORT/PASSWORD` | 自检用的临时账户 |
@@ -469,6 +505,7 @@ FTS5 的触发器挂在 `message` 的 INSERT/DELETE/UPDATE 上；删文件夹必
 - 自检会往库里写测试账户，跑完记得清理（或用 `MAILDESK_DATA_DIR`）。
 - **服务器健康诊断**（设置 → 同步）不是自检：它走标准 IMAP、只读、不写库，结果写 `logs/diagnostics-*.log|json`；
   具体检查项与报告字段见 `docs/diagnostics.md`。
+- 正文并发数不是环境变量，而是设置项 `bodyConcurrency`（设置 → 同步）；`MAILDESK_BODY_CONCURRENCY` 已移除。
 
 ## 19. 已知坑与未做
 
@@ -531,3 +568,10 @@ FTS5 的触发器挂在 `message` 的 INSERT/DELETE/UPDATE 上；删文件夹必
 | 2026-11-30 | 附件管理页：`attachment.cached_at`（迁移 v11）、下载/缓存命中写标记、LRU 与列表懒校验清标记；预取增加 `attachments:state` 状态事件与 `source: "prefetch"` 进度；新增 `attachments:list / download / locate` |
 | 2026-11-30 | 弱网稳定优先：主连接 30s 健康检查（半开 socket 自愈）、`usable` 检查贯穿轮询/对账/同步循环；`syncFolder` 每批落库即推进游标并在瞬时错误上就地重试 3 次；附件下载整段重试 5 次（含 stalled）；正文链换 3 轮连接继续剩余块；worker `socketTimeout` 40s → 90s、连接/问候超时 15s → 30s |
 | 2026-11-30 | 新增服务器健康诊断（`net/diagnostics.ts`，设置 → 同步入口）：15 阶段只读体检 + `.log`/`.json` 报告，覆盖 DNS/TCP/TLS 证书/登录/能力/文件夹/STATUS/SELECT/NOOP 抖动/FETCH/传输/QUOTA/额外会话；详见 `docs/diagnostics.md` |
+| 2026-12-01 | 内嵌图可诊断/可修复：跳过日志带 part/MIME/尺寸/原因（too-large / missing-part / empty / total-cap），多 part FETCH 漏图时单独补取；打开残留 `cid:` 的邮件只补 `body_html`，不重写附件表；`buildInlineImages` 抽到 `parse.ts` 并补单测 |
+| 2026-12-01 | 正文并发与预下载范围改为设置项 `bodyConcurrency`（1–6，默认 5）/ `bodyPrefetchDays`（0=全部）；移除 `MAILDESK_BODY_CONCURRENCY`；附件预取复用正文 worker 0，避免并发调高后与正文链抢同一条连接 |
+| 2026-12-01 | 对账去重：手动同步后 60s 内的定时轮跳过（队列串行时会晚 1s 重复扫描）；`reconcile` 日志补 `reason` 与最多 8 条 `文件夹#UID` 样本，便于定位 `flags` 反复出现 |
+| 2026-12-01 | 附件下载窗口 32MB → 2MB（`MAILDESK_ATTACHMENT_CHUNK` 可覆盖，256KB–8MB），失败重试时窗口对半缩小；失败日志带 chunkSize / elapsedMs / bytesPerSecond。公司网关按响应时长掐流时，32MB 窗口会让 24.5MB 附件每次卡在一半（stalled），2MB 窗口约 15s/次，绕开阈值 |
+| 2026-12-01 | 新邮件自动预取附件：增量同步/对账收到新邮件后，等正文写库再串行下载附件；首次同步、UIDVALIDITY 重建、历史回填不触发。自动预取只走 worker 连接（避免与同步持锁的主连接互等），网关拒绝额外会话时静默跳过。**打开邮件不再预取附件**，只在手动保存/预览/打开时按需下载 |
+| 2026-12-01 | 附件状态统一：`attachments:state` 带 `source` / `error` / `canceled`，下载管理器快照改为「进行中（自动+手动）+ 最近 20 条手动历史」；正文 chips、标题栏浮层、附件管理页共用同一套状态与优先级，自动预取完成/失败不进浮层历史 |
+| 2026-12-01 | 文件夹右键：`markFolderRead`（服务端 `STORE 1:* +FLAGS \Seen` + 本地一次 SQL）、`emptyFolder`（`messageDelete("1:*")` + 复查剩余 UID，确认服务器为空后才清本地）；新增 `folders:mark-read / folders:empty` |

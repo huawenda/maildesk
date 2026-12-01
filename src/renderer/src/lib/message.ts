@@ -16,6 +16,10 @@ export interface Attachment {
   type: AttachmentKind
   /** 真实 MIME；演示数据没有。预览判断只能看它或扩展名，不要用 type（图标分类） */
   mime?: string | null
+  /** 缓存文件写入时间（来自主进程）；正文 chip 用它显示「已下载」 */
+  cachedAt?: number | null
+  /** 用户另存为的路径（已有副本时 chip 显示「已保存」） */
+  localPath?: string | null
 }
 
 export interface Message {

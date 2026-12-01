@@ -6,6 +6,7 @@ import { mail } from "@/lib/ipc"
 import { cn } from "@/lib/utils"
 
 const STATUS_TEXT: Record<DownloadTask["status"], string> = {
+  prefetching: "自动下载中",
   downloading: "下载中",
   done: "已完成",
   error: "失败",
@@ -49,7 +50,9 @@ export function DownloadsPopover({
     }
   }, [])
 
-  const active = tasks.filter((task) => task.status === "downloading")
+  const active = tasks.filter(
+    (task) => task.status === "downloading" || task.status === "prefetching"
+  )
 
   return (
     <Popover onOpenChange={onOpenChange}>
@@ -127,15 +130,15 @@ export function DownloadsPopover({
                         <X className="size-3" />
                       </button>
                     ) : null}
-                    <span className="w-9 shrink-0 text-right text-[11px] tabular-nums text-muted-foreground">
-                      {task.status === "downloading"
-                        ? percent !== null
-                          ? `${percent}%`
-                          : formatBytes(task.total)
+                    <span className="w-14 shrink-0 text-right text-[11px] tabular-nums text-muted-foreground">
+                      {task.status === "downloading" || task.status === "prefetching"
+                        ? `${task.source === "prefetch" ? "自动 " : ""}${
+                            percent !== null ? `${percent}%` : formatBytes(task.total)
+                          }`
                         : formatBytes(task.loaded)}
                     </span>
                   </div>
-                  {task.status === "downloading" ? (
+                  {task.status === "downloading" || task.status === "prefetching" ? (
                     <div className="h-0.5 w-full overflow-hidden rounded-full bg-muted">
                       <div
                         className="h-full rounded-full bg-primary transition-[width] duration-150"
@@ -143,7 +146,15 @@ export function DownloadsPopover({
                       />
                     </div>
                   ) : (
-                    <span className="text-[10.5px] text-muted-foreground">{STATUS_TEXT[task.status]}</span>
+                    <span
+                      className={cn(
+                        "text-[10.5px]",
+                        task.status === "error" ? "text-destructive" : "text-muted-foreground"
+                      )}
+                      title={task.error}
+                    >
+                      {STATUS_TEXT[task.status]}
+                    </span>
                   )}
                 </div>
               )

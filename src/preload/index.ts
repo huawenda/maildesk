@@ -22,7 +22,19 @@ const api: MailApi = {
     scan: (accountId) => ipcRenderer.invoke(CH.foldersScan, accountId),
     setEnabled: (accountId, paths) => ipcRenderer.invoke(CH.foldersSetEnabled, accountId, paths),
     markRead: (folderId) => ipcRenderer.invoke(CH.foldersMarkRead, folderId),
-    empty: (folderId) => ipcRenderer.invoke(CH.foldersEmpty, folderId)
+    empty: (folderId) => ipcRenderer.invoke(CH.foldersEmpty, folderId),
+    trashAll: (folderId) => ipcRenderer.invoke(CH.foldersTrashAll, folderId),
+    usage: (accountId) => ipcRenderer.invoke(CH.foldersUsage, accountId),
+    local: () => ipcRenderer.invoke(CH.foldersLocal),
+    createLocal: (name) => ipcRenderer.invoke(CH.foldersCreateLocal, name),
+    renameLocal: (id, name) => ipcRenderer.invoke(CH.foldersRenameLocal, id, name),
+    deleteLocal: (id) => ipcRenderer.invoke(CH.foldersDeleteLocal, id)
+  },
+  archive: {
+    rule: (accountId) => ipcRenderer.invoke(CH.archiveRule, accountId),
+    saveRule: (accountId, rule) => ipcRenderer.invoke(CH.archiveSave, accountId, rule),
+    preview: (accountId, rule) => ipcRenderer.invoke(CH.archivePreview, accountId, rule),
+    run: (accountId) => ipcRenderer.invoke(CH.archiveRun, accountId)
   },
   messages: {
     list: (folderId) => ipcRenderer.invoke(CH.messagesList, { folderId }),
@@ -31,6 +43,7 @@ const api: MailApi = {
     setRead: (ids, read) => ipcRenderer.invoke(CH.messagesSetRead, { ids, read }),
     setFlagged: (ids, flagged) => ipcRenderer.invoke(CH.messagesSetFlagged, { ids, flagged }),
   move: (ids, targetFolderId) => ipcRenderer.invoke(CH.messagesMove, { ids, targetFolderId }),
+  copy: (ids, targetFolderId) => ipcRenderer.invoke(CH.messagesCopy, { ids, targetFolderId }),
   remove: (ids, permanent) => ipcRenderer.invoke(CH.messagesDelete, { ids, permanent }),
     unreadCounts: () => ipcRenderer.invoke(CH.messagesUnreadCounts)
   },

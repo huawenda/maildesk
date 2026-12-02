@@ -8,7 +8,7 @@ export interface EmptyFolderTarget {
 }
 
 /**
- * 清空文件夹确认（普通文件夹）：永久删除服务器与本地邮件，不可恢复。
+ * 清空文件夹确认（普通文件夹）：把邮件全部移到「已删除」，可在回收站恢复。
  * 已删除文件夹仍走原有的「清空已删除邮件」，不经过这个弹窗。
  */
 export function EmptyFolderDialog({
@@ -42,9 +42,9 @@ export function EmptyFolderDialog({
         </div>
         <div className="px-4 py-4">
           <DialogDescription className="text-[12.5px] leading-relaxed">
-            将永久删除「{target?.label ?? ""}」中的
+            将把「{target?.label ?? ""}」中的
             {target && target.total > 0 ? ` ${target.total} 封邮件` : "全部邮件"}
-            （服务器与本地），此操作不可恢复。
+            移到「已删除」，需要时可以在回收站里恢复。
           </DialogDescription>
         </div>
         <div className="flex shrink-0 items-center justify-end gap-2 border-t border-table-line px-4 py-3">
@@ -60,10 +60,10 @@ export function EmptyFolderDialog({
             type="button"
             disabled={busy}
             onClick={onConfirm}
-            className="flex h-8 items-center gap-1.5 rounded-lg bg-destructive px-3.5 text-[12.5px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-40"
+            className="flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-[12.5px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-40"
           >
             {busy ? <CircleNotch className="size-3.5 animate-spin" /> : null}
-            清空文件夹
+            移到已删除
           </button>
         </div>
       </DialogContent>

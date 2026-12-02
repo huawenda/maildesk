@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type Ref } from "react"
 import { useVirtualizer } from "@tanstack/react-virtual"
-import { CaretDown, CaretUp, CaretRight, Tray, CircleNotch, Paperclip } from "@phosphor-icons/react"
+import { CaretDown, CaretUp, CaretRight, Tray, CircleNotch, Paperclip, Archive } from "@phosphor-icons/react"
 import { avatarColor, formatCompactTime, formatListTime, initials } from "@/lib/format"
 import type { Message } from "@/lib/message"
 import { groupByDay, groupBySize, type ListRow } from "@/lib/grouping"
@@ -40,7 +40,7 @@ const ROW_GAP = 6
 /* 紧凑视图的列宽：状态 / 附件固定，发件人 / 日期 / 大小可拖动列分隔线调整（持久化到 localStorage） */
 /** 状态列 26px = 行首留白 8px + 18px 槽位；圆点居中后落在列表左缘到回形针列之间的正中 */
 const COL_STATUS = "w-[26px]"
-const COL_ATTACH = "w-[18px]"
+const COL_ATTACH = "w-[28px]"
 
 /** 没有折叠分组时的空数组：保持引用稳定，避免每次渲染都新建 Set */
 const EMPTY_GROUPS: string[] = []
@@ -58,7 +58,7 @@ const DEFAULT_COLS: CompactCols = { sender: 140, date: 72, size: 52, folder: 92 
 // 日期最长是「11-21 23:20」，低于 72px 会折行；大小列同理（「568 KB」）
 const COL_MIN: CompactCols = { sender: 56, date: 72, size: 48, folder: 64 }
 /** 状态列 + 附件列的固定占位，剩下的才分给可调列 */
-const COL_FIXED = 26 + 18
+const COL_FIXED = 26 + 28
 const SUBJECT_MIN = 96
 
 const DATE_FONT = '12.5px "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif'
@@ -131,15 +131,14 @@ interface MessageListProps {
   onMarkAllRead?: () => void
   /** 组头右键：把一组里的邮件整体标已读 / 未读 */
   onSetReadMany?: (ids: string[], read: boolean) => void
-  /** 组头右键：把一组里的邮件整体移动 / 删除 */
-  onMoveMany?: (ids: string[], folderId: string) => void
+  /** 右键菜单：打开「移动 / 复制到文件夹」弹窗 */
+  onRequestTransfer?: (mode: "move" | "copy", ids: string[]) => void
   onDeleteMany?: (ids: string[]) => void
   /** 组 key → 成员 id（VirtualRow 里渲染组头用） */
   groupIds?: Map<string, string[]>
   onToggleAll?: () => void
   /** 右键菜单：移动到指定文件夹 */
   onMove?: (id: string, folderId: string) => void
-  moveTargets?: { id: string; label: string }[]
   /** 右键菜单：删除（垃圾箱里是永久删除） */
   onDelete?: (id: string) => void
   permanentDelete?: boolean
@@ -193,10 +192,9 @@ export function MessageList({
   onSetRead,
   onMarkAllRead,
   onSetReadMany,
-  onMoveMany,
+  onRequestTransfer,
   onDeleteMany,
   onMove,
-  moveTargets,
   onDelete,
   permanentDelete,
   onRestore,
@@ -655,9 +653,8 @@ export function MessageList({
                       ids={groupIds.get(stickyGroup.key) ?? []}
                       onToggleAll={toggleAllGroups}
                       onSetReadMany={onSetReadMany}
-                      onMoveMany={onMoveMany}
-                      onDeleteMany={onDeleteMany}
-                      moveTargets={moveTargets}
+                                            onDeleteMany={onDeleteMany}
+                      onRequestTransfer={onRequestTransfer}
                       permanentDelete={permanentDelete}
                     />
                   </div>
@@ -695,12 +692,11 @@ export function MessageList({
                   onSetRead={onSetRead}
                   onMarkAllRead={onMarkAllRead}
                   onSetReadMany={onSetReadMany}
-                  onMoveMany={onMoveMany}
-                  onDeleteMany={onDeleteMany}
+                                    onDeleteMany={onDeleteMany}
                   groupIds={groupIds}
                   onToggleAll={toggleAllGroups}
                   onMove={onMove}
-                  moveTargets={moveTargets}
+                  onRequestTransfer={onRequestTransfer}
                   onDelete={onDelete}
                   permanentDelete={permanentDelete}
                   onRestore={onRestore}
@@ -746,12 +742,11 @@ const VirtualRow = memo(function VirtualRow({
   onSetRead,
   onMarkAllRead,
   onSetReadMany,
-  onMoveMany,
+  onRequestTransfer,
   onDeleteMany,
   groupIds,
   onToggleAll,
   onMove,
-  moveTargets,
   onDelete,
   permanentDelete,
   onRestore,
@@ -780,14 +775,13 @@ const VirtualRow = memo(function VirtualRow({
   onMarkAllRead?: () => void
   /** 组头右键：把一组里的邮件整体标已读 / 未读 */
   onSetReadMany?: (ids: string[], read: boolean) => void
-  /** 组头右键：把一组里的邮件整体移动 / 删除 */
-  onMoveMany?: (ids: string[], folderId: string) => void
+  /** 右键菜单：打开「移动 / 复制到文件夹」弹窗 */
+  onRequestTransfer?: (mode: "move" | "copy", ids: string[]) => void
   onDeleteMany?: (ids: string[]) => void
   /** 组 key → 成员 id（VirtualRow 里渲染组头用） */
   groupIds?: Map<string, string[]>
   onToggleAll?: () => void
   onMove?: (id: string, folderId: string) => void
-  moveTargets?: { id: string; label: string }[]
   onDelete?: (id: string) => void
   permanentDelete?: boolean
   onRestore?: (id: string) => void
@@ -816,9 +810,8 @@ const VirtualRow = memo(function VirtualRow({
           ids={groupIds?.get(item.key) ?? []}
           onToggleAll={onToggleAll}
           onSetReadMany={onSetReadMany}
-          onMoveMany={onMoveMany}
-          onDeleteMany={onDeleteMany}
-          moveTargets={moveTargets}
+                    onDeleteMany={onDeleteMany}
+          onRequestTransfer={onRequestTransfer}
           permanentDelete={permanentDelete}
         />
       </div>
@@ -851,7 +844,7 @@ const VirtualRow = memo(function VirtualRow({
       </ContextMenuTrigger>
       <MessageContextMenu
         message={item.message}
-        moveTargets={moveTargets}
+        onRequestTransfer={(mode) => onRequestTransfer?.(mode, [item.message.id])}
         junkFolderId={junkFolderId}
         permanentDelete={permanentDelete}
         onSetRead={onSetRead}
@@ -876,9 +869,8 @@ function GroupHeader({
   ids,
   onToggleAll,
   onSetReadMany,
-  onMoveMany,
+  onRequestTransfer,
   onDeleteMany,
-  moveTargets,
   permanentDelete
 }: {
   label: string
@@ -892,9 +884,8 @@ function GroupHeader({
   ids: string[]
   onToggleAll?: () => void
   onSetReadMany?: (ids: string[], read: boolean) => void
-  onMoveMany?: (ids: string[], folderId: string) => void
+  onRequestTransfer?: (mode: "move" | "copy", ids: string[]) => void
   onDeleteMany?: (ids: string[]) => void
-  moveTargets?: { id: string; label: string; dividerBefore?: boolean }[]
   permanentDelete?: boolean
 }) {
   const menu =
@@ -909,15 +900,12 @@ function GroupHeader({
             <ContextMenuItem onSelect={() => onSetReadMany(ids, false)}>全部标为未读</ContextMenuItem>
           </>
         ) : null}
-        {onMoveMany && moveTargets && moveTargets.length > 0 ? (
+        {onRequestTransfer ? (
           <ContextMenuSub>
             <ContextMenuSubTrigger>移动到…</ContextMenuSubTrigger>
             <ContextMenuSubContent className="w-48">
-              {moveTargets.map((folder) => (
-                <ContextMenuItem key={folder.id} onSelect={() => onMoveMany(ids, folder.id)}>
-                  {folder.label}
-                </ContextMenuItem>
-              ))}
+              <ContextMenuItem onSelect={() => onRequestTransfer("move", ids)}>移动到文件夹…</ContextMenuItem>
+              <ContextMenuItem onSelect={() => onRequestTransfer("copy", ids)}>复制到文件夹…</ContextMenuItem>
             </ContextMenuSubContent>
           </ContextMenuSub>
         ) : null}
@@ -1178,7 +1166,8 @@ const MessageRow = memo(function MessageRow({
             />
           </button>
         </span>
-        <span className={cn("flex shrink-0 items-center justify-center", COL_ATTACH)}>
+        <span className={cn("flex shrink-0 items-center justify-center gap-1", COL_ATTACH)}>
+          {message.archived ? <Archive className={cn("size-3", mutedText)} aria-label="已存档（仅本地）" /> : null}
           {message.hasAttachments ? <Paperclip className={cn("size-3", mutedText)} /> : null}
         </span>
         <span
@@ -1242,6 +1231,7 @@ const MessageRow = memo(function MessageRow({
   // 标准视图默认只展示「发件人 + 主题」，附件挤在主题行右侧；开启三行后才是完整三行（含摘要）
   const indicators = (
     <span className="ml-auto flex shrink-0 items-center gap-1.5">
+      {message.archived ? <Archive className={cn("size-3.5", mutedText)} aria-label="已存档（仅本地）" /> : null}
       {message.hasAttachments ? <Paperclip className={cn("size-3.5", mutedText)} /> : null}
     </span>
   )

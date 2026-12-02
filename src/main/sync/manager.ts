@@ -5,6 +5,9 @@ import { ipcError } from "@shared/errors"
 import { existsSync } from "node:fs"
 import { access } from "node:fs/promises"
 import type {
+  ArchivePreview,
+  ArchiveResult,
+  ArchiveRule,
   AttachmentListItem,
   AttachmentListQuery,
   AttachmentProgress,
@@ -17,10 +20,23 @@ import type {
   SyncStatus
 } from "@shared/types"
 import { listAccounts } from "../db/accounts"
-import { getFolder, listFolders } from "../db/folders"
-import { getAttachment, getMessageLocator } from "../db/messages"
+import { getFolder, listFolders, LOCAL_ACCOUNT_ID, updateFolderCounts } from "../db/folders"
+import {
+  countFolder,
+  deleteMessages as deleteMessageRows,
+  duplicateMessage,
+  getAttachment,
+  getMessageAttachments,
+  getMessageLocator,
+  messageIdsInFolder,
+  messageLocators,
+  moveMessageRow,
+  nextLocalUid,
+  archivePreview as queryArchivePreview
+} from "../db/messages"
+import { getArchiveRule, saveArchiveRule } from "../db/archive"
 import { clearAttachmentCached, listAttachments as queryAttachments } from "../db/attachments"
-import { attachmentCachePath, cachedFile, type CachedAttachment } from "../attachments"
+import { attachmentCachePath, cachedFile, copyAttachmentCache, dropMessageCaches, type CachedAttachment } from "../attachments"
 import { SyncEngine } from "./engine"
 
 const engines = new Map<string, SyncEngine>()
@@ -442,17 +458,99 @@ export async function moveMessages(
 ): Promise<{ moved: number; failed: number }> {
   const target = getFolder(targetFolderId)
   if (!target) throw ipcError("not-found", "folder")
-  const engine = engines.get(target.accountId)
-  if (!engine) throw ipcError("network", "未连接")
-  const idsInAccount = ids.filter((id) => {
-    try {
-      return accountIdOfMessage(id) === target.accountId
-    } catch {
-      return false
-    }
+
+  const rows = messageLocators(ids).flatMap((row) => {
+    const folder = getFolder(row.folderId)
+    return folder ? [{ row, folder }] : []
   })
-  const result = await engine.moveMessages(idsInAccount, targetFolderId)
-  return { moved: result.moved, failed: result.failed + (ids.length - idsInAccount.length) }
+
+  const localToLocal: typeof rows = []
+  const localToServer: typeof rows = []
+  const serverToLocal: typeof rows = []
+  const serverToServer: typeof rows = []
+  for (const item of rows) {
+    if (item.folder.local && target.local) localToLocal.push(item)
+    else if (item.folder.local) localToServer.push(item)
+    else if (target.local) serverToLocal.push(item)
+    else serverToServer.push(item)
+  }
+
+  let moved = 0
+  let failed = ids.length - rows.length
+
+  // 本地 → 本地：直接改行，合成负数 UID
+  if (localToLocal.length > 0) {
+    const touched = new Set<string>()
+    for (const { row, folder } of localToLocal) {
+      if (row.folderId === target.id) continue
+      try {
+        moveMessageRow(row.id, target.id, nextLocalUid(target.id))
+        touched.add(folder.id)
+        moved += 1
+      } catch (error) {
+        failed += 1
+        logger.error("[sync] move local folder failed", row.id, String(error))
+      }
+    }
+    touched.add(target.id)
+    for (const folderId of touched) updateFolderCounts(folderId, countFolder(folderId))
+    if (moved > 0) emitSync({ type: "messages", accountId: LOCAL_ACCOUNT_ID, folderId: "", added: 0 })
+  }
+
+  // 本地 → 服务器：按目标账户 APPEND
+  if (localToServer.length > 0) {
+    const engine = engines.get(target.accountId)
+    if (!engine) {
+      failed += localToServer.length
+    } else {
+      const result = await engine.moveToServerFolder(localToServer.map((item) => item.row.id), target.id)
+      moved += result.moved
+      failed += result.failed
+    }
+  }
+
+  // 服务器 → 本地：按来源账户归档式移动（先缓存再删服务器副本）
+  if (serverToLocal.length > 0) {
+    const groups = new Map<string, string[]>()
+    for (const { row, folder } of serverToLocal) {
+      const list = groups.get(folder.accountId)
+      if (list) list.push(row.id)
+      else groups.set(folder.accountId, [row.id])
+    }
+    for (const [accountId, groupIds] of groups) {
+      const engine = engines.get(accountId)
+      if (!engine) {
+        failed += groupIds.length
+        continue
+      }
+      try {
+        const result = await engine.moveToLocalFolder(groupIds, target.id)
+        moved += result.moved
+        failed += result.failed
+      } catch (error) {
+        failed += groupIds.length
+        logger.error("[sync] move to local failed", accountId, String(error))
+      }
+    }
+  }
+
+  // 服务器 → 服务器：沿用原来的 MOVE（跨账户的不支持）
+  if (serverToServer.length > 0) {
+    const engine = engines.get(target.accountId)
+    if (!engine) {
+      failed += serverToServer.length
+    } else {
+      const sameAccount = serverToServer
+        .filter((item) => item.folder.accountId === target.accountId)
+        .map((item) => item.row.id)
+      const skipped = serverToServer.length - sameAccount.length
+      const result = await engine.moveMessages(sameAccount, target.id)
+      moved += result.moved
+      failed += result.failed + skipped
+    }
+  }
+
+  return { moved, failed }
 }
 
 /** 侧栏文件夹右键：全部标为已读（服务端一次性 STORE，本地一次性 SQL）。 */
@@ -464,13 +562,165 @@ export async function markFolderRead(folderId: string): Promise<{ updated: numbe
   return engine.markFolderRead(folderId)
 }
 
-/** 侧栏文件夹右键：清空文件夹（服务器与本地，永久删除）。 */
+/** 侧栏文件夹右键：清空文件夹——把邮件全部移到「已删除」（可恢复），不永久删除。 */
+export async function trashAllFolder(folderId: string): Promise<{ moved: number; failed: number }> {
+  const folder = getFolder(folderId)
+  if (!folder) throw ipcError("not-found", "folder")
+  if (folder.local) throw ipcError("unsupported", "本地文件夹请直接删除文件夹")
+  const trash = listFolders(folder.accountId).find((item) => item.role === "trash")
+  if (!trash || trash.id === folder.id) {
+    throw ipcError("unsupported", "这个账户没有可用的「已删除」文件夹")
+  }
+  const ids = messageIdsInFolder(folder.id)
+  if (ids.length === 0) return { moved: 0, failed: 0 }
+  return moveMessages(ids, trash.id)
+}
+
+/** 清空文件夹（服务器与本地永久删除）；邮箱管理页的「删除全部」仍用这个语义 */
 export async function emptyFolder(folderId: string): Promise<{ deleted: number; failed: number }> {
   const folder = getFolder(folderId)
   if (!folder) throw ipcError("not-found", "folder")
   const engine = engines.get(folder.accountId)
   if (!engine) throw ipcError("network", "未连接")
   return engine.emptyFolder(folderId)
+}
+
+/** 自动存档（本地归档）规则：读 / 存 / 预览 / 立即执行。 */
+export function archiveRule(accountId: string): ArchiveRule {
+  return getArchiveRule(accountId)
+}
+
+export function saveArchiveRuleForAccount(accountId: string, patch: Partial<ArchiveRule>): ArchiveRule {
+  return saveArchiveRule(accountId, patch)
+}
+
+export function archivePreviewForAccount(
+  accountId: string,
+  rule: { months: number; scope: "inbox" | "all" }
+): ArchivePreview {
+  return queryArchivePreview(accountId, rule.months, rule.scope)
+}
+
+/** 手动「立即归档」：引擎负责排队、缓存正文与附件、删服务器副本 */
+export async function runArchiveNow(accountId: string): Promise<ArchiveResult> {
+  const engine = engines.get(accountId)
+  if (!engine) throw ipcError("network", "账户未连接")
+  const outcome = await engine.archiveNow()
+  return { at: outcome.at, archived: outcome.archived, skipped: outcome.skipped, failed: outcome.failed }
+}
+
+/** 复制邮件的目标文件夹决定账户；跨账户的服务器→服务器复制不支持。 */
+export async function copyMessages(
+  ids: string[],
+  targetFolderId: string
+): Promise<{ copied: number; failed: number }> {
+  const target = getFolder(targetFolderId)
+  if (!target) throw ipcError("not-found", "folder")
+
+  const rows = messageLocators(ids).flatMap((row) => {
+    const folder = getFolder(row.folderId)
+    return folder ? [{ row, folder }] : []
+  })
+  const localToLocal: typeof rows = []
+  const localToServer: typeof rows = []
+  const serverToLocal: typeof rows = []
+  const serverToServer: typeof rows = []
+  for (const item of rows) {
+    if (item.folder.local && target.local) localToLocal.push(item)
+    else if (item.folder.local) localToServer.push(item)
+    else if (target.local) serverToLocal.push(item)
+    else serverToServer.push(item)
+  }
+
+  let copied = 0
+  let failed = ids.length - rows.length
+
+  // 本地 → 本地：复制行 + 复制附件缓存
+  if (localToLocal.length > 0) {
+    const touched = new Set<string>([target.id])
+    for (const { row, folder } of localToLocal) {
+      if (row.folderId === target.id) continue
+      touched.add(folder.id)
+      try {
+        const attachments = getMessageAttachments(row.id)
+        let missing = false
+        for (const item of attachments) {
+          if (item.cachedAt) continue
+          const path = attachmentCachePath(row.id, item.id, item.filename ?? "附件")
+          if (!(await cachedFile(path))) {
+            missing = true
+            break
+          }
+        }
+        if (missing) throw new Error("附件缓存不完整")
+        const duplicated = duplicateMessage(row.id, target.id, nextLocalUid(target.id), row.archivedAt ?? Date.now())
+        for (const item of duplicated.attachments) {
+          await copyAttachmentCache(row.id, item.fromId, item.filename, duplicated.id, item.toId)
+        }
+        copied += 1
+      } catch (error) {
+        failed += 1
+        logger.error("[sync] copy local failed", row.id, String(error))
+      }
+    }
+    for (const folderId of touched) updateFolderCounts(folderId, countFolder(folderId))
+    if (copied > 0) emitSync({ type: "messages", accountId: LOCAL_ACCOUNT_ID, folderId: "", added: 0 })
+  }
+
+  // 本地 → 服务器：APPEND，并在本地保留一份镜像
+  if (localToServer.length > 0) {
+    const engine = engines.get(target.accountId)
+    if (!engine) {
+      failed += localToServer.length
+    } else {
+      const result = await engine.copyToServerFolder(localToServer.map((item) => item.row.id), target.id)
+      copied += result.copied
+      failed += result.failed
+    }
+  }
+
+  // 服务器 → 本地：复制一份本地邮件（服务器源不动）
+  if (serverToLocal.length > 0) {
+    const groups = new Map<string, string[]>()
+    for (const { row, folder } of serverToLocal) {
+      const list = groups.get(folder.accountId)
+      if (list) list.push(row.id)
+      else groups.set(folder.accountId, [row.id])
+    }
+    for (const [accountId, groupIds] of groups) {
+      const engine = engines.get(accountId)
+      if (!engine) {
+        failed += groupIds.length
+        continue
+      }
+      try {
+        const result = await engine.copyToLocalFolder(groupIds, target.id)
+        copied += result.copied
+        failed += result.failed
+      } catch (error) {
+        failed += groupIds.length
+        logger.error("[sync] copy to local failed", accountId, String(error))
+      }
+    }
+  }
+
+  // 服务器 → 服务器：IMAP COPY（仅同账户）
+  if (serverToServer.length > 0) {
+    const engine = engines.get(target.accountId)
+    if (!engine) {
+      failed += serverToServer.length
+    } else {
+      const sameAccount = serverToServer
+        .filter((item) => item.folder.accountId === target.accountId)
+        .map((item) => item.row.id)
+      failed += serverToServer.length - sameAccount.length
+      const result = await engine.copyServerToServer(sameAccount, target.id)
+      copied += result.copied
+      failed += result.failed
+    }
+  }
+
+  return { copied, failed }
 }
 
 /** 本地发起的删除：默认进垃圾箱，离线/没有垃圾箱时由引擎按永久删除处理。 */
@@ -481,6 +731,13 @@ export async function deleteMessages(
   let deleted = 0
   let failed = 0
   for (const [accountId, group] of groupByAccount(ids)) {
+    // MailDesk 本地账户没有引擎：归档邮件只存在本地，删除就是删库 + 清附件缓存
+    if (accountId === LOCAL_ACCOUNT_ID) {
+      dropMessageCaches(group)
+      deleteMessageRows(group)
+      deleted += group.length
+      continue
+    }
     const engine = engines.get(accountId)
     if (!engine) {
       failed += group.length

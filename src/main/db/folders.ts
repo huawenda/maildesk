@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto"
 import type { Folder, FolderRole } from "@shared/types"
 import { all, get, run } from "./index"
 
@@ -16,6 +17,7 @@ interface FolderRow {
   sort_order: number
   backfill_uid: number | null
   enabled: number
+  local: number
 }
 
 const toFolder = (row: FolderRow): Folder => ({
@@ -32,7 +34,8 @@ const toFolder = (row: FolderRow): Folder => ({
   unreadCount: row.unread_count,
   sortOrder: row.sort_order,
   backfillUid: row.backfill_uid,
-  enabled: row.enabled !== 0
+  enabled: row.enabled !== 0,
+  local: row.local === 1
 })
 
 const ROLE_ORDER: Record<string, number> = { inbox: 0, archive: 1, sent: 2, drafts: 3, junk: 4, trash: 5 }
@@ -42,6 +45,71 @@ export function listFolders(accountId?: string): Folder[] {
     ? all<FolderRow>("SELECT * FROM folder WHERE account_id = ? ORDER BY sort_order ASC, name ASC", accountId)
     : all<FolderRow>("SELECT * FROM folder ORDER BY sort_order ASC, name ASC")
   return rows.map(toFolder)
+}
+
+/** MailDesk 本地账户里用户可见的文件夹（收件箱 / 已发送 / 自建） */
+export function listLocalFolders(): Folder[] {
+  return all<FolderRow>("SELECT * FROM folder WHERE local = 1 ORDER BY sort_order ASC, name ASC").map(toFolder)
+}
+
+export const LOCAL_ACCOUNT_ID = "maildesk-local"
+/** 迁移 v13 建的固定本地文件夹：归档默认搬进这里 */
+export const LOCAL_INBOX_ID = "local-inbox"
+export const LOCAL_SENT_ID = "local-sent"
+
+/** 新建本地文件夹；同名（本地范围内）直接复用，避免侧栏出现两个「参考资料」 */
+export function createLocalFolder(name: string): Folder {
+  const label = name.trim().slice(0, 60)
+  if (!label) throw new Error("文件夹名不能为空")
+  const existing = all<FolderRow>("SELECT * FROM folder WHERE local = 1 AND name = ?", label)[0]
+  if (existing) return toFolder(existing)
+  const paths = new Set(all<{ path: string }>("SELECT path FROM folder WHERE local = 1").map((row) => row.path))
+  let path = `/Local/${label}`
+  let index = 2
+  while (paths.has(path)) path = `/Local/${label} (${index++})`
+  const id = randomUUID()
+  run(
+    `INSERT INTO folder (id, account_id, path, name, delimiter, role, uid_validity, uid_next,
+       last_synced_uid, total_count, unread_count, sort_order, backfill_uid, enabled, local)
+     VALUES (?, ?, ?, ?, '/', NULL, NULL, NULL, 0, 0, 0,
+       (SELECT COALESCE(MAX(sort_order), 1) + 1 FROM folder WHERE local = 1), NULL, 1, 1)`,
+    id,
+    LOCAL_ACCOUNT_ID,
+    path,
+    label
+  )
+  return toFolder(get<FolderRow>("SELECT * FROM folder WHERE id = ?", id) as FolderRow)
+}
+
+/** 重命名本地文件夹：只改本地库；收件箱/已发送是默认入口，不允许改名 */
+export function renameLocalFolder(id: string, name: string): Folder {
+  const label = name.trim().slice(0, 60)
+  if (!label) throw new Error("文件夹名不能为空")
+  const folder = get<FolderRow>("SELECT * FROM folder WHERE id = ? AND local = 1", id)
+  if (!folder) throw new Error("只能重命名本地文件夹")
+  if (id === LOCAL_INBOX_ID || id === LOCAL_SENT_ID) {
+    throw new Error("收件箱和已发送不能重命名")
+  }
+  const clash = get<FolderRow>("SELECT * FROM folder WHERE local = 1 AND name = ? AND id <> ?", label, id)
+  if (clash) throw new Error("已存在同名文件夹")
+  const path = `/Local/${label}`
+  const pathClash = get<FolderRow>("SELECT * FROM folder WHERE local = 1 AND path = ? AND id <> ?", path, id)
+  if (pathClash) throw new Error("已存在同名文件夹")
+  run("UPDATE folder SET name = ?, path = ? WHERE id = ?", label, path, id)
+  return toFolder(get<FolderRow>("SELECT * FROM folder WHERE id = ?", id) as FolderRow)
+}
+
+/** 删除本地文件夹（连同里面的邮件）；收件箱/已发送是固定入口，不允许删 */
+export function deleteLocalFolder(id: string): { deleted: number } {
+  const folder = get<FolderRow>("SELECT * FROM folder WHERE id = ? AND local = 1", id)
+  if (!folder) throw new Error("只能删除本地文件夹")
+  if (folder.id === LOCAL_INBOX_ID || folder.id === LOCAL_SENT_ID) {
+    throw new Error("收件箱和已发送不能删除")
+  }
+  const row = get<{ c: number }>("SELECT COUNT(*) AS c FROM message WHERE folder_id = ?", id)
+  run("DELETE FROM message WHERE folder_id = ?", id)
+  run("DELETE FROM folder WHERE id = ?", id)
+  return { deleted: Number(row?.c ?? 0) }
 }
 
 export function getFolder(id: string): Folder | null {
@@ -100,8 +168,8 @@ export function setFolderEnabled(id: string, enabled: boolean): void {
   const sortOrder = folder.role ? (ROLE_ORDER[folder.role] ?? 10) : 50 + folder.sortOrder
   run(
     `INSERT INTO folder (id, account_id, path, name, delimiter, role, uid_validity, uid_next,
-       last_synced_uid, total_count, unread_count, sort_order, backfill_uid, enabled)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       last_synced_uid, total_count, unread_count, sort_order, backfill_uid, enabled, local)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
      ON CONFLICT(account_id, path) DO UPDATE SET
        name = excluded.name, delimiter = excluded.delimiter, role = excluded.role,
        uid_validity = excluded.uid_validity, uid_next = excluded.uid_next,

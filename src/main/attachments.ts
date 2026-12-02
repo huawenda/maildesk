@@ -1,6 +1,6 @@
 import { app } from "electron"
 import { createWriteStream } from "node:fs"
-import { mkdir, readdir, rename, rm, stat, utimes } from "node:fs/promises"
+import { mkdir, copyFile, readdir, rename, rm, stat, utimes } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { Readable } from "node:stream"
 import { pipeline } from "node:stream/promises"
@@ -10,6 +10,7 @@ import {
   markAttachmentCacheBackfilled,
   setAttachmentCached
 } from "./db/attachments"
+import { archivedMessageIdSet } from "./db/messages"
 
 /**
  * 附件本地缓存（对齐 Foxmail 的做法：后台先落盘，点保存只是拷文件）。
@@ -54,6 +55,23 @@ export async function cachedFile(path: string): Promise<boolean> {
 export async function touchCacheFile(path: string): Promise<void> {
   const now = new Date()
   await utimes(path, now, now).catch(() => undefined)
+}
+
+/** 复制邮件时复用已有缓存：把源邮件的附件缓存拷到新邮件的缓存目录并写 cached_at */
+export async function copyAttachmentCache(
+  fromMessageId: string,
+  fromAttachmentId: string,
+  filename: string | null,
+  toMessageId: string,
+  toAttachmentId: string
+): Promise<boolean> {
+  const from = attachmentCachePath(fromMessageId, fromAttachmentId, filename ?? "附件")
+  if (!(await cachedFile(from))) return false
+  const to = attachmentCachePath(toMessageId, toAttachmentId, filename ?? "附件")
+  await mkdir(dirname(to), { recursive: true })
+  await copyFile(from, to)
+  setAttachmentCached(toAttachmentId, Date.now())
+  return true
 }
 
 /**
@@ -154,11 +172,19 @@ export async function pruneAttachmentCache(
   limit = CACHE_LIMIT
 ): Promise<{ messageId: string; attachmentId: string }[]> {
   const entries = await collectEntries()
-  let total = entries.reduce((sum, entry) => sum + entry.size, 0)
+  // 已归档邮件的附件是唯一副本（服务器上已经删了）：不参与 LRU，也不计入上限
+  let archived = new Set<string>()
+  try {
+    archived = archivedMessageIdSet([...new Set(entries.map((entry) => entry.messageId))])
+  } catch {
+    // 库还没打开（极端启动顺序）：这一轮不保护，下一轮再按库里的标记来
+  }
+  const live = archived.size > 0 ? entries.filter((entry) => !archived.has(entry.messageId)) : entries
+  let total = live.reduce((sum, entry) => sum + entry.size, 0)
   if (total <= limit) return []
-  entries.sort((a, b) => a.mtime - b.mtime)
+  live.sort((a, b) => a.mtime - b.mtime)
   const removed = new Map<string, { messageId: string; attachmentId: string }>()
-  for (const entry of entries) {
+  for (const entry of live) {
     if (total <= limit) break
     await rm(entry.path, { force: true }).catch(() => undefined)
     total -= entry.size

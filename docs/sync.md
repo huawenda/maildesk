@@ -359,8 +359,9 @@ Manager (单例)
   `samples` 是最多 8 条 `文件夹#UID`；同一批 flags 反复出现时，据此判断是手机端改的还是本地推不上去。
 - **文件夹级操作**（2026-12-01，侧栏右键）：`markFolderRead` 先在服务端 `STORE 1:* +FLAGS \Seen`
   （序列号，覆盖服务端全部邮件，包括尚未回溯到本地的），再一次性把本地行标已读并刷新计数；
-  `emptyFolder` 用 `messageDelete("1:*")` 永久清空，复查剩余 UID、必要时按 UID 补删，
-  确认服务器为空后才清本地库（`dropMessageCaches` + 清行 + 重置回溯游标），失败不动本地。
+  `emptyFolder`（邮箱管理页的永久删除）用 `messageDelete("1:*")` 永久清空，复查剩余 UID、必要时按 UID 补删，
+  确认服务器为空后才清本地库（`dropMessageCaches` + 清行 + 重置回溯游标），失败不动本地；
+  侧栏的「清空文件夹」不走它，而是 `trashAllFolder` → 复用 `moveMessages` 把整箱邮件 MOVE 到垃圾箱（可恢复）。
 
 ## 11. 实时性与定时器
 
@@ -375,6 +376,7 @@ Manager (单例)
   不可用就 `dropDeadConnection()`（置空 + 退避重连）；轮询、对账、同步循环在每次操作前也做同样的检查，
   不会拿死连接反复失败。
 - **3min 对账**：见第 10 节；走队列。
+- **6h 自动存档检查**：见 §12.1；只在规则启用、账户同步过且连接可用时跑，`stop()` 一并清理。
 - **重连**：`close` / `error` → 只清理「属于当前 client 的引用」→ `scheduleReconnect()`；
   `ensureConnected()` 发现 `client.usable === false` 也会先丢弃再重连。
   失败次数映射 2s、4s、8s…最多 60s，**不限次数**；连续 3 次失败状态变 `error: 连接中断，正在重试`。
@@ -392,6 +394,33 @@ Manager (单例)
     逐封补删，只删确认消失的本地行，其余计入 `failed`
     （QQ 多 UID EXPUNGE 实测会漏删）。
 - 本地操作成功后只发 `messages { added: 0 }`：界面已乐观更新，不再整箱重取。
+
+## 12.1 自动存档（本地归档）
+
+- 规则存 `setting` 表（`archive:<accountId>`），默认关闭；启用后 `startArchiveTimer` 每 6 小时检查一次，
+  两次运行至少隔 1 小时，且要求账户已同步过（`autoPrefetchReady`）与连接可用。
+- 候选查询完全走本地库（`archiveCandidates`）：`archived_at IS NULL`、`is_read=1`、`is_flagged=0`、
+  `sent_at` 早于 N×30 天，文件夹范围限定 `role='inbox'`（或再加 `role IS NULL`）；系统箱与垃圾箱天然排除。
+  每轮按 `batchSize`（默认 100）截断，最旧的先处理。
+- 逐封执行（`sync/archive.ts`）：确保正文（缺则 `fetchBodyNow`）→ 逐个缓存附件（走 `AttachmentDownloader`，
+  缓存优先、2MB 分窗重试）→ 删除服务器副本 → **搬进 MailDesk 本地账户的「收件箱」**（`archiveIntoLocalFolder`：
+  写 `archived_at` + 改 `folder_id` + 合成负数 UID，一次事务）。任何一步失败就跳过，服务器副本保持不动。
+- 删除成功后该行在服务器上已无 UID：`reconcile` 跳过 `archivedAt !== null` 的 vanished 判定；
+  `markRead` 不再推送已读；`moveByFolder` 用合成负数 UID 只改本地 `folder_id`；`deleteMessages` 直接清本地行。
+- 附件缓存 LRU（`pruneAttachmentCache`）通过 `archivedMessageIdSet` 排除归档邮件的附件：它们是唯一副本。
+- 每轮结束写回 `lastRunAt` / `lastResult` 并发 `archive` 事件（界面据此重拉列表徽标与角标）。
+- 归档**不导出 `.eml`**：正文在库里、附件在缓存目录，删服务器副本后不再需要联网；换机/清库不可恢复。
+- MailDesk 本地账户（迁移 v13）：`account.kind='local'` 的隐藏账户 `maildesk-local` 持有 `folder.local=1` 的
+  收件箱 / 已发送 / 自建文件夹；`listAccounts` 只返回 `kind='imap'`，同步引擎永远拿不到它，
+  `refreshFolders` 的「服务器已删文件夹」清理也按账户隔离，不会误删本地文件夹。
+- **跨账户移动**（2026-12-02）：`manager.moveMessages` 按「来源是否本地 / 目标是否本地」拆四路——
+  本地→本地直接 `moveMessageRow`（合成负数 UID）；服务端→本地走 `engine.moveToLocalFolder`（正文 + 全部附件
+  先落本地 → 删服务器副本 → 写 `archived_at`，失败整封跳过）；本地→服务端走 `engine.moveToServerFolder`
+  （`sync/eml.ts` 用缓存重建 MIME → `APPEND`，成功用返回 UID 改行并清 `archived_at`，无 UID 则交给对账）；
+  服务端→服务端沿用原 MOVE。本地账户没有引擎，`deleteMessages` 对本地行直接删库 + 清附件缓存。
+- **复制**（2026-12-02）：`messages:copy` 走 `manager.copyMessages`，同四路——本地→本地复制行 + 复制附件缓存；
+  服务端→本地先缓存正文/附件再 `duplicateMessage`；本地→服务端 APPEND 后用返回 UID 在本地建镜像；
+  服务端→服务端 IMAP `COPY`，按 COPYUID 建本地镜像（没有 COPYUID 就交给对账）。源邮件与服务器副本都不动。
 
 ## 13. 附件
 
@@ -575,3 +604,8 @@ FTS5 的触发器挂在 `message` 的 INSERT/DELETE/UPDATE 上；删文件夹必
 | 2026-12-01 | 新邮件自动预取附件：增量同步/对账收到新邮件后，等正文写库再串行下载附件；首次同步、UIDVALIDITY 重建、历史回填不触发。自动预取只走 worker 连接（避免与同步持锁的主连接互等），网关拒绝额外会话时静默跳过。**打开邮件不再预取附件**，只在手动保存/预览/打开时按需下载 |
 | 2026-12-01 | 附件状态统一：`attachments:state` 带 `source` / `error` / `canceled`，下载管理器快照改为「进行中（自动+手动）+ 最近 20 条手动历史」；正文 chips、标题栏浮层、附件管理页共用同一套状态与优先级，自动预取完成/失败不进浮层历史 |
 | 2026-12-01 | 文件夹右键：`markFolderRead`（服务端 `STORE 1:* +FLAGS \Seen` + 本地一次 SQL）、`emptyFolder`（`messageDelete("1:*")` + 复查剩余 UID，确认服务器为空后才清本地）；新增 `folders:mark-read / folders:empty` |
+| 2026-12-02 | 自动存档（本地归档）：`message.archived_at`（迁移 v12）、`sync/archive.ts` 先缓存正文与全部附件再删服务器副本；对账跳过归档行、已读不再推送、移动用合成负数 UID；附件 LRU 保护归档邮件；规则存 `setting`，每 6 小时自动检查；新增 `archive:rule/save/preview/run` |
+| 2026-12-02 | MailDesk 本地账户（迁移 v13）：`account.kind='local'` 隐藏账户 + `folder.local=1` 的收件箱 / 已发送 / 自建文件夹；归档改为搬进本地收件箱（`archiveIntoLocalFolder`），新增 `folders:local / create-local`；删除虚拟「本地归档」聚合接口 |
+| 2026-12-02 | 跨账户移动：服务端→本地走 `moveToLocalFolder`（先缓存正文与附件再删服务器副本），本地→服务端用 `sync/eml.ts` 重建 MIME 后 `APPEND`，本地→本地直接改行；`moveMessages` 按来源/目标 local 分组；本地账户删除直接清库 + 附件缓存 |
+| 2026-12-02 | 侧栏「清空文件夹」改为移到已删除：新增 `trashAllFolder`（整箱 `moveMessages` 到垃圾箱，可恢复）与 `folders:trash-all`；`folders:empty` 保留为邮箱管理页的永久删除 |
+| 2026-12-02 | 新增复制：`messages:copy` / `manager.copyMessages`，本地复制行 + 附件缓存、服务端 COPY、本地→服务端 APPEND 后建镜像；右键「移动到…」改为 移动/复制 两项 + 目标文件夹弹窗 |

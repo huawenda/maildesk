@@ -1,5 +1,4 @@
-import { Fragment } from "react"
-import { FolderSimple, Envelope, Checks, EnvelopeOpen, PushPin, ShieldWarning, Trash, ArrowUUpLeft } from "@phosphor-icons/react"
+import { FolderSimple, Envelope, Checks, EnvelopeOpen, PushPin, ShieldWarning, Trash, ArrowUUpLeft, Copy } from "@phosphor-icons/react"
 import {
   ContextMenuContent,
   ContextMenuItem,
@@ -14,7 +13,6 @@ import type { Message } from "@/lib/message"
 /** 邮件行右键菜单：标为未读 / 置顶 / 标为垃圾邮件 / 移动到… / 删除（置顶复用 starred 标记） */
 export function MessageContextMenu({
   message,
-  moveTargets,
   junkFolderId,
   permanentDelete,
   onSetRead,
@@ -22,10 +20,10 @@ export function MessageContextMenu({
   onToggleStar,
   onMove,
   onDelete,
-  onRestore
+  onRestore,
+  onRequestTransfer
 }: {
   message: Message
-  moveTargets?: { id: string; label: string; dividerBefore?: boolean }[]
   junkFolderId?: string
   permanentDelete?: boolean
   onSetRead?: (id: string, read: boolean) => void
@@ -35,6 +33,8 @@ export function MessageContextMenu({
   onMove?: (id: string, folderId: string) => void
   onDelete?: (id: string) => void
   onRestore?: (id: string) => void
+  /** 打开「移动 / 复制到文件夹」弹窗 */
+  onRequestTransfer?: (mode: "move" | "copy") => void
 }) {
   return (
     <ContextMenuContent>
@@ -61,25 +61,21 @@ export function MessageContextMenu({
           标为垃圾邮件
         </ContextMenuItem>
       ) : null}
-      {moveTargets && moveTargets.length > 0 && onMove ? (
+      {onRequestTransfer ? (
         <ContextMenuSub>
           <ContextMenuSubTrigger>
             <FolderSimple className="size-4" />
             移动到…
           </ContextMenuSubTrigger>
-          {/* 高度跟随内容：不加 max-height / 内滚动（2026-11-27 用户要求，原来会被 Radix 的可用高度截成一截滚动条） */}
-          <ContextMenuSubContent
-            className="min-w-[10rem]"
-            style={{ maxHeight: "none", overflowY: "visible" }}
-          >
-            {moveTargets.map((folder) => (
-              <Fragment key={folder.id}>
-                {folder.dividerBefore ? <ContextMenuSeparator /> : null}
-                <ContextMenuItem onSelect={() => onMove(message.id, folder.id)}>
-                  <span className="truncate">{folder.label}</span>
-                </ContextMenuItem>
-              </Fragment>
-            ))}
+          <ContextMenuSubContent className="min-w-[12rem]">
+            <ContextMenuItem onSelect={() => onRequestTransfer("move")}>
+              <FolderSimple className="size-4" />
+              移动到文件夹…
+            </ContextMenuItem>
+            <ContextMenuItem onSelect={() => onRequestTransfer("copy")}>
+              <Copy className="size-4" />
+              复制到文件夹…
+            </ContextMenuItem>
           </ContextMenuSubContent>
         </ContextMenuSub>
       ) : null}

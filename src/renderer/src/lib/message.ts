@@ -44,6 +44,8 @@ export interface Message {
   bodyHtml: string | null
   /** 邮件大小（bytes），紧凑视图的「大小」列用 */
   size: number
+  /** 本地归档：服务器副本已删除，仅本机保留 */
+  archived?: boolean
 }
 
 export type FolderId = "inbox" | "archive" | "junk" | "trash"

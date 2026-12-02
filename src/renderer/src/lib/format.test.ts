@@ -2,10 +2,11 @@ import { describe, expect, it } from "vitest"
 import { formatCompactTime, formatFullTime, formatListTime, formatSize } from "./format"
 
 describe("formatSize", () => {
-  it("按 B / KB / MB 取整", () => {
+  it("按 B / KB / MB / GB 取整", () => {
     expect(formatSize(512)).toBe("512 B")
     expect(formatSize(2048)).toBe("2 KB")
     expect(formatSize(1.5 * 1024 * 1024)).toBe("1.5 MB")
+    expect(formatSize(2.5 * 1024 * 1024 * 1024)).toBe("2.50 GB")
   })
 })
 

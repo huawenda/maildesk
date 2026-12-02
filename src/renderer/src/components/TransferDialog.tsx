@@ -1,0 +1,146 @@
+import { useEffect, useState } from "react"
+import { CircleNotch, Folder, Tray, PaperPlaneTilt, Archive } from "@phosphor-icons/react"
+import type { Folder as FolderRow } from "@shared/types"
+import type { NavFolder } from "@/lib/live"
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
+import { cn } from "@/lib/utils"
+
+/**
+ * 移动到 / 复制到：先选操作，再在弹窗里选目标文件夹。
+ * 同时列出当前服务端账户的文件夹与 MailDesk 本地文件夹；确定后由调用方执行 move / copy。
+ */
+export function TransferDialog({
+  request,
+  accountEmail,
+  serverFolders,
+  localFolders,
+  currentFolderId,
+  onClose,
+  onConfirm
+}: {
+  request: { mode: "move" | "copy"; ids: string[] } | null
+  accountEmail?: string | null
+  /** 侧栏导航项：带层级与可选状态 */
+  serverFolders: NavFolder[]
+  localFolders: FolderRow[]
+  currentFolderId: string
+  onClose: () => void
+  onConfirm: (targetFolderId: string) => Promise<boolean>
+}) {
+  const [selected, setSelected] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState<string | null>(null)
+  const mode = request?.mode ?? "move"
+
+  useEffect(() => {
+    if (!request) return
+    setSelected(null)
+    setBusy(false)
+    setNote(null)
+  }, [request])
+
+  if (!request) {
+    return null
+  }
+
+  const disabled = (id: string) => mode === "move" && id === currentFolderId
+  const canConfirm = Boolean(selected) && !busy
+
+  const submit = async () => {
+    if (!selected || busy) return
+    setBusy(true)
+    setNote(null)
+    const ok = await onConfirm(selected)
+    setBusy(false)
+    if (!ok) setNote("操作失败，请稍后重试")
+  }
+
+  const folderRow = (id: string, label: string, depth: number, icon: "folder" | "inbox" | "sent") => {
+    const Icon = icon === "inbox" ? Tray : icon === "sent" ? PaperPlaneTilt : Folder
+    const active = selected === id
+    const blocked = disabled(id)
+    return (
+      <button
+        key={id}
+        type="button"
+        disabled={blocked}
+        onClick={() => setSelected(id)}
+        style={{ paddingLeft: 12 + depth * 16 }}
+        className={cn(
+          "flex h-8 w-full items-center gap-2 rounded-md pr-2 text-left text-[12.5px] transition-colors",
+          blocked ? "cursor-default text-muted-foreground/50" : "hover:bg-row-hover",
+          active && "bg-row-selected font-medium"
+        )}
+      >
+        <Icon className={cn("size-3.5 shrink-0", active ? "text-primary" : "text-muted-foreground")} />
+        <span className="truncate">{label}</span>
+        {blocked ? <span className="ml-auto shrink-0 text-[10.5px] text-muted-foreground">当前</span> : null}
+      </button>
+    )
+  }
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(next) => {
+        if (!next && !busy) onClose()
+      }}
+    >
+      <DialogContent showCloseButton className="w-[min(420px,calc(100vw-48px))]">
+        <div className="flex h-12 shrink-0 flex-col justify-center border-b border-table-line px-4 pr-10">
+          <DialogTitle>{mode === "move" ? "移动邮件" : "复制邮件"}</DialogTitle>
+          <span className="mt-1 text-[11px] text-muted-foreground">
+            共 {request.ids.length} 封 · 选择目标文件夹
+          </span>
+        </div>
+
+        <div className="scrollbar-overlay flex max-h-[55vh] min-h-[220px] flex-col gap-0.5 overflow-y-auto px-2 py-2">
+          <div className="mb-1 flex items-center gap-1.5 px-3 py-1 text-[11px] font-medium text-muted-foreground">
+            <Archive className="size-3.5" />
+            <span className="truncate">{accountEmail ?? "服务端账户"}</span>
+          </div>
+          {serverFolders
+            .filter((folder) => folder.selectable)
+            .map((folder) => folderRow(folder.id, folder.label, folder.depth, "folder"))}
+
+          <div className="mx-2 my-2 h-px bg-border" aria-hidden />
+          <div className="mb-1 flex items-center gap-1.5 px-3 py-1 text-[11px] font-medium text-muted-foreground">
+            <Archive className="size-3.5" />
+            <span>MailDesk</span>
+          </div>
+          {localFolders.map((folder) =>
+            folderRow(
+              folder.id,
+              folder.name,
+              0,
+              folder.id === "local-inbox" ? "inbox" : folder.id === "local-sent" ? "sent" : "folder"
+            )
+          )}
+        </div>
+
+        <div className="flex shrink-0 items-center justify-between gap-3 border-t border-table-line px-4 py-3">
+          <span className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground">{note ?? ""}</span>
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onClose}
+              className="h-8 rounded-lg px-3 text-[12.5px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-40"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              disabled={!canConfirm}
+              onClick={() => void submit()}
+              className="flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-[12.5px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-40"
+            >
+              {busy ? <CircleNotch className="size-3.5 animate-spin" /> : null}
+              {mode === "move" ? "移动到这里" : "复制到这里"}
+            </button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}

@@ -70,6 +70,8 @@ interface ReaderProps {
   /** 「移动到」菜单里的目标文件夹（已排除容器与当前文件夹）；dividerBefore 用来在系统/自建文件夹之间画分隔线 */
   moveTargets: { id: string; label: string; dividerBefore?: boolean }[]
   onMove: (folderId: string) => void
+  /** 右键「移动到… / 复制到…」：打开目标文件夹弹窗 */
+  onRequestTransfer?: (mode: "move" | "copy") => void
   onDelete: () => void
   /** 在垃圾箱里是永久删除，其余是「移到垃圾箱」 */
   permanentDelete: boolean
@@ -97,6 +99,7 @@ export function Reader({
   onNavigate,
   moveTargets,
   onMove,
+  onRequestTransfer,
   onDelete,
   permanentDelete,
   wideBody = false,
@@ -612,7 +615,7 @@ export function Reader({
         </ContextMenuTrigger>
         <MessageContextMenu
           message={message}
-          moveTargets={moveTargets}
+          onRequestTransfer={onRequestTransfer}
           junkFolderId={junkFolderId}
           permanentDelete={permanentDelete}
           onSetRead={onSetRead}

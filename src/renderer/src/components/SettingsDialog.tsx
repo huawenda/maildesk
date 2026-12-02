@@ -523,7 +523,7 @@ export function SettingsDialog({
                 <Section label="附件">
                   <Row
                     label="新邮件自动下载附件"
-                    hint="收到新邮件并在正文落库后，自动把附件下载到本地；首次同步的历史邮件不下载"
+                    hint="收到新邮件并在正文落库后，自动把附件下载到本地"
                   >
                     <Switch
                       label="新邮件自动下载附件"

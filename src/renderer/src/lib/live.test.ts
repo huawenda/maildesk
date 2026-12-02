@@ -16,6 +16,7 @@ const folder = (patch: Partial<Folder> & { path: string }): Folder => ({
   sortOrder: 0,
   backfillUid: null,
   enabled: true,
+  local: false,
   ...patch
 })
 

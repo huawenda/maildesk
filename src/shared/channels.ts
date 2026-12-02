@@ -23,6 +23,17 @@ export const CH = {
   foldersSetEnabled: "folders:set-enabled",
   foldersMarkRead: "folders:mark-read",
   foldersEmpty: "folders:empty",
+  foldersTrashAll: "folders:trash-all",
+  foldersUsage: "folders:usage",
+  foldersLocal: "folders:local",
+  foldersCreateLocal: "folders:create-local",
+  foldersRenameLocal: "folders:rename-local",
+  foldersDeleteLocal: "folders:delete-local",
+
+  archiveRule: "archive:rule",
+  archiveSave: "archive:save",
+  archivePreview: "archive:preview",
+  archiveRun: "archive:run",
 
   messagesList: "messages:list",
   messagesGet: "messages:get",
@@ -31,6 +42,7 @@ export const CH = {
   messagesSetFlagged: "messages:set-flagged",
   messagesUnreadCounts: "messages:unread-counts",
   messagesMove: "messages:move",
+  messagesCopy: "messages:copy",
   messagesDelete: "messages:delete",
 
   attachmentsSave: "attachments:save",

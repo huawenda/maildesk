@@ -160,5 +160,37 @@ export const MIGRATIONS: string[] = [
   // 只有 fs 知道，所以记一个写入时间；LRU 清缓存与列表懒校验会把它清空。
   `
   ALTER TABLE attachment ADD COLUMN cached_at INTEGER;
+  `,
+  // v12：本地归档。归档时正文与附件先落本地，再删服务器副本；archived_at 非空的行
+  // 不再参与对账删除，也不会再推已读/移动/删除（服务器上已经没有 UID）。
+  `
+  ALTER TABLE message ADD COLUMN archived_at INTEGER;
+  CREATE INDEX idx_message_archived ON message(archived_at);
+  `,
+  // v13：MailDesk 本地账户。归档邮件移进「MailDesk」账户的本地文件夹（收件箱/已发送/自建），
+  // 与 IMAP 账户彻底分开：listAccounts 只返回 kind='imap'，同步引擎永远不会碰它。
+  `
+  ALTER TABLE account ADD COLUMN kind TEXT NOT NULL DEFAULT 'imap';
+  ALTER TABLE folder ADD COLUMN local INTEGER NOT NULL DEFAULT 0;
+  INSERT INTO account (id, email, display_name, imap_host, imap_port, security, username, accent, created_at, kind)
+  SELECT 'maildesk-local', 'MailDesk', 'MailDesk', 'local', 0, 'none', 'local', NULL, 0, 'local'
+  WHERE NOT EXISTS (SELECT 1 FROM account WHERE id = 'maildesk-local');
+  INSERT INTO folder (id, account_id, path, name, delimiter, role, uid_validity, uid_next,
+    last_synced_uid, total_count, unread_count, sort_order, backfill_uid, enabled, local)
+  SELECT 'local-inbox', 'maildesk-local', '/Inbox', '收件箱', '/', NULL, NULL, NULL, 0, 0, 0, 0, NULL, 1, 1
+  WHERE NOT EXISTS (SELECT 1 FROM folder WHERE id = 'local-inbox');
+  INSERT INTO folder (id, account_id, path, name, delimiter, role, uid_validity, uid_next,
+    last_synced_uid, total_count, unread_count, sort_order, backfill_uid, enabled, local)
+  SELECT 'local-sent', 'maildesk-local', '/Sent', '已发送', '/', NULL, NULL, NULL, 0, 0, 0, 1, NULL, 1, 1
+  WHERE NOT EXISTS (SELECT 1 FROM folder WHERE id = 'local-sent');
+  -- v12 阶段归档的邮件还留在原服务器文件夹里（临时实现）：统一搬进本地收件箱，
+  -- UID 用 -(1e9+rowid) 避免与任何服务器 UID / 合成 UID 冲突
+  UPDATE message SET folder_id = 'local-inbox', uid = -(1000000000 + rowid)
+  WHERE archived_at IS NOT NULL
+    AND folder_id NOT IN (SELECT id FROM folder WHERE local = 1);
+  UPDATE folder SET
+    total_count = (SELECT COUNT(*) FROM message m WHERE m.folder_id = folder.id),
+    unread_count = (SELECT COUNT(*) FROM message m WHERE m.folder_id = folder.id AND m.is_read = 0)
+  WHERE local = 1;
   `
 ]

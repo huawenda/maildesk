@@ -41,6 +41,18 @@ export const settingsSchema = z.object({
 
 export const settingsPatchSchema = settingsSchema.partial()
 
+/** 归档规则：客户端只接受这些字段，lastRun* 由主进程回写，不允许用户覆盖 */
+export const archiveRuleInputSchema = z.object({
+  enabled: z.boolean(),
+  months: z.number().int().min(1).max(120),
+  scope: z.enum(["inbox", "all"]),
+  batchSize: z.number().int().min(10).max(500)
+})
+
+export const archivePreviewSchema = archiveRuleInputSchema
+
+export const localFolderNameSchema = z.string().trim().min(1).max(60)
+
 export const listQuerySchema = z.object({
   folderId: idSchema
 })

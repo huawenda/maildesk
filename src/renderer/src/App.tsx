@@ -7,6 +7,11 @@ import { Reader } from "@/components/Reader"
 import { FolderPickerDialog } from "@/components/FolderPickerDialog"
 import { SettingsDialog } from "@/components/SettingsDialog"
 import { EmptyFolderDialog, type EmptyFolderTarget } from "@/components/EmptyFolderDialog"
+import { MailboxManageDialog } from "@/components/MailboxManageDialog"
+import { ArchiveDialog } from "@/components/ArchiveDialog"
+import { TransferDialog } from "@/components/TransferDialog"
+import { NewFolderDialog } from "@/components/NewFolderDialog"
+import { LocalFolderDialog, type LocalFolderAction } from "@/components/LocalFolderDialog"
 import { SyncStatusDialog } from "@/components/SyncStatusDialog"
 import { ServerDiagnosticsDialog } from "@/components/ServerDiagnosticsDialog"
 import { DocumentTabs } from "@/components/DocumentTabs"
@@ -70,6 +75,7 @@ export default function App() {
   const [folderTick, setFolderTick] = useState(0)
   // 侧栏角标以本地库为准（和列表未读态同源），fileId -> 未读数
   const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({})
+  const [localFolders, setLocalFolders] = useState<Folder[]>([])
   const [unreadTick, setUnreadTick] = useState(0)
   const itemsRef = useRef<Message[]>(seedMessages)
   /**
@@ -133,6 +139,11 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [emptyTarget, setEmptyTarget] = useState<EmptyFolderTarget | null>(null)
   const [emptying, setEmptying] = useState(false)
+  const [mailboxOpen, setMailboxOpen] = useState(false)
+  const [archiveOpen, setArchiveOpen] = useState(false)
+  const [newLocalFolderOpen, setNewLocalFolderOpen] = useState(false)
+  const [localFolderAction, setLocalFolderAction] = useState<LocalFolderAction | null>(null)
+  const [transfer, setTransfer] = useState<{ mode: "move" | "copy"; ids: string[] } | null>(null)
   const [syncStatusOpen, setSyncStatusOpen] = useState(false)
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -266,6 +277,24 @@ export default function App() {
     }
   }, [live, activeAccountId, folderTick, refreshTick, unreadTick])
 
+  // MailDesk 本地文件夹（归档目标）：不随账户切换，归档后靠 folderTick 刷新
+  useEffect(() => {
+    if (!live) {
+      setLocalFolders([])
+      return
+    }
+    let cancelled = false
+    mail.folders
+      .local()
+      .then((list) => {
+        if (!cancelled) setLocalFolders(list)
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [live, folderTick])
+
   // 同步事件：状态灯 + 新邮件到达后刷新
   // 选中邮件后才拉正文（PRD 7.6 懒加载）
   useEffect(() => {
@@ -292,9 +321,9 @@ export default function App() {
   const folderLabelOf = useCallback(
     (id: string) => {
       if (!live) return DEMO_NAV.find((folder) => folder.id === id)?.label ?? ""
-      return liveFolders.find((folder) => folder.id === id)?.name ?? ""
+      return liveFolders.find((folder) => folder.id === id)?.name ?? localFolders.find((folder) => folder.id === id)?.name ?? ""
     },
-    [live, liveFolders]
+    [live, liveFolders, localFolders]
   )
 
   // 演示模式在内存里分文件夹；真实模式 items 已经是当前文件夹的一页
@@ -466,8 +495,18 @@ export default function App() {
       .map((item) => ({ id: item.id, label: item.label }))
     const boundary = targets.findIndex((item) => customIds.has(item.id))
     if (boundary > 0) targets[boundary] = { ...targets[boundary], dividerBefore: true }
+    // MailDesk 本地文件夹排在最后：服务端邮件移过去 = 先落本地再删服务器副本
+    localFolders
+      .filter((folder) => folder.id !== folderId)
+      .forEach((folder, index) => {
+        targets.push({
+          id: folder.id,
+          label: `MailDesk / ${folder.name}`,
+          dividerBefore: index === 0
+        })
+      })
     return targets
-  }, [navList, folderId, liveFolders])
+  }, [navList, folderId, liveFolders, localFolders])
 
   // 「标为垃圾邮件」的目标：当前就在垃圾箱时不显示这一项
   const junkFolderId = useMemo(() => {
@@ -489,6 +528,8 @@ export default function App() {
     (ids: string[], targetFolderId: string) => {
       if (!live || ids.length === 0) return
       const idSet = new Set(ids)
+      const toLocal = localFolders.some((folder) => folder.id === targetFolderId)
+      if (toLocal) showNotice("正在移动到 MailDesk · 先把正文和附件下载到本机…")
       void mail.messages
         .move(ids, targetFolderId)
         .then((result) => {
@@ -506,7 +547,7 @@ export default function App() {
         })
         .catch((error) => showNotice("移动失败 · " + describeIpcError(error)))
     },
-    [live, showNotice]
+    [live, showNotice, localFolders]
   )
 
   const moveMessage = useCallback(
@@ -515,6 +556,55 @@ export default function App() {
       moveIds(ids, targetFolderId)
     },
     [moveIds, selectedIds]
+  )
+
+  /** 右键「移动到… / 复制到…」：打开统一的目标文件夹弹窗 */
+  const openTransfer = useCallback(
+    (mode: "move" | "copy", ids: string[]) => {
+      if (!live || ids.length === 0) return
+      setTransfer({ mode, ids })
+    },
+    [live]
+  )
+
+  const confirmTransfer = useCallback(
+    async (targetFolderId: string) => {
+      if (!transfer) return false
+      const idSet = new Set(transfer.ids)
+      try {
+        if (transfer.mode === "move") {
+          const result = await mail.messages.move(transfer.ids, targetFolderId)
+          if (result.moved > 0) {
+            setItems((current) => current.filter((message) => !idSet.has(message.id)))
+            search.setResults((current) => current.filter((message) => !idSet.has(message.id)))
+            setSelectedId((current) => (current && idSet.has(current) ? null : current))
+            setSelectedIds([])
+          }
+          if (result.failed > 0) setRefreshTick((tick) => tick + 1)
+          showNotice(
+            result.failed > 0
+              ? `已移动 ${result.moved} 封，${result.failed} 封失败`
+              : `已移动 ${result.moved} 封`
+          )
+        } else {
+          const result = await mail.messages.copy(transfer.ids, targetFolderId)
+          setRefreshTick((tick) => tick + 1)
+          showNotice(
+            result.failed > 0
+              ? `已复制 ${result.copied} 封，${result.failed} 封失败`
+              : `已复制 ${result.copied} 封`
+          )
+        }
+        setFolderTick((tick) => tick + 1)
+        setUnreadTick((tick) => tick + 1)
+        setTransfer(null)
+        return true
+      } catch (error) {
+        showNotice((transfer.mode === "move" ? "移动失败 · " : "复制失败 · ") + describeIpcError(error))
+        return false
+      }
+    },
+    [transfer, search, showNotice]
   )
 
   const restoreMessage = useCallback(
@@ -637,17 +727,15 @@ export default function App() {
     [liveFolders, navList]
   )
 
-  const performEmptyFolder = useCallback(async () => {
-    if (!emptyTarget || !live) return
-    setEmptying(true)
-    try {
-      const result = await mail.folders.empty(emptyTarget.id)
-      const ids = tabs.tabs.flatMap((tab) =>
-        tab.kind === "mail" && tab.message.folderId === emptyTarget.id ? [tab.message.id] : []
-      )
-      tabs.remove(ids)
-      folderCacheRef.current.delete(`${activeAccountId ?? ""}|${emptyTarget.id}`)
-      if (folderId === emptyTarget.id) {
+  /**
+   * 清空一个文件夹：把里面的邮件全部移到「已删除」（可恢复），不删服务器副本。
+   * 页签保留（邮件还在，只是换了文件夹），刷新列表与角标。侧栏右键与邮箱管理共用。
+   */
+  const emptyFolderNow = useCallback(
+    async (target: { id: string; label: string }) => {
+      const result = await mail.folders.trashAll(target.id)
+      folderCacheRef.current.delete(`${activeAccountId ?? ""}|${target.id}`)
+      if (folderId === target.id) {
         setItems([])
         setSelectedId(null)
         setSelectedIds([])
@@ -657,17 +745,58 @@ export default function App() {
       setUnreadTick((tick) => tick + 1)
       showNotice(
         result.failed > 0
-          ? `已删除 ${result.deleted} 封，${result.failed} 封被服务器拒绝`
-          : `已清空「${emptyTarget.label}」（${result.deleted} 封）`
+          ? `已移动 ${result.moved} 封到已删除，${result.failed} 封失败`
+          : `已将「${target.label}」中的 ${result.moved} 封移到已删除`
       )
-      setEmptyTarget(null)
+      return result
+    },
+    [activeAccountId, folderId, showNotice]
+  )
+
+  const performEmptyFolder = useCallback(async () => {
+    if (!emptyTarget) return
+    setEmptying(true)
+    try {
+      await emptyFolderNow(emptyTarget)
     } catch (error) {
       showNotice("清空失败 · " + describeIpcError(error))
-      setEmptyTarget(null)
     } finally {
       setEmptying(false)
+      setEmptyTarget(null)
     }
-  }, [emptyTarget, live, tabs, activeAccountId, folderId, showNotice])
+  }, [emptyTarget, emptyFolderNow, showNotice])
+
+  /** 邮箱管理里的删除：永久删除该文件夹的全部邮件（服务器 + 本地），失败只提示 */
+  const emptyFolderFromManager = useCallback(
+    async (id: string, label: string) => {
+      try {
+        const result = await mail.folders.empty(id)
+        const openIds = tabs.tabs.flatMap((tab) =>
+          tab.kind === "mail" && tab.message.folderId === id ? [tab.message.id] : []
+        )
+        tabs.remove(openIds)
+        folderCacheRef.current.delete(`${activeAccountId ?? ""}|${id}`)
+        if (folderId === id) {
+          setItems([])
+          setSelectedId(null)
+          setSelectedIds([])
+        }
+        setRefreshTick((tick) => tick + 1)
+        setFolderTick((tick) => tick + 1)
+        setUnreadTick((tick) => tick + 1)
+        showNotice(
+          result.failed > 0
+            ? `已删除 ${result.deleted} 封，${result.failed} 封被服务器拒绝`
+            : `已清空「${label}」（${result.deleted} 封）`
+        )
+        return result
+      } catch (error) {
+        showNotice("删除失败 · " + describeIpcError(error))
+        return null
+      }
+    },
+    [tabs, activeAccountId, folderId, showNotice]
+  )
 
   /** 组头右键：把一组邮件整体标已读 / 未读（乐观更新 + 回读未读角标） */
   const setReadMany = useCallback(
@@ -876,7 +1005,9 @@ export default function App() {
   // 文档标签页（2026-11-27）：第一个固定是当前文件夹，双击邮件追加一个邮件标签
   const folderTabLabel = search.active
     ? "搜索"
-    : (navList.find((item) => item.id === folderId)?.label ?? "邮件")
+    : (navList.find((item) => item.id === folderId)?.label ??
+      localFolders.find((folder) => folder.id === folderId)?.name ??
+      "邮件")
   const activeTabMessage = tabs.activeMessage
   // 正文是懒加载的（选中后才拉）：标签页里的 message 是列表摘要，要把 detail 合并进来才有正文
   const activeMessage = activeTabMessage
@@ -993,6 +1124,7 @@ export default function App() {
         markRead(target.id)
       }}
       moveTargets={moveTargets}
+      onRequestTransfer={(mode) => message && openTransfer(mode, [message.id])}
       onMove={(targetFolderId) => message && moveMessage(message.id, targetFolderId)}
       onDelete={() => message && deleteMessage(message.id)}
       permanentDelete={inTrash === true}
@@ -1057,7 +1189,11 @@ export default function App() {
             }}
             totalOf={(id) => {
               if (!live) return items.filter((message) => message.folderId === id).length
-              return liveFolders.find((folder) => folder.id === id)?.totalCount ?? 0
+              return (
+                liveFolders.find((folder) => folder.id === id)?.totalCount ??
+                localFolders.find((folder) => folder.id === id)?.totalCount ??
+                0
+              )
             }}
             countMode={folderCount}
             onSelectFolder={(id) => {
@@ -1068,11 +1204,17 @@ export default function App() {
             onManageFolders={() => setFolderPickerOpen(true)}
             onMarkAllRead={(id) => void markFolderRead(id)}
             onEmptyFolder={requestEmptyFolder}
+            onManageMailbox={() => setMailboxOpen(true)}
+            onOpenArchive={() => setArchiveOpen(true)}
             attachmentsActive={tabs.activeId === "attachments"}
             onOpenAttachments={() => {
               tabs.openAttachments()
               if (collapsed) peek.close()
             }}
+            localFolders={localFolders}
+            onCreateLocalFolder={() => setNewLocalFolderOpen(true)}
+            onRenameLocalFolder={(folder) => setLocalFolderAction({ mode: "rename", folder })}
+            onDeleteLocalFolder={(folder) => setLocalFolderAction({ mode: "delete", folder })}
             onSelectLabel={(label) => {
               setActiveLabel((current) => (current === label ? null : label))
               search.setQuery("")
@@ -1167,11 +1309,10 @@ export default function App() {
                 }}
                 onSetRead={markRead}
                 onMarkAllRead={markAllRead}
-              onSetReadMany={setReadMany}
-              onMoveMany={moveIds}
-              onDeleteMany={deleteIds}
+                onSetReadMany={setReadMany}
+                onRequestTransfer={openTransfer}
+                onDeleteMany={deleteIds}
                 onMove={moveMessage}
-                moveTargets={moveTargets}
                 onDelete={deleteMessage}
                 permanentDelete={inTrash === true}
                 onRestore={inTrash ? restoreMessage : undefined}
@@ -1268,6 +1409,67 @@ export default function App() {
         busy={emptying}
         onCancel={() => setEmptyTarget(null)}
         onConfirm={() => void performEmptyFolder()}
+      />
+
+      <MailboxManageDialog
+        open={mailboxOpen}
+        accountId={activeAccountId}
+        accountEmail={selfAccount?.email}
+        folders={liveFolders}
+        onClose={() => setMailboxOpen(false)}
+        onEmptyFolder={emptyFolderFromManager}
+      />
+
+      <ArchiveDialog
+        open={archiveOpen}
+        accountId={activeAccountId}
+        accountEmail={selfAccount?.email}
+        onClose={() => setArchiveOpen(false)}
+        onArchived={() => {
+          folderCacheRef.current.delete(`${activeAccountId ?? ""}|${folderId}`)
+          setRefreshTick((tick) => tick + 1)
+          setFolderTick((tick) => tick + 1)
+          setUnreadTick((tick) => tick + 1)
+        }}
+      />
+
+      <NewFolderDialog
+        open={newLocalFolderOpen}
+        onClose={() => setNewLocalFolderOpen(false)}
+        onCreated={() => setFolderTick((tick) => tick + 1)}
+      />
+
+      <LocalFolderDialog
+        action={localFolderAction}
+        onClose={() => setLocalFolderAction(null)}
+        onDone={(done) => {
+          setFolderTick((tick) => tick + 1)
+          if (done.mode !== "delete") return
+          // 删文件夹要关掉其中邮件的页签、清缓存；当前正停在这个文件夹就落回本地收件箱
+          const ids = tabs.tabs.flatMap((tab) =>
+            tab.kind === "mail" && tab.message.folderId === done.folder.id ? [tab.message.id] : []
+          )
+          tabs.remove(ids)
+          folderCacheRef.current.delete(`${activeAccountId ?? ""}|${done.folder.id}`)
+          if (folderId === done.folder.id) {
+            setItems([])
+            setSelectedId(null)
+            setSelectedIds([])
+            const fallback = localFolders.find((folder) => folder.path.endsWith("/Inbox")) ?? localFolders[0]
+            if (fallback) setFolderId(fallback.id)
+          }
+          showNotice(`已删除「${done.folder.name}」`)
+        }}
+      />
+
+      <TransferDialog
+        request={transfer}
+        accountEmail={selfAccount?.email}
+        serverFolders={navList}
+        localFolders={localFolders}
+        currentFolderId={folderId}
+        onClose={() => setTransfer(null)}
+        onConfirm={confirmTransfer}
       />
 
       <AccountDialog

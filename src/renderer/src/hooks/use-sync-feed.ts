@@ -108,6 +108,13 @@ export function useSyncFeed({ live, ...handlers }: SyncFeedHandlers & { live: bo
           handlersRef.current.onRefresh()
           handlersRef.current.onUnread()
         }
+      } else if (event.type === "archive") {
+        // 自动归档改了本地行的 archived_at：重拉列表（徽标）与未读/文件夹计数
+        if (event.archived > 0) {
+          handlersRef.current.onRefresh()
+          handlersRef.current.onFolderTick()
+          handlersRef.current.onUnread()
+        }
       } else if (event.type === "recipients") {
         // 收件人姓名被原始头修正：列表项里的 to/cc 是旧的，重拉一次即可
         if (event.updated > 0) handlersRef.current.onRefresh()

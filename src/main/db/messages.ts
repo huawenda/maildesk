@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { ipcError } from "@shared/errors"
-import type { Address, Attachment, MessageDetail, MessageSummary, SearchOptions } from "@shared/types"
+import type { Address, Attachment, FolderUsage, MessageDetail, MessageSummary, SearchOptions } from "@shared/types"
 import { all, get, run, transaction } from "./index"
 
 /** 同步层交给数据层的原始字段，id / folder_id 由这里补齐。 */
@@ -41,6 +41,7 @@ interface MessageRow {
   snippet: string | null
   body_text: string | null
   body_html: string | null
+  archived_at: number | null
 }
 
 interface AttachmentRow {
@@ -85,10 +86,11 @@ type MessageSummaryRow = Pick<
   | "has_html"
   | "has_attachments"
   | "snippet"
+  | "archived_at"
 >
 const SUMMARY_COLUMNS =
   "m.id, m.folder_id, m.uid, m.message_id, m.subject, m.from_name, m.from_addr, m.to_json, m.cc_json, " +
-  "m.sent_at, m.size, m.is_read, m.is_flagged, m.has_html, m.has_attachments, m.snippet"
+  "m.sent_at, m.size, m.is_read, m.is_flagged, m.has_html, m.has_attachments, m.snippet, m.archived_at"
 const toSummary = (row: MessageSummaryRow): MessageSummary => ({
   id: row.id,
   folderId: row.folder_id,
@@ -105,7 +107,8 @@ const toSummary = (row: MessageSummaryRow): MessageSummary => ({
   isFlagged: row.is_flagged === 1,
   hasHtml: row.has_html === 1,
   hasAttachments: row.has_attachments === 1,
-  snippet: row.snippet
+  snippet: row.snippet,
+  archivedAt: row.archived_at ?? null
 })
 
 const toAttachment = (row: AttachmentRow): Attachment => ({
@@ -248,13 +251,19 @@ export interface LocalUidRow {
   messageId: string | null
   isRead: number
   isFlagged: number
+  /** 本地归档：服务器上已经没有这条 UID，对账不能把它当「已删除」 */
+  archivedAt: number | null
 }
 
 export function folderUidIndex(folderId: string): Map<number, LocalUidRow> {
-  const rows = all<{ id: string; uid: number; message_id: string | null; is_read: number; is_flagged: number }>(
-    "SELECT id, uid, message_id, is_read, is_flagged FROM message WHERE folder_id = ?",
-    folderId
-  )
+  const rows = all<{
+    id: string
+    uid: number
+    message_id: string | null
+    is_read: number
+    is_flagged: number
+    archived_at: number | null
+  }>("SELECT id, uid, message_id, is_read, is_flagged, archived_at FROM message WHERE folder_id = ?", folderId)
   const index = new Map<number, LocalUidRow>()
   for (const row of rows) {
     index.set(row.uid, {
@@ -262,7 +271,8 @@ export function folderUidIndex(folderId: string): Map<number, LocalUidRow> {
       uid: row.uid,
       messageId: row.message_id,
       isRead: row.is_read,
-      isFlagged: row.is_flagged
+      isFlagged: row.is_flagged,
+      archivedAt: row.archived_at
     })
   }
   return index
@@ -271,19 +281,32 @@ export function folderUidIndex(folderId: string): Map<number, LocalUidRow> {
 /** 本地发起的移动/删除要知道每条邮件在哪个文件夹、UID 多少。 */
 export function messageLocators(
   ids: string[]
-): { id: string; folderId: string; uid: number; messageId: string | null }[] {
+): { id: string; folderId: string; uid: number; messageId: string | null; archivedAt: number | null }[] {
   if (ids.length === 0) return []
   const placeholders = ids.map(() => "?").join(",")
-  return all<{ id: string; folderId: string; uid: number; messageId: string | null }>(
-    "SELECT id, folder_id AS folderId, uid, message_id AS messageId FROM message WHERE id IN (" + placeholders + ")",
+  return all<{
+    id: string
+    folderId: string
+    uid: number
+    messageId: string | null
+    archivedAt: number | null
+  }>(
+    "SELECT id, folder_id AS folderId, uid, message_id AS messageId, archived_at AS archivedAt FROM message WHERE id IN (" +
+      placeholders +
+      ")",
     ...ids
   )
 }
 
-/**
- * 服务器上同一封邮件换了文件夹（移动）：保留本地行 id，只改 folder_id/uid，
- * 正文缓存、已读、星标、附件元数据都不会丢。
- */
+/** 归档邮件在本地换文件夹时用的合成 UID：负数，永不与服务器 UID 撞车。 */
+export function nextLocalUid(folderId: string): number {
+  const row = get<{ uid: number | null }>("SELECT MIN(uid) AS uid FROM message WHERE folder_id = ?", folderId)
+  const min = row?.uid ?? 0
+  return min < 0 ? min - 1 : -1
+}
+
+/** 服务器上同一封邮件换了文件夹（移动）：保留本地行 id，只改 folder_id/uid，
+ * 正文缓存、已读、星标、附件元数据都不会丢。 */
 export function moveMessageRow(
   id: string,
   folderId: string,
@@ -300,6 +323,75 @@ export function moveMessageRow(
   )
 }
 
+/** APPEND 回服务器成功：行改到服务器文件夹并清掉归档标记（本地缓存保留） */
+export function moveMessageToServerRow(id: string, folderId: string, uid: number): void {
+  run("UPDATE message SET folder_id = ?, uid = ?, archived_at = NULL WHERE id = ?", folderId, uid, id)
+}
+
+/**
+ * 复制一封邮件到目标文件夹：新行（新 id）+ 新附件元数据。
+ * 返回附件 id 映射，调用方负责把缓存文件也复制过去（否则新行打开附件会去服务器取）。
+ * 服务器端的复制由 IMAP COPY / APPEND 完成，这里只负责本地镜像。
+ */
+export interface DuplicateMessageResult {
+  id: string
+  attachments: { fromId: string; toId: string; filename: string | null }[]
+}
+
+export function duplicateMessage(
+  sourceId: string,
+  targetFolderId: string,
+  uid: number,
+  archivedAt: number | null
+): DuplicateMessageResult {
+  const row = get<MessageRow>("SELECT * FROM message WHERE id = ?", sourceId)
+  if (!row) throw ipcError("not-found", "message")
+  const id = randomUUID()
+  const attachments: DuplicateMessageResult["attachments"] = []
+  transaction(() => {
+    run(
+      `INSERT INTO message (id, folder_id, uid, message_id, subject, from_name, from_addr, to_json, cc_json,
+         sent_at, size, flags_json, is_read, is_flagged, has_html, has_attachments, snippet, body_text, body_html, archived_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      id,
+      targetFolderId,
+      uid,
+      row.message_id,
+      row.subject,
+      row.from_name,
+      row.from_addr,
+      row.to_json,
+      row.cc_json,
+      row.sent_at,
+      row.size,
+      null,
+      row.is_read,
+      row.is_flagged,
+      row.has_html,
+      row.has_attachments,
+      row.snippet,
+      row.body_text,
+      row.body_html,
+      archivedAt
+    )
+    for (const attachment of all<AttachmentRow>("SELECT * FROM attachment WHERE message_id = ?", sourceId)) {
+      const toId = randomUUID()
+      run(
+        "INSERT INTO attachment (id, message_id, filename, mime, size, content_id, local_path, part, cached_at) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, NULL)",
+        toId,
+        id,
+        attachment.filename,
+        attachment.mime,
+        attachment.size,
+        attachment.content_id,
+        attachment.part
+      )
+      attachments.push({ fromId: attachment.id, toId, filename: attachment.filename })
+    }
+  })
+  return { id, attachments }
+}
+
 /** 服务器已删除 / 本地彻底删除：连带 attachment（外键 ON DELETE CASCADE）与 FTS 索引一起清掉。 */
 export function deleteMessages(ids: string[]): void {
   if (ids.length === 0) return
@@ -308,8 +400,30 @@ export function deleteMessages(ids: string[]): void {
 }
 
 /** 删除文件夹 / UIDVALIDITY 变化前先取 id：附件缓存按 messageId 建目录，要跟着删。 */
-export function messageIdsInFolder(folderId: string): string[] {
-  return all<{ id: string }>("SELECT id FROM message WHERE folder_id = ?", folderId).map((row) => row.id)
+export function messageIdsInFolder(folderId: string, includeArchived = true): string[] {
+  return all<{ id: string }>(
+    includeArchived
+      ? "SELECT id FROM message WHERE folder_id = ?"
+      : "SELECT id FROM message WHERE folder_id = ? AND archived_at IS NULL",
+    folderId
+  ).map((row) => row.id)
+}
+
+/**
+ * UIDVALIDITY 变化：服务器 UID 全部失效，整箱重拉。本地归档的行是唯一副本，必须留下，
+ * 但它们原来的 UID 可能与新 UID 撞车 —— 先改成大负数，再清掉非归档行。
+ */
+export function resetFolderAfterUidValidity(folderId: string): void {
+  transaction(() => {
+    const archived = all<{ id: string; rowid: number }>(
+      "SELECT id, rowid FROM message WHERE folder_id = ? AND archived_at IS NOT NULL",
+      folderId
+    )
+    for (const row of archived) {
+      run("UPDATE message SET uid = ? WHERE id = ?", -(1_000_000_000 + row.rowid), row.id)
+    }
+    run("DELETE FROM message WHERE folder_id = ? AND archived_at IS NULL", folderId)
+  })
 }
 
 /** 删除账户前先取 id（账户删除靠外键级联，不会走上面的删除路径）。 */
@@ -384,6 +498,35 @@ export function countFolder(folderId: string): { total: number; unread: number }
     folderId
   )
   return { total: row?.total ?? 0, unread: row?.unread ?? 0 }
+}
+
+/**
+ * 邮箱管理：按文件夹统计本地邮件数与「邮件本身」体积。
+ *
+ * 体积不算附件：有缓存的正文时取正文列的实际字节数（有 HTML 取 HTML，否则取纯文本，
+ * 不把同一封的 plain/html 两份相加）；正文还没缓存（新同步、尚未预下载）时退回
+ * `RFC822.SIZE − 附件解码尺寸` 估算，避免整箱显示 0 B。
+ * `length(CAST(x AS BLOB))` 按 UTF-8 字节算，和磁盘占用一致（纯 `length()` 会返回字符数）。
+ */
+export function folderUsage(accountId: string): FolderUsage[] {
+  return all<{ folder_id: string; count: number; bytes: number }>(
+    `SELECT m.folder_id AS folder_id,
+            COUNT(*) AS count,
+            COALESCE(SUM(
+              CASE
+                WHEN m.body_html IS NOT NULL THEN length(CAST(m.body_html AS BLOB))
+                WHEN m.body_text IS NOT NULL THEN length(CAST(m.body_text AS BLOB))
+                ELSE MAX(0, COALESCE(m.size, 0) - COALESCE((
+                  SELECT SUM(a.size) FROM attachment a WHERE a.message_id = m.id AND a.size IS NOT NULL
+                ), 0))
+              END
+            ), 0) AS bytes
+     FROM message m
+     JOIN folder f ON f.id = m.folder_id
+     WHERE f.account_id = ?
+     GROUP BY m.folder_id`,
+    accountId
+  ).map((row) => ({ folderId: row.folder_id, count: Number(row.count), bytes: Number(row.bytes) }))
 }
 
 /** 该文件夹已落库的最小 UID，历史回溯从这里往前翻；空文件夹返回 null。 */
@@ -575,6 +718,100 @@ export function hasUnresolvedInlineImages(id: string): boolean {
       "SELECT 1 AS hit FROM message WHERE id = ? AND has_html = 1 AND body_html LIKE '%cid:%'",
       id
     )
+  )
+}
+
+/** 归档候选：只挑已读、未星标、已超过月数、且还没归档过的邮件。 */
+export interface ArchiveCandidate {
+  id: string
+  folderId: string
+  uid: number
+  size: number | null
+}
+
+const ARCHIVE_MONTH_MS = 30 * 24 * 60 * 60 * 1000
+
+const archiveWhere = (scope: "inbox" | "all") =>
+  `f.account_id = ?
+   AND m.archived_at IS NULL
+   AND m.is_read = 1
+   AND m.is_flagged = 0
+   AND m.sent_at IS NOT NULL
+   AND m.sent_at < ?
+   AND (${scope === "inbox" ? "f.role = 'inbox'" : "f.role = 'inbox' OR f.role IS NULL"})`
+
+export function archiveCandidates(
+  accountId: string,
+  months: number,
+  scope: "inbox" | "all",
+  limit: number
+): ArchiveCandidate[] {
+  const cutoff = Date.now() - months * ARCHIVE_MONTH_MS
+  return all<{ id: string; folder_id: string; uid: number; size: number | null }>(
+    `SELECT m.id, m.folder_id, m.uid, m.size FROM message m
+     JOIN folder f ON f.id = m.folder_id
+     WHERE ${archiveWhere(scope)}
+     ORDER BY m.sent_at ASC, m.rowid ASC
+     LIMIT ?`,
+    accountId,
+    cutoff,
+    limit
+  ).map((row) => ({ id: row.id, folderId: row.folder_id, uid: row.uid, size: row.size }))
+}
+
+export function archivePreview(
+  accountId: string,
+  months: number,
+  scope: "inbox" | "all"
+): { total: number; bytes: number; pendingAttachments: number; pendingAttachmentBytes: number } {
+  const cutoff = Date.now() - months * ARCHIVE_MONTH_MS
+  const where = archiveWhere(scope)
+  const mail = get<{ total: number; bytes: number }>(
+    `SELECT COUNT(*) AS total, COALESCE(SUM(m.size), 0) AS bytes FROM message m
+     JOIN folder f ON f.id = m.folder_id WHERE ${where}`,
+    accountId,
+    cutoff
+  )
+  const attachments = get<{ total: number; bytes: number }>(
+    `SELECT COUNT(*) AS total, COALESCE(SUM(a.size), 0) AS bytes
+     FROM attachment a
+     JOIN message m ON m.id = a.message_id
+     JOIN folder f ON f.id = m.folder_id
+     WHERE ${where} AND a.cached_at IS NULL AND a.local_path IS NULL`,
+    accountId,
+    cutoff
+  )
+  return {
+    total: Number(mail?.total ?? 0),
+    bytes: Number(mail?.bytes ?? 0),
+    pendingAttachments: Number(attachments?.total ?? 0),
+    pendingAttachmentBytes: Number(attachments?.bytes ?? 0)
+  }
+}
+
+/** 归档落位：写 archived_at 并搬进 MailDesk 本地文件夹（合成负数 UID，一次事务） */
+export function archiveIntoLocalFolder(id: string, targetFolderId: string, at: number): void {
+  transaction(() => {
+    const row = get<{ uid: number | null }>(
+      "SELECT MIN(uid) AS uid FROM message WHERE folder_id = ? AND id <> ?",
+      targetFolderId,
+      id
+    )
+    const min = row?.uid ?? 0
+    const uid = min < 0 ? min - 1 : -1
+    run("UPDATE message SET folder_id = ?, uid = ?, archived_at = ? WHERE id = ?", targetFolderId, uid, at, id)
+  })
+}
+
+/** 附件缓存 LRU 用：这些邮件的附件是唯一副本，绝不能清 */
+export function archivedMessageIdSet(ids: string[]): Set<string> {
+  if (ids.length === 0) return new Set()
+  const placeholders = ids.map(() => "?").join(",")
+  return new Set(
+    all<{ id: string }>(
+      `SELECT id FROM message WHERE archived_at IS NOT NULL AND id IN (${placeholders})`,
+      ...ids
+    ).map((row) => row.id)
   )
 }
 

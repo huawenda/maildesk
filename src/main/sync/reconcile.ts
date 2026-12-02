@@ -110,6 +110,8 @@ export async function reconcileFolders(ctx: ReconcileContext, opts: ReconcileOpt
     if (!server) continue
     const local = folderUidIndex(folder.id)
     for (const row of local.values()) {
+      // 本地归档的行在服务器上本来就没有 UID：不能当「服务器已删除」
+      if (row.archivedAt) continue
       if (!server.has(row.uid)) vanished.push(row)
     }
     const fresh: number[] = []

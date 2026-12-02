@@ -192,7 +192,8 @@ export function summaryToMessage(summary: MessageSummary): Message {
     size: summary.size ?? 0,
     attachments: [],
     body: [],
-    bodyHtml: null
+    bodyHtml: null,
+    archived: Boolean(summary.archivedAt)
   }
 }
 

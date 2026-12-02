@@ -54,6 +54,12 @@
 - `attachment.cached_at`（迁移 v11）只记「缓存文件写入时间」，用于附件管理页筛选；文件是否真的还在
   由列表查询时 `cachedFile()` 校验，LRU 删除与懒校验都会把它清空。`local_path` 仍是用户另存的路径，
   两者是两份文件，不要混用。
+- `message.archived_at`（迁移 v12）非空表示**本地归档**：服务器副本已删除，本地正文与附件是唯一一份。
+  归档行不参与对账删除（服务器上本来就没有对应 UID），其附件缓存也不参与 1GB LRU（见 `attachments.ts`
+  的 `archivedMessageIdSet`）。归档规则本身存在 `setting` 表（key `archive:<accountId>`），不是新表。
+- 迁移 v13 增加 `account.kind` 与 `folder.local`：`maildesk-local` 是 `kind='local'` 的隐藏账户，
+  它的文件夹 `local=1`，归档邮件搬进来后 `folder_id` 指向本地收件箱。`listAccounts` 只返回 `kind='imap'`，
+  ☰ / 设置 / 同步引擎都看不到本地账户；本地文件夹也不参与 `refreshFolders` 的服务器清单对比。
 - 内嵌 cid 图在同步时转成 data URL 写进 `body_html`（迁移 v9 / v10）；仍带 `cid:` 的正文说明是旧缓存，
   由启动时的 `bodyBackfillLoop` 重取。
 
@@ -107,4 +113,6 @@
 | v9 | 内嵌 cid 图改为同步时下载并转 data URL，清掉仍带 `cid:` 的正文 |
 | v10 | 内嵌图上限 2MB → 10MB，清掉仍带 `cid:` 的正文让后台重取 |
 | v11 | `attachment.cached_at`：缓存落盘时间，附件管理页据此筛选已下载；LRU 与懒校验清空 |
+| v12 | `message.archived_at`：本地归档时间。归档=正文与附件先落本地、再删服务器副本；非空的行不参与对账删除，附件缓存不参与 LRU。`idx_message_archived` 支撑候选查询 |
+| v13 | `account.kind`（`imap` / `local`）与 `folder.local`：建隐藏的 MailDesk 本地账户 `maildesk-local`，固定收件箱 / 已发送两个本地文件夹；归档邮件搬进本地收件箱，本地文件夹不参与同步与对账 |
 | — | 2026-11-29 | 无 schema 变更：`listMessages` / `searchMessages` 改用 `SUMMARY_COLUMNS` 只取摘要列，不再 `SELECT *` 读整段 `body_html`（切文件夹提速） |

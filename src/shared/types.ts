@@ -60,6 +60,16 @@ export interface Folder {
   backfillUid: number | null
   /** 是否在侧栏显示并参与同步（由「选择文件夹」决定） */
   enabled: boolean
+  /** MailDesk 本地文件夹：不属于任何 IMAP 服务器，永不参与同步 */
+  local: boolean
+}
+
+/** 邮箱管理页的一个统计行：本地邮件数 + 正文体积（不含附件二进制） */
+export interface FolderUsage {
+  folderId: string
+  count: number
+  /** 正文字节数；正文未缓存时按「整封 − 附件」估算 */
+  bytes: number
 }
 
 export interface Address {
@@ -270,6 +280,8 @@ export interface MessageSummary {
   hasAttachments: boolean
   snippet: string | null
   labels?: string[]
+  /** 本地归档时间：非空表示服务器副本已删除，仅本机保留 */
+  archivedAt?: number | null
 }
 
 export interface MessageDetail extends MessageSummary {
@@ -434,8 +446,52 @@ export type SyncEvent =
   | { type: "messages"; accountId?: string; folderId: string; added: number; bodiesDone?: boolean }
   /** 双向对账的结果：本地库被服务器状态修正了多少条（界面据此重拉列表）。 */
   | { type: "reconcile"; accountId?: string; added: number; removed: number; moved: number; flags: number; folders?: number }
+  | { type: "archive"; accountId?: string; archived: number; skipped: number; failed: number }
   /** 历史邮件的收件人/抄送姓名按原始头修正过（界面据此重拉列表，不弹新邮件提示）。 */
   | { type: "recipients"; accountId?: string; updated: number }
+
+/** 本地归档规则（每账户一条，存 setting 表，JSON） */
+export interface ArchiveRule {
+  enabled: boolean
+  /** 只归档这个月数之前的邮件 */
+  months: number
+  /** inbox = 只归档收件箱；all = 收件箱 + 自建文件夹（系统箱永远不归档） */
+  scope: "inbox" | "all"
+  /** 单轮最多处理多少封，避免一口气搬空 */
+  batchSize: number
+  lastRunAt: number | null
+  lastResult: ArchiveResult | null
+}
+
+export interface ArchiveResult {
+  at: number
+  archived: number
+  skipped: number
+  failed: number
+}
+
+/** UI 可写的规则字段；lastRun* 由主进程回写 */
+export type ArchiveRuleInput = Pick<ArchiveRule, "enabled" | "months" | "scope" | "batchSize">
+
+export interface ArchivePreview {
+  /** 符合规则的邮件数 */
+  total: number
+  /** 整封大小合计（用于预估要处理的邮件量） */
+  bytes: number
+  /** 其中还没缓存、需要先下载的附件 */
+  pendingAttachments: number
+  pendingAttachmentBytes: number
+}
+
+/** 归档规则的默认值：默认关闭，由用户显式启用后才会删服务器副本 */
+export const ARCHIVE_DEFAULTS: ArchiveRule = {
+  enabled: false,
+  months: 6,
+  scope: "all",
+  batchSize: 100,
+  lastRunAt: null,
+  lastResult: null
+}
 
 export interface MailApi {
   accounts: {
@@ -453,8 +509,29 @@ export interface MailApi {
     setEnabled(accountId: string, paths: string[]): Promise<Folder[]>
     /** 整箱标为已读（本地 + 服务器一次 STORE） */
     markRead(folderId: string): Promise<{ updated: number }>
-    /** 清空文件夹（服务器与本地永久删除） */
+    /** 清空文件夹：把其中的邮件全部移到「已删除」（可恢复） */
+    trashAll(folderId: string): Promise<{ moved: number; failed: number }>
+    /** 清空文件夹（服务器与本地永久删除；邮箱管理页用） */
     empty(folderId: string): Promise<{ deleted: number; failed: number }>
+    /** 邮箱管理：按文件夹统计本地邮件数与正文体积（不含附件） */
+    usage(accountId: string): Promise<FolderUsage[]>
+    /** MailDesk 本地文件夹（收件箱 / 已发送 / 用户自建） */
+    local(): Promise<Folder[]>
+    /** 新建一个 MailDesk 本地文件夹 */
+    createLocal(name: string): Promise<Folder>
+    /** 重命名本地文件夹（只改本地库） */
+    renameLocal(id: string, name: string): Promise<Folder>
+    /** 删除本地文件夹及其中的邮件（收件箱/已发送不可删） */
+    deleteLocal(id: string): Promise<{ deleted: number }>
+  }
+  archive: {
+    /** 读账户的归档规则（没有就返回默认值，默认关闭） */
+    rule(accountId: string): Promise<ArchiveRule>
+    saveRule(accountId: string, rule: ArchiveRuleInput): Promise<ArchiveRule>
+    /** 只读预览：按规则数一遍候选邮件 / 待下载附件，不联网、不改库 */
+    preview(accountId: string, rule: ArchiveRuleInput): Promise<ArchivePreview>
+    /** 手动跑一轮：先缓存正文与附件，再删服务器副本 */
+    run(accountId: string): Promise<ArchiveResult>
   }
   messages: {
     /** 一次返回该文件夹全部邮件：连接上账户就全量下载，不做渐进式分页。 */
@@ -466,6 +543,8 @@ export interface MailApi {
     setFlagged(ids: string[], flagged: boolean): Promise<void>
     /** 移动到指定文件夹：服务端 MOVE，本地行原地改 folder/uid，正文缓存不丢。 */
     move(ids: string[], targetFolderId: string): Promise<{ moved: number; failed: number }>
+    /** 复制到指定文件夹：服务端 COPY / APPEND，本地镜像一份；源邮件不动。 */
+    copy(ids: string[], targetFolderId: string): Promise<{ copied: number; failed: number }>
     /** 删除：默认进垃圾箱（可恢复），permanent 为 true 时永久删除。 */
     remove(ids: string[], permanent?: boolean): Promise<{ deleted: number; failed: number }>
     /** 各文件夹未读数（以本地库为准），key 是 folderId。 */

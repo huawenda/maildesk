@@ -5,12 +5,15 @@ import { ipcError } from "@shared/errors"
 import {
   accountInputSchema,
   accountPatchSchema,
+  archivePreviewSchema,
+  archiveRuleInputSchema,
   attachmentListQuerySchema,
   attachmentLocateSchema,
   attachmentRefSchema,
   diagnosticsCopySchema,
   idSchema,
   listQuerySchema,
+  localFolderNameSchema,
   searchQuerySchema,
   settingsPatchSchema
 } from "@shared/schema"
@@ -24,14 +27,23 @@ import {
   saveAllAttachments,
   locateAttachment
 } from "../attachments-export"
-import { listFolders, setFolderSelection } from "../db/folders"
 import {
+  listFolders,
+  createLocalFolder,
+  deleteLocalFolder,
+  listLocalFolders,
+  renameLocalFolder,
+  setFolderSelection
+} from "../db/folders"
+import {
+  folderUsage,
   getMessage,
   getMessageSummary,
   hasUnresolvedInlineImages,
   needsBody,
   listMessages,
   messageIdsInAccount,
+  messageIdsInFolder,
   searchMessages,
   setFlagged,
   setRead,
@@ -49,7 +61,9 @@ import {
   markReadRemote,
   markFolderRead,
   emptyFolder,
+  trashAllFolder,
   moveMessages,
+  copyMessages,
   deleteMessages,
   scanFolders,
   startAccountSync,
@@ -59,7 +73,11 @@ import {
   cacheAttachment,
   listAttachments,
   syncOverview,
-  syncStatus
+  syncStatus,
+  archiveRule,
+  saveArchiveRuleForAccount,
+  archivePreviewForAccount,
+  runArchiveNow
 } from "../sync/manager"
 import { logger } from "../log"
 
@@ -201,6 +219,38 @@ export function registerIpc(): void {
   // 文件夹右键：整箱标已读 / 清空（永久）。
   ipcMain.handle(CH.foldersMarkRead, (_event, raw: unknown) => markFolderRead(parse(idSchema, raw)))
   ipcMain.handle(CH.foldersEmpty, (_event, raw: unknown) => emptyFolder(parse(idSchema, raw)))
+  ipcMain.handle(CH.foldersTrashAll, (_event, raw: unknown) => trashAllFolder(parse(idSchema, raw)))
+  // 邮箱管理：按文件夹统计邮件数 / 正文体积（只读，纯本地 SQL）
+  ipcMain.handle(CH.foldersUsage, (_event, raw: unknown) => folderUsage(parse(idSchema, raw)))
+  ipcMain.handle(CH.foldersLocal, () => listLocalFolders())
+  ipcMain.handle(CH.foldersCreateLocal, (_event, raw: unknown) =>
+    createLocalFolder(parse(localFolderNameSchema, raw))
+  )
+  ipcMain.handle(CH.foldersRenameLocal, (_event, rawId: unknown, rawName: unknown) =>
+    renameLocalFolder(parse(idSchema, rawId), parse(localFolderNameSchema, rawName))
+  )
+  ipcMain.handle(CH.foldersDeleteLocal, (_event, raw: unknown) => {
+    const id = parse(idSchema, raw)
+    // 附件缓存按 messageId 建目录：先取 id，删完再清目录
+    const cached = messageIdsInFolder(id)
+    const result = deleteLocalFolder(id)
+    dropMessageCaches(cached)
+    return result
+  })
+
+  // 自动存档（本地归档）：规则存 setting 表，跑一轮会先缓存正文与附件、再删服务器副本
+  ipcMain.handle(CH.archiveRule, (_event, raw: unknown) => archiveRule(parse(idSchema, raw)))
+  ipcMain.handle(CH.archiveSave, (_event, rawAccount: unknown, rawRule: unknown) => {
+    const accountId = parse(idSchema, rawAccount)
+    const rule = parse(archiveRuleInputSchema, rawRule)
+    return saveArchiveRuleForAccount(accountId, rule)
+  })
+  ipcMain.handle(CH.archivePreview, (_event, rawAccount: unknown, rawRule: unknown) => {
+    const accountId = parse(idSchema, rawAccount)
+    const rule = parse(archivePreviewSchema, rawRule)
+    return archivePreviewForAccount(accountId, rule)
+  })
+  ipcMain.handle(CH.archiveRun, (_event, raw: unknown) => runArchiveNow(parse(idSchema, raw)))
 
   ipcMain.handle(CH.messagesList, (_event, raw: unknown) => {
     const query = parse(listQuerySchema, raw)
@@ -240,6 +290,11 @@ export function registerIpc(): void {
   ipcMain.handle(CH.messagesMove, async (_event, raw: unknown) => {
     const payload = parse(movePayloadSchema, raw)
     return moveMessages(payload.ids, payload.targetFolderId)
+  })
+
+  ipcMain.handle(CH.messagesCopy, async (_event, raw: unknown) => {
+    const payload = parse(movePayloadSchema, raw)
+    return copyMessages(payload.ids, payload.targetFolderId)
   })
 
   ipcMain.handle(CH.messagesDelete, async (_event, raw: unknown) => {

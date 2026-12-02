@@ -29,7 +29,8 @@ const toAccount = (row: AccountRow): Account => ({
 })
 
 export function listAccounts(): Account[] {
-  return all<AccountRow>("SELECT * FROM account ORDER BY created_at ASC").map(toAccount)
+  // kind='local' 是 MailDesk 本地账户（归档目标），不是 IMAP 账户：不出现在 ☰、设置与同步引擎里
+  return all<AccountRow>("SELECT * FROM account WHERE kind = 'imap' ORDER BY created_at ASC").map(toAccount)
 }
 
 export function getAccount(id: string): Account | null {

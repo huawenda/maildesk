@@ -69,7 +69,8 @@ export async function refreshFolders(ctx: FolderRefreshContext): Promise<number>
       sortOrder: existing?.sortOrder ?? 0,
       backfillUid: existing?.backfillUid ?? null,
       // 新发现的文件夹：系统箱子默认显示；自建目录默认隐藏，由用户「选择文件夹」勾选
-      enabled: noSelect ? false : (existing?.enabled ?? role !== null)
+      enabled: noSelect ? false : (existing?.enabled ?? role !== null),
+      local: false
     }
     upsertFolder(folder)
     // upsertFolder 不覆盖 enabled（那是用户选择），容器文件夹要在刷新时显式关掉旧值

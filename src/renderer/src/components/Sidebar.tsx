@@ -1,6 +1,7 @@
 import { Fragment, useRef, useState } from "react"
-import { Pulse, Archive, CaretDown, CaretRight, NotePencil, Folder, Folders, Tray, ArrowsClockwise, Paperclip, PaperPlaneTilt, Gear, ShieldWarning, Trash } from "@phosphor-icons/react"
+import { Pulse, Archive, CaretDown, CaretRight, HardDrives, NotePencil, Folder, Folders, Tray, ArrowsClockwise, Paperclip, PaperPlaneTilt, Plus, Gear, ShieldWarning, Trash } from "@phosphor-icons/react"
 import { OverlayScrollbar } from "@/components/OverlayScrollbar"
+import type { Folder as FolderRow } from "@shared/types"
 import type { NavFolder } from "@/lib/live"
 import { labels } from "@/lib/mock"
 import {
@@ -9,6 +10,7 @@ import {
   ContextMenuItem,
   ContextMenuTrigger
 } from "@/components/ui/context-menu"
+import { readStored, store } from "@/lib/preferences"
 import { cn } from "@/lib/utils"
 
 const folderIcons = {
@@ -40,9 +42,20 @@ interface SidebarProps {
   onMarkAllRead: (folderId: string) => void
   /** 文件夹右键：清空文件夹（普通文件夹；已删除仍走 onEmptyTrash） */
   onEmptyFolder: (folderId: string) => void
+  /** 账户标题右键：打开邮箱管理 */
+  onManageMailbox: () => void
+  /** 账户标题右键：打开自动存档设置 */
+  onOpenArchive: () => void
   /** 附件管理页签是否激活 + 打开入口 */
   attachmentsActive: boolean
   onOpenAttachments: () => void
+  /** MailDesk 本地账户的文件夹（收件箱 / 已发送 / 自建） */
+  localFolders: FolderRow[]
+  /** 新建本地文件夹 */
+  onCreateLocalFolder: () => void
+  /** 本地文件夹右键：重命名 / 删除（收件箱、已发送只能重命名） */
+  onRenameLocalFolder: (folder: FolderRow) => void
+  onDeleteLocalFolder: (folder: FolderRow) => void
   showLabels: boolean
   syncing: boolean
   syncLabel: string
@@ -71,8 +84,14 @@ export function Sidebar({
   onManageFolders,
   onMarkAllRead,
   onEmptyFolder,
+  onManageMailbox,
+  onOpenArchive,
   attachmentsActive,
   onOpenAttachments,
+  localFolders,
+  onCreateLocalFolder,
+  onRenameLocalFolder,
+  onDeleteLocalFolder,
   showLabels,
   syncing,
   syncLabel,
@@ -86,8 +105,20 @@ export function Sidebar({
   // 容器目录默认展开，点右侧箭头（或整行）收起子项
   const navRef = useRef<HTMLElement>(null)
   const [collapsedGroups, setCollapsedGroups] = useState<string[]>([])
+  const [localExpanded, setLocalExpanded] = useState(true)
   const toggleGroup = (id: string) =>
     setCollapsedGroups((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]))
+
+  // 账户标题充当整组文件夹的开关：收起后 nav 整块隐藏，只留标题行（2026-12-02 用户要求）
+  const [accountExpanded, setAccountExpanded] = useState<boolean>(
+    () => !readStored("maildesk.accountCollapsed", false)
+  )
+  const toggleAccount = () =>
+    setAccountExpanded((current) => {
+      const next = !current
+      store("maildesk.accountCollapsed", !next)
+      return next
+    })
 
   const hidden = new Set<string>()
   for (const folder of folders) {
@@ -96,25 +127,10 @@ export function Sidebar({
     }
   }
 
-  // 默认（系统）文件夹与自建文件夹之间的一道分隔线（2026-11-27 用户要求）：
-  // 标记由 navFolders 挂在第一个自建项上（通常是「其他文件夹」分组标题）。
-  // 它前面一个可见项都没有时不画（系统文件夹被全部隐藏的极端情况，避免顶上挂一条孤线）
-  const dividerOf = (folder: NavFolder, index: number) =>
-    folder.dividerBefore && index > 0 ? (
-      <div className="mx-2 my-1.5 h-px shrink-0 bg-border" aria-hidden />
-    ) : null
+  // 默认（系统）文件夹与自建文件夹之间不再画分割线（2026-12-02 用户要求）：只靠「其他文件夹」分组标题区分
 
   return (
     <aside className="flex h-full w-[220px] shrink-0 flex-col px-2.5 pb-2 pt-2.5">
-      {accountEmail ? (
-        <div
-          title={accountEmail}
-          className="mb-1 flex h-6 shrink-0 items-center gap-2 px-2 text-[11.5px] font-medium text-muted-foreground"
-        >
-          <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-primary/70" />
-          <span className="truncate">{accountEmail}</span>
-        </div>
-      ) : null}
       <nav
         ref={navRef}
         // 文件夹列表吃掉设置区以上的全部高度：公司邮箱的个人文件夹很多，
@@ -122,7 +138,32 @@ export function Sidebar({
         className="scrollbar-overlay flex min-h-0 flex-1 flex-col gap-px overflow-y-auto"
         aria-label="文件夹"
       >
-        {folders.map((folder, index) => {
+        {accountEmail ? (
+          <ContextMenu>
+            <ContextMenuTrigger asChild>
+              <button
+                type="button"
+                title={accountEmail}
+                aria-expanded={accountExpanded}
+                aria-label={accountExpanded ? "收起账户文件夹" : "展开账户文件夹"}
+                onClick={toggleAccount}
+                className="mb-1 flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-[12.5px] font-medium text-foreground transition-colors hover:bg-nav-hover"
+              >
+                <HardDrives className="size-3.5 shrink-0 text-muted-foreground" />
+                <span className="truncate">{accountEmail}</span>
+                <span className="ml-auto shrink-0">
+                  {accountExpanded ? <CaretDown className="size-3.5" /> : <CaretRight className="size-3.5" />}
+                </span>
+              </button>
+            </ContextMenuTrigger>
+            <ContextMenuContent className="w-44">
+              <ContextMenuItem onSelect={onManageMailbox}>邮箱管理</ContextMenuItem>
+              <ContextMenuItem onSelect={onOpenArchive}>自动存档</ContextMenuItem>
+            </ContextMenuContent>
+          </ContextMenu>
+        ) : null}
+        {folders.map((folder) => {
+          if (!accountExpanded) return null
           const Icon = folderIcons[folder.icon] ?? Folder
           if (hidden.has(folder.id)) return null
           const indent = folder.depth * 14
@@ -131,13 +172,12 @@ export function Sidebar({
           if (!folder.selectable) {
             return (
               <Fragment key={folder.id}>
-                {dividerOf(folder, index)}
                 <button
                   title={folder.label}
                   aria-expanded={expanded}
                   onClick={() => toggleGroup(folder.id)}
-                  className="flex h-7 shrink-0 items-center gap-2.5 rounded-md px-2 text-[12px] font-medium text-foreground transition-colors hover:bg-nav-hover"
-                  style={indent ? { paddingLeft: 8 + indent } : undefined}
+                  className="flex h-7 shrink-0 items-center gap-2.5 rounded-md pl-[30px] pr-2 text-[12px] font-medium text-foreground transition-colors hover:bg-nav-hover"
+                  style={{ paddingLeft: 30 + indent }}
                 >
                   <Icon className="size-[15px] shrink-0 text-muted-foreground" />
                   <span className="truncate">{folder.label}</span>
@@ -157,12 +197,12 @@ export function Sidebar({
                 aria-current={active ? "true" : undefined}
                 onClick={() => onSelectFolder(folder.id)}
                 className={cn(
-                  "flex h-7 shrink-0 items-center gap-2.5 rounded-md px-2 text-[12px] transition-colors",
+                  "flex h-7 shrink-0 items-center gap-2.5 rounded-md pl-[30px] pr-2 text-[12px] transition-colors",
                   active
                     ? "bg-nav-selected font-bold text-foreground"
                     : "text-foreground hover:bg-nav-hover"
                 )}
-                style={indent ? { paddingLeft: 8 + indent } : undefined}
+                style={{ paddingLeft: 30 + indent }}
               >
                 <Icon className={cn("size-[15px] shrink-0", active ? "text-primary" : "text-muted-foreground")} />
                 <span className="truncate">{folder.label}</span>
@@ -183,7 +223,6 @@ export function Sidebar({
           const emptyLabel = "清空文件夹"
           return (
             <Fragment key={folder.id}>
-              {dividerOf(folder, index)}
               <ContextMenu>
                 <ContextMenuTrigger asChild>{row}</ContextMenuTrigger>
                 <ContextMenuContent className="w-48">
@@ -208,6 +247,87 @@ export function Sidebar({
             </Fragment>
           )
         })}
+
+        {localFolders.length > 0 ? (
+          <div className="mt-1 flex shrink-0 flex-col gap-px">
+            <div className="mx-2 mb-1 h-px bg-border" aria-hidden />
+            <div className="group relative flex h-7 shrink-0 items-center rounded-md text-[12.5px] font-medium text-foreground transition-colors hover:bg-nav-hover">
+              <button
+                type="button"
+                aria-expanded={localExpanded}
+                onClick={() => setLocalExpanded((value) => !value)}
+                className="flex h-7 min-w-0 flex-1 items-center gap-1.5 pl-2 pr-2 text-left"
+              >
+                <Archive className="size-3.5 shrink-0 text-muted-foreground" />
+                <span className="truncate">MailDesk</span>
+                <span className="ml-auto shrink-0 text-muted-foreground">
+                  {localExpanded ? <CaretDown className="size-3.5" /> : <CaretRight className="size-3.5" />}
+                </span>
+              </button>
+              {/* 「+」常驻在箭头左侧；绝对定位，不挤占箭头位置 */}
+              <button
+                type="button"
+                title="新建文件夹"
+                aria-label="新建文件夹"
+                onClick={onCreateLocalFolder}
+                className="absolute right-[26px] top-1/2 flex size-5 -translate-y-1/2 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-foreground/10"
+              >
+                <Plus className="size-3.5" />
+              </button>
+            </div>
+            {localExpanded
+              ? localFolders.map((folder) => {
+                  const active = folder.id === folderId && !activeLabel && !attachmentsActive
+                  const count = countMode === "unread" ? unreadOf(folder.id) : totalOf(folder.id)
+                  const Icon = folder.id === "local-sent"
+                    ? PaperPlaneTilt
+                    : folder.id === "local-inbox"
+                      ? Tray
+                      : Folder
+                  const fixed = folder.id === "local-inbox" || folder.id === "local-sent"
+                  const row = (
+                    <button
+                      type="button"
+                      title={folder.name}
+                      aria-current={active ? "true" : undefined}
+                      onClick={() => onSelectFolder(folder.id)}
+                      className={cn(
+                        "flex h-7 shrink-0 items-center gap-2.5 rounded-md px-2 pl-[30px] text-[12px] transition-colors",
+                        active ? "bg-nav-selected font-bold text-foreground" : "text-foreground hover:bg-nav-hover"
+                      )}
+                    >
+                      <Icon
+                        className={cn("size-[15px] shrink-0", active ? "text-primary" : "text-muted-foreground")}
+                      />
+                      <span className="truncate">{folder.name}</span>
+                      {count ? (
+                        <span
+                          className={cn(
+                            "ml-auto text-[11px] tabular-nums",
+                            active ? "text-nav-count-active" : "text-muted-foreground"
+                          )}
+                        >
+                          {count}
+                        </span>
+                      ) : null}
+                    </button>
+                  )
+                  // 收件箱/已发送是归档默认入口：既不重命名也不删除，右键无菜单
+                  return fixed ? (
+                    <Fragment key={folder.id}>{row}</Fragment>
+                  ) : (
+                    <ContextMenu key={folder.id}>
+                      <ContextMenuTrigger asChild>{row}</ContextMenuTrigger>
+                      <ContextMenuContent className="w-40">
+                        <ContextMenuItem onSelect={() => onRenameLocalFolder(folder)}>重命名</ContextMenuItem>
+                        <ContextMenuItem onSelect={() => onDeleteLocalFolder(folder)}>删除</ContextMenuItem>
+                      </ContextMenuContent>
+                    </ContextMenu>
+                  )
+                })
+              : null}
+          </div>
+        ) : null}
       </nav>
       {showScrollbar ? <OverlayScrollbar target={navRef} /> : null}
 

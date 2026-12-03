@@ -139,7 +139,7 @@ export function TransferDialog({
               type="button"
               disabled={!canConfirm}
               onClick={() => void submit()}
-              className="flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-[12.5px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-40"
+              className="flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-[12.5px] font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
             >
               {busy ? <CircleNotch className="size-3.5 animate-spin" /> : null}
               {mode === "copy" ? "复制到这里" : targetIsLocal ? "归档到这里" : "移动到这里"}

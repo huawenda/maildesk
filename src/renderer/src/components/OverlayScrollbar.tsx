@@ -83,7 +83,7 @@ export function OverlayScrollbar({
       hideTimer = window.setTimeout(() => {
         hideTimer = null
         // 横向条只在「没有横向溢出」时才由 update() 收掉，这里不碰它
-        vBar.style.opacity = "0"
+        vBar.style.opacity = vOverflow ? "0.25" : "0"
         stopLoop()
       }, HIDE_DELAY)
     }
@@ -112,6 +112,8 @@ export function OverlayScrollbar({
         const length = Math.max(MIN_THUMB_LENGTH, Math.round((trackH * trackH) / contentH))
         const top = rect.top + offsetTop + (element.scrollTop / rangeY) * Math.max(0, trackH - length)
         vBar.style.pointerEvents = "auto"
+        // 静止时保留 25% 的细条，明确提示「还能往下滚」；滚动/悬停再提到 100%
+        if (vBar.style.opacity !== "1") vBar.style.opacity = "0.25"
         vBar.style.left = `${Math.round(rect.right - THUMB_SIZE - THUMB_INSET)}px`
         vBar.style.top = `${Math.round(top)}px`
         vBar.style.height = `${length}px`

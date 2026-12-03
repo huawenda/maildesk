@@ -24,13 +24,21 @@ export function useSearch({ live, items }: { live: boolean; items: Message[] }) 
   const [results, setResults] = useState<Message[]>([])
   const [focusToken, setFocusToken] = useState(0)
   const [searching, setSearching] = useState(false)
+  const [total, setTotal] = useState(0)
+  const [expanded, setExpanded] = useState(false)
 
   const active = query.trim().length > 0
+
+  // 换关键词 / 换范围时回到「前 200 封」，用户点「显示全部」才展开
+  useEffect(() => {
+    setExpanded(false)
+  }, [query, scope])
 
   useEffect(() => {
     const keyword = query.trim()
     if (!keyword) {
       setResults([])
+      setTotal(0)
       setSearching(false)
       return
     }
@@ -51,17 +59,25 @@ export function useSearch({ live, items }: { live: boolean; items: Message[] }) 
         body: (message) => [...message.body, message.snippet]
       }
       const needle = keyword.toLowerCase()
-      setResults(items.filter((message) => fields[scope](message).join(" ").toLowerCase().includes(needle)))
+      const matched = items.filter((message) => fields[scope](message).join(" ").toLowerCase().includes(needle))
+      setResults(matched)
+      setTotal(matched.length)
+      setSearching(false)
       return
     }
     let cancelled = false
     setSearching(true)
     const timer = window.setTimeout(() => {
-      mail.search
-        .query(keyword, { limit: 200, scope })
-        .then((result) => {
+      // 计数失败 / 旧 preload 没有 count 时不能让整次搜索失败：退回「只显示结果」
+      const countPromise =
+        typeof mail.search.count === "function"
+          ? mail.search.count(keyword, { scope }).catch(() => 0)
+          : Promise.resolve(0)
+      Promise.all([mail.search.query(keyword, { limit: expanded ? 5000 : 200, scope }), countPromise])
+        .then(([result, count]) => {
           if (!cancelled) {
             setResults(result.map(summaryToMessage))
+            setTotal(count)
             setSearching(false)
           }
         })
@@ -73,7 +89,7 @@ export function useSearch({ live, items }: { live: boolean; items: Message[] }) 
       cancelled = true
       window.clearTimeout(timer)
     }
-  }, [query, scope, live, items])
+  }, [query, scope, live, items, expanded])
 
   /** Ctrl+K / `/`：只把焦点送回输入框（不清空关键词）。 */
   const focus = useCallback(() => setFocusToken((token) => token + 1), [])
@@ -85,8 +101,11 @@ export function useSearch({ live, items }: { live: boolean; items: Message[] }) 
     scope,
     scopeLabel: SCOPE_LABELS[scope],
     results,
+    total,
     active,
     searching,
+    expanded,
+    expand: () => setExpanded(true),
     focusToken,
     setQuery,
     setScope,

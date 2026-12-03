@@ -60,7 +60,7 @@ export function EmptyFolderDialog({
             type="button"
             disabled={busy || !target || target.total === 0}
             onClick={onConfirm}
-            className="flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-[12.5px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-40"
+            className="flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-[12.5px] font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
           >
             {busy ? <CircleNotch className="size-3.5 animate-spin" /> : null}
             移到已删除

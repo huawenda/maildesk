@@ -263,7 +263,7 @@ export function ArchiveDialog({
               type="button"
               onClick={() => void save()}
               disabled={saving || running}
-              className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-[12.5px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-40"
+              className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-[12.5px] font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
             >
               {saving ? <CircleNotch className="size-3.5 animate-spin" /> : null}
               保存
@@ -295,7 +295,7 @@ export function ArchiveDialog({
                   type="button"
                   disabled={running}
                   onClick={() => void runNow()}
-                  className="flex h-8 items-center gap-1.5 rounded-lg bg-destructive px-3.5 text-[12.5px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-40"
+                  className="flex h-8 items-center gap-1.5 rounded-lg bg-destructive px-3.5 text-[12.5px] font-medium text-destructive-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
                 >
                   {running ? <CircleNotch className="size-3.5 animate-spin" /> : null}
                   开始归档

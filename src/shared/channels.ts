@@ -60,6 +60,7 @@ export const CH = {
   attachmentsState: "attachments:state",
 
   searchQuery: "search:query",
+  searchCount: "search:count",
 
   syncNow: "sync:now",
   syncStatus: "sync:status",

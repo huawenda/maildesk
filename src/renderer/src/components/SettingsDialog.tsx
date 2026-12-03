@@ -160,6 +160,7 @@ export function SettingsDialog({
 }: SettingsDialogProps) {
   const bodyRef = useRef<HTMLDivElement>(null)
   const [section, setSection] = useState<Section>("appearance")
+  const [advancedOpen, setAdvancedOpen] = useState(false)
   const compact = density === "compact"
   const currentAccountId = activeAccountId ?? accounts[0]?.id ?? null
 
@@ -438,7 +439,21 @@ export function SettingsDialog({
                 </Section>
                 <Section label="性能">
                   <Row
-                    label="首屏封数"
+                    label="高级同步参数"
+                    hint="连接数、预下载范围与首屏封数；一般保持默认即可"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setAdvancedOpen((open) => !open)}
+                      className={SECONDARY_BUTTON}
+                    >
+                      {advancedOpen ? "收起" : "展开"}
+                    </button>
+                  </Row>
+                  {advancedOpen ? (
+                    <>
+                      <Row
+                        label="首屏封数"
                     hint="首次连接时收件箱先拉多少封，剩余历史后台补齐"
                   >
                     <ToggleGroup
@@ -494,6 +509,8 @@ export function SettingsDialog({
                       ))}
                     </ToggleGroup>
                   </Row>
+                    </>
+                  ) : null}
                 </Section>
                 <Section label="附件">
                   <Row
@@ -560,7 +577,7 @@ export function SettingsDialog({
               <div className="py-3">
                 <div className="text-[14px] font-semibold">MailDesk</div>
                 <div className="mt-1 text-[12.5px] text-muted-foreground">
-                  版本 {version ?? "—"} · huawenda
+                  版本 {version ?? "—"}
                 </div>
                 <div className="mt-4 flex items-center gap-2">
                   <button

@@ -296,7 +296,7 @@ components:
     backgroundColor: "{colors.primary}"
     textColor: "{colors.primary-foreground}"
     height: 32px
-    rounded: "{rounded.md}"
+    rounded: "{rounded.lg}"
     fontSize: 12.5px
     padding: "0 12px"
   button-secondary:
@@ -304,8 +304,9 @@ components:
     textColor: "{colors.foreground}"
     border: "1px {colors.border}"
     height: 32px
-    rounded: "{rounded.md}"
+    rounded: "{rounded.lg}"
     hover: "background {colors.accent}"
+    note: 表单/工具条用带边框款；弹窗底部「取消 / 关闭」用无边框 ghost（hover 只换底），两种都属 secondary（2026-12-03）
   dialog:
     backgroundColor: "{colors.popover}"
     border: "1px {colors.border}"
@@ -339,7 +340,7 @@ components:
   scrollbar:
     thickness: 6px
     thumb: "{colors.foreground}/25，圆角，hover 时 40%"
-    note: 列表/侧栏/弹窗用浮层细条（不占宽度）；阅读器正文用原生滚动条但样式同款，纵向静止时透明
+    note: 列表/侧栏/弹窗用浮层细条（不占宽度）；**列表纵向细条静止时保持 25% 透明度**，滚动/悬停提到 100%，让「还能往下滚」始终可见（2026-12-03）；阅读器正文用原生滚动条但样式同款
 ---
 
 ## Overview

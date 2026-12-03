@@ -828,8 +828,15 @@ const SCOPE_COLUMNS: Record<NonNullable<SearchOptions["scope"]>, string[]> = {
   body: ["m.body_text"]
 }
 
-export function searchMessages(q: string, opts: SearchOptions = {}): MessageSummary[] {
-  const limit = opts.limit ?? 50
+interface SearchPlan {
+  from: string
+  where: string
+  params: (string | number)[]
+  fts: boolean
+}
+
+/** 搜索条件只构建一次：结果查询与总数查询必须用同一套 WHERE，避免「找到 N 封」和列表不一致。 */
+function buildSearchPlan(q: string, opts: SearchOptions): SearchPlan {
   const filters: string[] = []
   const params: (string | number)[] = []
   if (opts.folderId) {
@@ -841,28 +848,40 @@ export function searchMessages(q: string, opts: SearchOptions = {}): MessageSumm
     params.push(opts.accountId)
   }
 
-  // 限定范围时用 LIKE 子串匹配：FTS5 的 unicode61 把整段中文当成一个 token，
-  // 「信用管家」搜不到「每日信用管家」，而范围搜索本来就要求字面量命中。
   if (opts.scope) {
     const columns = SCOPE_COLUMNS[opts.scope]
-    // LIKE 的 % _ \\ 要转义，用户搜「50%」时才不会变成通配
+    // LIKE 的 % _ \ 要转义，用户搜「50%」时才不会变成通配
     const like = "%" + q.replace(/[\\%_]/g, "\\$&") + "%"
     filters.push("(" + columns.map((column) => `${column} LIKE ? ESCAPE '\\'`).join(" OR ") + ")")
     for (let index = 0; index < columns.length; index += 1) params.push(like)
-    params.push(limit)
-    const sql = `SELECT ${SUMMARY_COLUMNS} FROM message m
-      JOIN folder f ON f.id = m.folder_id
-      WHERE ${filters.join(" AND ")}
-      ORDER BY m.sent_at DESC LIMIT ?`
-    return all<MessageSummaryRow>(sql, ...params).map(toSummary)
+    return {
+      from: "message m JOIN folder f ON f.id = m.folder_id",
+      where: filters.join(" AND "),
+      params,
+      fts: false
+    }
   }
 
-  params.unshift(toFtsQuery(q))
-  params.push(limit)
-  const sql = `SELECT ${SUMMARY_COLUMNS} FROM message_fts
-    JOIN message m ON m.rowid = message_fts.rowid
-    JOIN folder f ON f.id = m.folder_id
-    WHERE message_fts MATCH ?${filters.length ? " AND " + filters.join(" AND ") : ""}
-    ORDER BY rank LIMIT ?`
-  return all<MessageSummaryRow>(sql, ...params).map(toSummary)
+  // 不限定范围时走 FTS5 全字段；中文子串想命中请带 scope
+  return {
+    from: "message_fts JOIN message m ON m.rowid = message_fts.rowid JOIN folder f ON f.id = m.folder_id",
+    where: `message_fts MATCH ?${filters.length ? " AND " + filters.join(" AND ") : ""}`,
+    params: [toFtsQuery(q), ...params],
+    fts: true
+  }
+}
+
+export function searchMessages(q: string, opts: SearchOptions = {}): MessageSummary[] {
+  const limit = opts.limit ?? 50
+  const plan = buildSearchPlan(q, opts)
+  const sql = `SELECT ${SUMMARY_COLUMNS} FROM ${plan.from}
+    WHERE ${plan.where}
+    ORDER BY ${plan.fts ? "rank" : "m.sent_at DESC"} LIMIT ?`
+  return all<MessageSummaryRow>(sql, ...plan.params, limit).map(toSummary)
+}
+
+export function countSearchMessages(q: string, opts: SearchOptions = {}): number {
+  const plan = buildSearchPlan(q, opts)
+  const sql = `SELECT COUNT(*) AS total FROM ${plan.from} WHERE ${plan.where}`
+  return all<{ total: number }>(sql, ...plan.params)[0]?.total ?? 0
 }

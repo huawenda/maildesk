@@ -4,7 +4,7 @@ import { join } from "node:path"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import type { IncomingMessage } from "./messages"
 import { closeDb, openDb, run } from "./index"
-import { saveIncoming, searchMessages } from "./messages"
+import { saveIncoming, searchMessages, countSearchMessages } from "./messages"
 
 const dir = mkdtempSync(join(tmpdir(), "maildesk-search-"))
 const ACCOUNT = "acc-1"
@@ -84,5 +84,11 @@ describe("searchMessages", () => {
 
   it("按时间倒序返回", () => {
     expect(subjects("折扣", "subject")).toEqual(["折扣 500 优惠", "折扣 50% 优惠"])
+  })
+
+  it("count 与 query 使用同一套条件，且不受 limit 影响", () => {
+    expect(countSearchMessages("折扣", { scope: "subject" })).toBe(2)
+    expect(searchMessages("折扣", { scope: "subject", limit: 1 })).toHaveLength(1)
+    expect(countSearchMessages("不存在", { scope: "subject" })).toBe(0)
   })
 })

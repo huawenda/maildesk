@@ -495,6 +495,8 @@ export interface MailApi {
   }
   search: {
     query(q: string, opts?: SearchOptions): Promise<MessageSummary[]>
+    /** 与 query 使用同一套条件，返回命中总数（用于「找到 N 封」与截断提示） */
+    count(q: string, opts?: SearchOptions): Promise<number>
   }
   sync: {
     now(accountId?: string): Promise<void>

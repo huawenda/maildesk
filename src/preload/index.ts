@@ -88,7 +88,8 @@ const api: MailApi = {
     }
   },
   search: {
-    query: (q, opts) => ipcRenderer.invoke(CH.searchQuery, { q, opts })
+    query: (q, opts) => ipcRenderer.invoke(CH.searchQuery, { q, opts }),
+    count: (q, opts) => ipcRenderer.invoke(CH.searchCount, { q, opts })
   },
   sync: {
     now: (accountId) => ipcRenderer.invoke(CH.syncNow, accountId),

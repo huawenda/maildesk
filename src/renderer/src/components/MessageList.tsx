@@ -165,6 +165,10 @@ interface MessageListProps {
   searchBusy?: boolean
   /** 当前搜索范围的中文标签，用于结果条 */
   searchScopeLabel?: string
+  /** 命中总数（可能大于列表里实际加载的 200 条） */
+  searchTotal?: number
+  /** 点「显示全部」把搜索上限从 200 提到 5000 */
+  onExpandSearch?: () => void
   /** 变化时把列表滚回顶部（搜索结果换了关键词要回到第一条） */
   resetKey?: string
   /** 搜索结果里把邮件所在的文件夹显示成紧凑表格的最后一列 */
@@ -217,6 +221,8 @@ export function MessageList({
   searching = false,
   searchBusy = false,
   searchScopeLabel,
+  searchTotal,
+  onExpandSearch,
   resetKey,
   folderNameOf,
   noAccounts = false,
@@ -648,12 +654,26 @@ export function MessageList({
             <span>搜索中…</span>
           ) : (
             <span>
-              找到 <span className="font-medium tabular-nums text-foreground">{messages.length}</span> 封 ·{" "}
-              {searchScopeLabel ?? "全部字段"}
+              找到{" "}
+              <span className="font-medium tabular-nums text-foreground">
+                {searchTotal ?? messages.length}
+              </span>{" "}
+              封 · {searchScopeLabel ?? "全部字段"}
             </span>
           )}
-          {!searchBusy && messages.length >= 200 ? (
-            <span className="text-warning">仅显示前 200 封，请缩小范围</span>
+          {!searchBusy && (searchTotal ?? messages.length) > messages.length ? (
+            <span className="flex items-center gap-2">
+              <span className="text-warning">已显示前 {messages.length} 封</span>
+              {onExpandSearch ? (
+                <button
+                  type="button"
+                  onClick={onExpandSearch}
+                  className="rounded px-1.5 py-0.5 text-[11px] text-primary transition-colors hover:bg-primary/10"
+                >
+                  显示全部 {searchTotal} 封
+                </button>
+              ) : null}
+            </span>
           ) : null}
         </div>
       ) : null}

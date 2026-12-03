@@ -1408,6 +1408,8 @@ export default function App() {
                 searching={search.active}
                 searchBusy={search.searching}
                 searchScopeLabel={search.scopeLabel}
+                searchTotal={search.total}
+                onExpandSearch={search.expand}
                 resetKey={search.active ? search.query + "|" + search.scope : undefined}
                 folderNameOf={search.active ? folderLabelOf : undefined}
                 highlightQuery={search.active ? search.query.trim() : undefined}

@@ -44,6 +44,7 @@ import {
   messageIdsInAccount,
   messageIdsInFolder,
   searchMessages,
+  countSearchMessages,
   setFlagged,
   setRead,
   unreadCountsByFolder
@@ -351,6 +352,10 @@ export function registerIpc(): void {
   ipcMain.handle(CH.searchQuery, (_event, raw: unknown) => {
     const { q, opts } = parse(searchQuerySchema, raw)
     return searchMessages(q, opts)
+  })
+  ipcMain.handle(CH.searchCount, (_event, raw: unknown) => {
+    const { q, opts } = parse(searchQuerySchema, raw)
+    return countSearchMessages(q, opts)
   })
 
   ipcMain.handle(CH.syncNow, async (_event, raw: unknown) => {

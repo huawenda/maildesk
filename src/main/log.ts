@@ -1,5 +1,6 @@
 import log from "electron-log/main"
 import { app } from "electron"
+import { isDev } from "./env"
 
 /**
  * 全局日志：主进程一行初始化，写 %APPDATA%/maildesk/logs/main.log。
@@ -7,14 +8,14 @@ import { app } from "electron"
  */
 export function initLogging(): void {
   log.initialize()
-  log.transports.console.level = app.isPackaged ? "warn" : "debug"
+  log.transports.console.level = isDev ? "debug" : "warn"
   log.transports.file.level = "info"
   log.transports.file.maxSize = 5 * 1024 * 1024
   log.errorHandler.startCatching({ showDialog: false })
   log.info("[main] boot", {
     version: app.getVersion(),
     electron: process.versions.electron,
-    packaged: app.isPackaged
+    packaged: !isDev
   })
 }
 

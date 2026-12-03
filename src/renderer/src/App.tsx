@@ -32,7 +32,7 @@ import { describeIpcError, mail } from "@/lib/ipc"
 import { detailToMessage, summaryToMessage, visibleNavList, type NavFolder } from "@/lib/live"
 import { folders as demoFolders, messages as seedMessages } from "@/lib/mock"
 import type { Message } from "@/lib/message"
-import { applyChrome } from "@/lib/theme"
+import { applyChrome, isDarkTheme } from "@/lib/theme"
 import { cn } from "@/lib/utils"
 
 export type { Density } from "@/lib/preferences"
@@ -119,6 +119,10 @@ export default function App() {
     setAutoRead,
     theme,
     setTheme,
+    lightTheme,
+    setLightTheme,
+    darkTheme,
+    setDarkTheme,
     darkHtmlBody,
     setDarkHtmlBody,
     standardThreeLines,
@@ -133,6 +137,8 @@ export default function App() {
     setFolderCount,
     closeToTray,
     setCloseToTray,
+    windowRoundedCorners,
+    setWindowRoundedCorners,
     fitWidth,
     setFitWidth,
     attachmentPrefetch,
@@ -1233,7 +1239,7 @@ export default function App() {
       bodyState={bodyState}
       bodyError={bodyError}
       onRetryBody={() => setBodyRetry((tick) => tick + 1)}
-      darkBody={theme === "graphite" && darkHtmlBody}
+      darkBody={isDarkTheme(theme) && darkHtmlBody}
       onToggleStar={() => message && toggleStar(message.id)}
       onToggleUnread={() => message && markRead(message.id, false)}
       onSetRead={markRead}
@@ -1287,6 +1293,8 @@ export default function App() {
         density={density}
         onDensityChange={setDensity}
         theme={theme}
+        lightTheme={lightTheme}
+        darkTheme={darkTheme}
         onThemeChange={setTheme}
       />
       <div className="relative flex min-h-0 flex-1">
@@ -1522,6 +1530,8 @@ export default function App() {
         onFolderCountChange={setFolderCount}
         closeToTray={closeToTray}
         onCloseToTrayChange={setCloseToTray}
+        windowRoundedCorners={windowRoundedCorners}
+        onWindowRoundedCornersChange={setWindowRoundedCorners}
         attachmentPrefetch={attachmentPrefetch}
         onAttachmentPrefetchChange={setAttachmentPrefetch}
         attachmentPrefetchMaxMb={attachmentPrefetchMaxMb}
@@ -1536,6 +1546,10 @@ export default function App() {
         onAutoReadChange={setAutoRead}
         theme={theme}
         onThemeChange={setTheme}
+        lightTheme={lightTheme}
+        onLightThemeChange={setLightTheme}
+        darkTheme={darkTheme}
+        onDarkThemeChange={setDarkTheme}
         darkHtmlBody={darkHtmlBody}
         onDarkHtmlBodyChange={setDarkHtmlBody}
         accounts={accounts}

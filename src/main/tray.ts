@@ -4,6 +4,7 @@ import { CH } from "@shared/channels"
 import { all } from "./db"
 import { countUnread, latestInFolder } from "./db/messages"
 import { logger } from "./log"
+import { isDev } from "./env"
 import { onSyncEvent, syncNow } from "./sync/manager"
 
 let tray: Tray | null = null
@@ -17,9 +18,9 @@ let notifyTimer: NodeJS.Timeout | null = null
 
 /** 打包后 resources 走 extraResources，开发期直接读仓库里的 resources/。 */
 function resourcePath(name: string): string {
-  return app.isPackaged
-    ? join(process.resourcesPath, "resources", name)
-    : join(app.getAppPath(), "resources", name)
+  return isDev
+    ? join(app.getAppPath(), "resources", name)
+    : join(process.resourcesPath, "resources", name)
 }
 
 /**

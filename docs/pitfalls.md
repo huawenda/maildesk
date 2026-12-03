@@ -86,7 +86,8 @@
 - 托盘/Toast 在 `src/main/tray.ts`：`app.setAppUserModelId("com.maildesk.app")` 缺失会导致 Windows Toast 静默不显示；窗口聚焦时不弹通知，`MAILDESK_TEST_NOTIFY=1` 可在启动 4s 后触发一条测试通知。
 - 日志：`src/main/log.ts` 的 electron-log，落 `%APPDATA%/maildesk/logs/main.log`（5MB 轮转）。打包命令见 README，需带 `ELECTRON_MIRROR` 与 `ELECTRON_BUILDER_BINARIES_MIRROR`。
 - imapflow 的 `mailbox.uidValidity` / `uidNext` 是 **bigint**，直接绑定 `node:sqlite` 会报 `Provided value cannot be bound to SQLite parameter`，先 `Number()`。
-- 托盘图标要在打包后还能读到：`resources/` 由 `electron-builder.yml` 的 `extraResources` 拷到 `process.resourcesPath/resources`，代码里用 `app.isPackaged` 分支（见 `src/main/tray.ts` 的 `resourcePath()`）。只放 asar 里会读不到。
+- 托盘图标要在打包后还能读到：`resources/` 由 `electron-builder.yml` 的 `extraResources` 拷到 `process.resourcesPath/resources`，代码里按 dev/打包分支（见 `src/main/tray.ts` 的 `resourcePath()`）。只放 asar 里会读不到。
+- **不要用 `app.isPackaged` 判断 dev**：Electron 45 在 `electron .` 启动时 `app.isPackaged` 也会返回 `true`（实测 `process.defaultApp` 同时为 `true`），导致托盘图标去 `process.resourcesPath` 拼出 `node_modules/electron/dist/resources/resources/tray-dark.png`、DevTools 与开发期 CSP 放开也全部失效、渲染页退化成加载 `out/renderer` 的旧构建（HMR 看似没生效）。dev 判定统一走 `src/main/env.ts` 的 `isDev`（即 `process.defaultApp === true`）。
 - Windows Toast 必须 `app.setAppUserModelId("com.maildesk.app")`，且只在窗口不在前台时弹（`notifyNewMail` 里有 `force` 参数给调试用）。
 - `MAILDESK_TEST_NOTIFY=1` 启动后 4s 会强制弹一条通知，用来验证 Toast 通路（日志里出现 `[tray] notify`）。
 - **绿色版（portable）**：`electron-builder.yml` 的 `win.target` 同时出 `nsis` 与 `portable`，产物 `MailDesk-<版本>-portable.exe`。portable 运行时会注入 `PORTABLE_EXECUTABLE_DIR`，`src/main/index.ts` 据此把 `userData` 改到 `<exe 目录>/MailDesk-data`（必须在 `openDb` / `initLogging` 之前 `app.setPath`），所以数据随文件夹走、不写 `%APPDATA%`，也因此在 `maildesk.db` 里看不到安装版的数据。portable 与安装版 `userData` 不同 → 单实例锁互不影响，可同时运行。

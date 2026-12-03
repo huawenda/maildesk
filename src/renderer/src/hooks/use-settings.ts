@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { mail } from "@/lib/ipc"
 import { readStored, normalizeDensity, store, type Density } from "@/lib/preferences"
-import type { Settings, ThemeName } from "@shared/types"
+import type { DarkThemeName, LightThemeName, Settings, ThemeName } from "@shared/types"
 
 /**
  * 界面设置：SQLite 是唯一事实来源，localStorage 只做首帧防闪缓存。
@@ -22,6 +22,8 @@ export function useSettings() {
   const [theme, setTheme] = useState<ThemeName>(() =>
     readStored<ThemeName>("maildesk.theme", "default")
   )
+  const [lightTheme, setLightTheme] = useState<LightThemeName>("default")
+  const [darkTheme, setDarkTheme] = useState<DarkThemeName>("graphite")
   const [darkHtmlBody, setDarkHtmlBody] = useState<boolean>(false)
   const [standardThreeLines, setStandardThreeLines] = useState<boolean>(false)
   const [groupHeadersNonCompact, setGroupHeadersNonCompact] = useState<boolean>(true)
@@ -29,6 +31,7 @@ export function useSettings() {
   const [showTimeNonCompact, setShowTimeNonCompact] = useState<boolean>(true)
   const [folderCount, setFolderCount] = useState<"unread" | "total">("unread")
   const [closeToTray, setCloseToTray] = useState<boolean>(false)
+  const [windowRoundedCorners, setWindowRoundedCorners] = useState<boolean>(true)
   // 阅读器「适配宽度」：localStorage 镜像一份，首帧不闪
   const [fitWidth, setFitWidth] = useState<boolean>(() => readStored("maildesk.fitWidth", false))
   const [attachmentPrefetch, setAttachmentPrefetch] = useState<boolean>(true)
@@ -51,6 +54,8 @@ export function useSettings() {
         setRemoteImages(settings.remoteImages)
         setAutoRead(settings.autoRead)
         setTheme(settings.theme)
+        setLightTheme(settings.lightTheme)
+        setDarkTheme(settings.darkTheme)
         setDarkHtmlBody(settings.darkHtmlBody)
         setStandardThreeLines(settings.standardThreeLines)
         setGroupHeadersNonCompact(settings.groupHeadersNonCompact)
@@ -58,6 +63,7 @@ export function useSettings() {
         setShowTimeNonCompact(settings.showTimeNonCompact)
         setFolderCount(settings.folderCount)
         setCloseToTray(settings.closeToTray)
+        setWindowRoundedCorners(settings.windowRoundedCorners)
         setFitWidth(settings.fitWidth)
         setAttachmentPrefetch(settings.attachmentPrefetch)
         setAttachmentPrefetchMaxMb(settings.attachmentPrefetchMaxMb)
@@ -121,6 +127,16 @@ export function useSettings() {
 
   useEffect(() => {
     if (!ready.current) return
+    persist({ lightTheme })
+  }, [lightTheme, persist])
+
+  useEffect(() => {
+    if (!ready.current) return
+    persist({ darkTheme })
+  }, [darkTheme, persist])
+
+  useEffect(() => {
+    if (!ready.current) return
     persist({ darkHtmlBody })
   }, [darkHtmlBody, persist])
 
@@ -153,6 +169,11 @@ export function useSettings() {
     if (!ready.current) return
     persist({ closeToTray })
   }, [closeToTray, persist])
+
+  useEffect(() => {
+    if (!ready.current) return
+    persist({ windowRoundedCorners })
+  }, [windowRoundedCorners, persist])
 
   useEffect(() => {
     if (!ready.current) return
@@ -189,6 +210,10 @@ export function useSettings() {
     setAutoRead,
     theme,
     setTheme,
+    lightTheme,
+    setLightTheme,
+    darkTheme,
+    setDarkTheme,
     darkHtmlBody,
     setDarkHtmlBody,
     standardThreeLines,
@@ -205,6 +230,8 @@ export function useSettings() {
     setFitWidth,
     closeToTray,
     setCloseToTray,
+    windowRoundedCorners,
+    setWindowRoundedCorners,
     attachmentPrefetch,
     setAttachmentPrefetch,
     attachmentPrefetchMaxMb,

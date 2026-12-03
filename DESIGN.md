@@ -359,12 +359,13 @@ MailDesk 是一个 Windows 单平台的 IMAP 邮件客户端，设计目标是�
 - **纯白**：`globals.css` 的 `:root[data-theme="warm"]`（内部 id 沿用 `warm`）覆盖同一批语义 token：羊皮纸灰外壳、近黑墨、单一 Action Blue `#0066CC`；**列表与阅读器画布仍是 `{colors.card}` 纯白**，正文 iframe 不改，只有外壳与交互色变化。
 - **黑白**：`globals.css` 的 `:root[data-theme="mono"]` 覆盖同一批语义 token：近白外壳、近黑墨、近黑主色、中性灰选中；**列表与阅读器画布仍是 `{colors.card}` 纯白**，正文 iframe 不改。
 - **深色**：`globals.css` 的 `:root[data-theme="graphite"]` 覆盖同一批语义 token（深色外壳 / 列表 / 阅读器 / 弹窗，蓝色提亮）；组件不感知主题，不写 `dark:` 分支。
+- **Linear / Raycast / 黑白深色**（深色组，2026-12-03）：`:root[data-theme="linear"]`（近黑偏蓝画布 + `#5E6AD2` 单色主色）、`:root[data-theme="raycast"]`（`#07080A` 画布 + 白色主按钮）、`:root[data-theme="mono-dark"]`（`#000000` 外壳 + `#0A0A0A` 画布 + 中性灰选中，`mono` 的墨阶镜像）；三者都是深色组，阅读器跟随主题、正文 iframe 同样不反色。
 - **邮件正文**：iframe 里的正文默认按源邮件版式渲染（可能是白底、彩色底或深色底）。深色主题下可打开 **「深色邮件正文」**（默认关闭）：逐元素覆盖浅色背景/边框与文字，**图片、背景图与视频保持原样**，不整页反色、不做滤镜；覆盖用的底色取 `{colors.card}`，与阅读器画布同色，不能写死更深/更浅的一档。这是唯一允许的正文深色化例外。
 
 交互色基本只有一套：列表/菜单/按钮的 hover `{colors.row-hover}`、选中 `{colors.row-selected}`；**侧栏文件夹项是唯一例外**——hover 用中性灰 `{colors.nav-hover}`（`#E9E9E9`，2026-11-27 用户要求：灰底上 `#F2F4F7` 既几乎看不出又偏蓝），选中仍取 `{colors.nav-selected}`（= row-selected）。标题栏里的图标键例外，用 `{colors.foreground}/10`。
 
 **Key Characteristics:**
-- 五套主题：浅色（冷灰外壳）、雾青（近白冷壳 + 深青主色，阅读画布仍为白）、纯白（Apple 系：羊皮纸灰外壳 + 单一蓝）、黑白（Vercel 系：近白外壳 + 近黑单色）与深色（深色外壳 / 列表 / 阅读器）；三款浅色主题的阅读画布均为白；邮件正文 iframe 始终按源邮件版式渲染，不做反色
+- 八套主题：浅色组（浅色冷灰外壳、雾青、纯白 Apple 系、黑白 Vercel 系，阅读画布均为白）与深色组（默认深色、Linear、Raycast、黑白深色，阅读器跟随主题）；邮件正文 iframe 始终按源邮件版式渲染，不做反色
 - 两档线条，禁止在 `border-border` 上套透明度分档
 - 已读/未读先靠字重（400/600），再用实色 ink 阶梯压暗（不用透明度）
 - 选中行文字不变白，只换底色
@@ -484,7 +485,8 @@ MailDesk 是一个 Windows 单平台的 IMAP 邮件客户端，设计目标是�
 ### Do
 - 颜色只引语义 token（`bg-card` / `text-muted-foreground` / `border-table-line`…），hex 只出现在 `globals.css` 的 `:root`。
 - 线条按两档用：结构 `border`、表格与行 `table-line` / `row-line`（同值）。
-- hover/选中用两套现成色（列表 / 侧栏），菜单和普通按钮用 `accent`。
+- hover/选中用两套现成色（列表 / 侧栏），菜单和普通按钮用 `accent`；**每套主题都要保证这四色与所在表面可见**（深色组向上提亮，见 `docs/design-rules.md` 的「主题态可见性」）。
+- 选中态与 hover 写在同一个三目里：`active ? "bg-row-selected" : "hover:bg-row-hover"`，不要让 `hover:` 与选中底色同时挂在元素上。
 - 已读/未读先靠字重，再整体压暗——用 `ink-read` / `ink-faint` 实色，不要用透明度（会在 hover/选中底色上二次合成）。
 - 动效只动 `opacity` / `transform` / `width`，120–200ms `ease-out`，并提供 `motion-reduce` 降级。
 - 空状态、加载态、同步进度都要写清楚（「首次同步进行中」不等于「这个文件夹是空的」）。
@@ -496,6 +498,7 @@ MailDesk 是一个 Windows 单平台的 IMAP 邮件客户端，设计目标是�
 - 不要给弹窗加暗色遮罩或 blur（例外：首次无账户的强制添加流程用 `dimmed`）。
 - 不要把选中行文字改成白色，也不要给已读行加新的颜色（只调深浅：`ink-read` / `ink-faint` 两个 token）。
 - 不要用透明度做已读压暗或线条分档（`foreground/65`、`border-border/60` 这类）——叠在 hover / 选中底色上会二次合成。
+- 不要让 `--row-hover` / `--accent` / `--muted` 等于所在浮层底色（深色主题里最容易犯），也不要让 hover 覆盖已选中项；否则 hover 与选中在弹窗里会直接消失。
 - 不要用 `transform: scale()` 或 `zoom` 去「适配」邮件正文（唯一例外：发件人行右侧一级图标组显式打开的 `fitWidth`，用 iframe `transform: scale` 等比缩小）。
 - 不要在标题栏放列表标题、未读数、设置齿轮；设置入口只在侧栏底部。
 - 不要给 `td/th` 加 padding、不要全局 `* { max-width: 100% }` 压窄邮件表格。

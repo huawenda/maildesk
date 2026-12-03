@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>MailDesk · 浅色主题提案</title>
+<title>MailDesk · 主题提案</title>
 <style>
   :root {
     --page-bg: #eef1f3;
@@ -346,14 +346,91 @@
     --muted: #666666;
     --faint: #8f8f8f;
     --primary: #171717;
-    --primary-soft: #ededed;
+    --primary-soft: #e4e4e4;
     --hover: #f2f2f2;
-    --selected: #ededed;
+    --selected: #e4e4e4;
     --nav-hover: #f0f0f0;
     --border: #d9d9d9;
     --line: #e6e6e6;
     --popover: #ffffff;
   }
+
+  /* ---------- 深色提案（04–06） ---------- */
+  /* 04 Linear：近黑偏蓝 + 四级 surface + 单色薰衣草蓝 */
+  .theme-7 .mock {
+    --bg: #010102;
+    --card: #0f1011;
+    --ink: #f7f8f8;
+    --muted: #8a8f98;
+    --faint: #62666d;
+    --primary: #5e6ad2;
+    --primary-soft: #232742;
+    --hover: #1b1d21;
+    --selected: #232742;
+    --nav-hover: #111213;
+    --border: #23252a;
+    --line: #1b1d20;
+    --popover: #141516;
+    border-color: #23252a;
+  }
+  /* 05 Raycast：纯近黑 + 白色主按钮 + 彩色只给图标 */
+  .theme-8 .mock {
+    --bg: #07080a;
+    --card: #0d0d0d;
+    --ink: #f4f4f6;
+    --muted: #9c9c9d;
+    --faint: #6a6b6c;
+    --primary: #ffffff;
+    --primary-soft: #23252a;
+    --hover: #191b1d;
+    --selected: #23262a;
+    --nav-hover: #101111;
+    --border: #242728;
+    --line: #1a1c1d;
+    --popover: #101111;
+    border-color: #242728;
+  }
+  /* 06 Vercel 深色：纯黑外壳 + #0A0A0A 画布 + 中性灰选中 */
+  .theme-9 .mock {
+    --bg: #000000;
+    --card: #0a0a0a;
+    --ink: #ededed;
+    --muted: #a1a1a1;
+    --faint: #7d7d7d;
+    --primary: #ededed;
+    --primary-soft: #262626;
+    --hover: #1a1a1a;
+    --selected: #262626;
+    --nav-hover: #111111;
+    --border: #2a2a2a;
+    --line: #1f1f1f;
+    --popover: #111111;
+    border-color: #2a2a2a;
+  }
+
+  /* 深色 mock 共用：阅读器跟随主题，正文仍是白色 iframe 纸张（不反色） */
+  .mock.dark { box-shadow: 0 18px 44px -22px rgba(0, 0, 0, 0.8); }
+  .mock.dark .reader { background: var(--card); color: var(--ink); }
+  .mock.dark .reader-top { border-color: var(--line); color: var(--muted); }
+  .mock.dark .reader-top .tool { color: var(--muted); }
+  .mock.dark .reader-top .tool.active { color: var(--primary); background: var(--primary-soft); }
+  .mock.dark .subject { color: var(--ink); }
+  .mock.dark .sender .name { color: var(--ink); }
+  .mock.dark .sender .mail { color: var(--muted); }
+  .mock.dark .sender .date { color: var(--faint); }
+  .mock.dark .chip { background: var(--card); border-color: var(--border); color: var(--ink); }
+  .mock.dark .chip .ficon { background: var(--primary-soft); color: var(--primary); }
+  .mock.dark .chip .size { color: var(--faint); }
+  .mock.dark .reader-foot { border-color: var(--line); color: var(--faint); }
+  .mock.dark .reader-foot .stay { color: var(--faint); }
+  .mock.dark .paper {
+    margin-top: 16px;
+    padding: 16px 18px 6px;
+    border-radius: 10px;
+    background: #ffffff;
+    border: 1px solid rgba(255, 255, 255, 0.07);
+  }
+  .mock.dark .paper .body-copy { margin-top: 0; }
 
   .tb {
     display: flex;
@@ -787,17 +864,20 @@
   <header class="masthead">
     <div>
       <p class="eyebrow">MailDesk · Theme Proposal · 2026-12-03</p>
-      <h1>浅色主题提案：干净，而不是暖脏</h1>
+      <h1>主题提案：浅色的干净，深色的安静</h1>
       <p class="lede">
-        暖白的问题不在“暖”，而在<strong>暖灰外壳 + 低对比文字 + 米色叠层</strong>一起让画面发闷。
-        这里只保留当前已接入的两款浅色（雾青、纯白），加上已接入的 Vercel 黑白，共三款；
-        都保持<strong>列表与阅读器纯白</strong>，只改外壳、交互色和墨阶，正文 iframe 完全不动。
+        前半部分是已定稿的浅色方向（雾青、纯白、黑白）：暖白的问题不在“暖”，而在<strong>暖灰外壳 + 低对比文字 + 米色叠层</strong>一起让画面发闷。
+        后半部分是新增的三款深色候选（04 Linear / 05 Raycast / 06 Vercel 深色），都保持<strong>列表与阅读器跟随主题、邮件正文 iframe 不反色</strong>，
+        正文仍是一张白纸。
       </p>
     </div>
     <nav class="jump">
       <a href="#mist"><span class="dot" style="background:#0f6b70"></span>01 雾青</a>
       <a href="#apple"><span class="dot" style="background:#0066cc"></span>02 纯白</a>
       <a href="#vercel"><span class="dot" style="background:#171717"></span>03 黑白</a>
+      <a href="#linear"><span class="dot" style="background:#5e6ad2"></span>04 Linear</a>
+      <a href="#raycast"><span class="dot" style="background:#f4f4f6"></span>05 Raycast</a>
+      <a href="#vercel-dark"><span class="dot" style="background:#ededed"></span>06 Vercel 深色</a>
     </nav>
   </header>
 
@@ -1185,7 +1265,7 @@
         <div class="swatch"><i style="background:#ffffff"></i><b>画布</b><code>#FFFFFF</code></div>
         <div class="swatch"><i style="background:#171717"></i><b>墨色</b><code>#171717</code></div>
         <div class="swatch"><i style="background:#171717"></i><b>主色</b><code>#171717</code></div>
-        <div class="swatch"><i style="background:#ededed"></i><b>选中</b><code>#EDEDED</code></div>
+        <div class="swatch"><i style="background:#e4e4e4"></i><b>选中</b><code>#E4E4E4</code></div>
         <div class="swatch"><i style="background:#f2f2f2"></i><b>Hover</b><code>#F2F2F2</code></div>
         <div class="swatch"><i style="background:#d9d9d9"></i><b>线条</b><code>#D9D9D9</code></div>
       </div>
@@ -1328,16 +1408,535 @@
     <div class="theme-foot">
       <div><b>外壳</b>#FAFAFA，几乎纯白；标题栏、侧栏、列表都靠 hairline 分层，不靠色块。</div>
       <div><b>主色</b>#171717，未读点、选中文件夹、主按钮全是近黑；没有第二强调色。</div>
-      <div><b>选中</b>#EDEDED 中性灰；hover #F2F2F2 只差一档，靠行线和字重区分状态。</div>
+      <div><b>选中</b>#E4E4E4 中性灰，与 hover #F2F2F2 拉开一档可见差；之前 #EDEDED 与 hover 太近，已压深。</div>
+    </div>
+  </section>
+
+  <!-- ============ 04 LINEAR DARK ============ -->
+  <section class="theme theme-7" id="linear">
+    <div class="theme-head">
+      <div>
+        <div class="theme-title">
+          <span class="theme-index">04</span>
+          <h2>永夜 · Linear</h2>
+          <span class="badge">已接入</span>
+        </div>
+        <p class="theme-sub">近黑偏蓝画布 / 四级 surface 阶梯 / 薰衣草蓝唯一主色</p>
+      </div>
+      <div class="inspiration">
+        <span>Linear · #010102 canvas</span>
+        <span>Linear · 4-step surface</span>
+        <span>Linear · #5E6AD2 accent</span>
+      </div>
+    </div>
+
+    <div class="theme-meta">
+      <div class="swatches">
+        <div class="swatch"><i style="background:#010102"></i><b>外壳</b><code>#010102</code></div>
+        <div class="swatch"><i style="background:#0f1011"></i><b>画布</b><code>#0F1011</code></div>
+        <div class="swatch"><i style="background:#f7f8f8"></i><b>墨色</b><code>#F7F8F8</code></div>
+        <div class="swatch"><i style="background:#5e6ad2"></i><b>主色</b><code>#5E6AD2</code></div>
+        <div class="swatch"><i style="background:#232742"></i><b>选中</b><code>#232742</code></div>
+        <div class="swatch"><i style="background:#1b1d21"></i><b>Hover</b><code>#1B1D21</code></div>
+        <div class="swatch"><i style="background:#23252a"></i><b>线条</b><code>#23252A</code></div>
+      </div>
+      <div class="notes">
+        <p><strong>气质：</strong>近纯黑偏蓝的画布 + 四级 surface（#0F1011 → #141516 → #18191A → #191A1B）靠明度分层，线条只有 #23252A 一档，彩色只留一支薰衣草蓝。</p>
+        <p><strong>对 MailDesk 的价值：</strong>主色与现有蓝、双色 M 同色系；未读点、选中行、焦点环都靠蓝紫一眼可辨，不需要白色主按钮那种“重动作”。对比：#F7F8F8 在 #0F1011 上约 17:1。</p>
+      </div>
+    </div>
+
+    <div class="mock dark">
+      <div class="tb">
+        <span class="tb-btn on">☰</span>
+        <span class="tb-btn">▤</span>
+        <span class="tb-spacer"></span>
+        <span class="tb-search"><span class="scope">全部字段 ⌄</span><span class="sep"></span>搜索邮件…<span style="margin-left:auto">⌕</span></span>
+        <span class="tb-spacer"></span>
+        <span class="tb-btn">↓</span>
+        <span class="tb-btn">☀</span>
+        <span class="tb-sep"></span>
+        <span class="tb-win"><span class="tb-btn">−</span><span class="tb-btn">□</span><span class="tb-btn">×</span></span>
+      </div>
+      <div class="app">
+        <aside class="side">
+          <div class="acct"><span>◉</span> 1036902640@qq.com <span class="tri">▾</span></div>
+          <div class="nav sel"><span class="ico">▣</span>收件箱<span class="count">209</span></div>
+          <div class="nav"><span class="ico">▢</span>草稿箱</div>
+          <div class="nav"><span class="ico">➤</span>已发送</div>
+          <div class="nav"><span class="ico">▽</span>垃圾邮件</div>
+          <div class="nav"><span class="ico">♲</span>已删除</div>
+          <div class="gap"></div>
+          <div class="nav"><span class="ico">▸</span>其他文件夹</div>
+          <div class="sub">
+            <div class="nav"><span class="ico">·</span>测试1</div>
+            <div class="nav"><span class="ico">·</span>测试2</div>
+            <div class="nav"><span class="ico">·</span>测试3</div>
+          </div>
+          <div class="gap"></div>
+          <div class="group"><span>▾</span> MailDesk <span class="plus">+</span></div>
+          <div class="sub">
+            <div class="nav"><span class="ico">▣</span>收件箱</div>
+            <div class="nav"><span class="ico">➤</span>已发送</div>
+          </div>
+          <div class="side-bottom">
+            <div class="nav"><span class="ico">⌕</span>附件管理</div>
+            <div class="nav"><span class="ico">▤</span>选择文件夹</div>
+            <div class="nav"><span class="ico">↻</span>已同步 · 刚刚</div>
+            <div class="nav"><span class="ico">⚙</span>设置</div>
+          </div>
+        </aside>
+
+        <section class="list">
+          <div class="list-head">
+            <span class="folder-pill">▣ 收件箱 <span class="count">209</span><span class="caret">▾</span></span>
+          </div>
+          <div class="col-head">
+            <span class="c1">●</span><span class="c2">发件人</span><span class="c3">主题</span><span class="c4">日期</span><span class="c5">大小</span>
+          </div>
+          <div class="rows">
+            <div class="group-row"><span class="caret">▾</span>置顶（3 封）</div>
+            <div class="row">
+              <span class="r1"><span class="unread"></span></span>
+              <span class="r2">华信科技…</span>
+              <span class="r3"><div class="subject">【渲染样例】Excel 表格 + 内嵌截图</div><div class="snippet">深色下未读仍是实色墨 + 蓝紫圆点，不靠透明度。</div></span>
+              <span class="r4">11-23 18:49</span><span class="r5">3.3 KB</span>
+            </div>
+            <div class="row sel">
+              <span class="r1"><span class="unread"></span></span>
+              <span class="r2">华信科技…</span>
+              <span class="r3"><div class="subject">【展示样例】收件人 30 + 抄送 30</div><div class="snippet">选中行是低饱和蓝紫底，和 hover 的纯灰明显分开。</div></span>
+              <span class="r4">11-23 18:02</span><span class="r5">6.1 KB</span>
+            </div>
+            <div class="row">
+              <span class="r1"></span>
+              <span class="r2">猎聘</span>
+              <span class="r3"><div class="subject">【招聘会】才聚天府 · 筑梦成都</div><div class="snippet">已读行压到 ink-read，字重回到 400。</div></span>
+              <span class="r4">11-12 11:52</span><span class="r5">89 KB</span>
+            </div>
+            <div class="group-row"><span class="caret">▾</span>今天（1 封）</div>
+            <div class="row">
+              <span class="r1"><span class="unread"></span></span>
+              <span class="r2">招商银行…</span>
+              <span class="r3"><div class="subject">每日信用管家</div><div class="snippet">账单、积分与额度提醒汇总。</div></span>
+              <span class="r4">下午 4:22</span><span class="r5">59 KB</span>
+            </div>
+            <div class="group-row"><span class="caret">▾</span>本周（2 封）</div>
+            <div class="row">
+              <span class="r1"></span>
+              <span class="r2">NVIDIA GTC</span>
+              <span class="r3"><div class="subject">Watch NVIDIA leaders take the stage</div><div class="snippet">Livestream and on-demand sessions.</div></span>
+              <span class="r4">11-22 09:41</span><span class="r5">35 KB</span>
+            </div>
+            <div class="row">
+              <span class="r1"></span>
+              <span class="r2">Steam</span>
+              <span class="r3"><div class="subject">《魔法门：卡牌游戏》现已推出</div><div class="snippet">本周特惠与新品推荐。</div></span>
+              <span class="r4">11-21 18:06</span><span class="r5">42 KB</span>
+            </div>
+          </div>
+        </section>
+
+        <main class="reader">
+          <div class="reader-top">
+            <span>收件箱</span><span style="color:var(--faint)">/</span><span>渲染样例</span>
+            <span class="spacer"></span>
+            <span class="tool">📌</span><span class="tool">✉</span><span class="tool active">↔</span><span class="tool">⋯</span>
+          </div>
+          <div class="reader-body">
+            <h3 class="subject">【渲染样例】Excel 表格 + 内嵌截图</h3>
+            <div class="sender">
+              <div class="avatar" style="background:#232742;color:#8f9bf0">华</div>
+              <div class="meta">
+                <div class="name">华信科技 · 每日简报</div>
+                <div class="mail">service@huaxin-tech.example</div>
+              </div>
+              <div class="date">2026年11月23日 周一 18:49</div>
+            </div>
+            <div class="chips">
+              <span class="chip"><span class="ficon">▧</span><span>月度报表.xlsx<br><span class="size">48 KB</span></span></span>
+              <span class="chip"><span class="ficon">▤</span><span>流程截图.png<br><span class="size">126 KB</span></span></span>
+            </div>
+            <div class="paper">
+              <div class="body-copy">
+                <p>你好，以下是本周的运营数据与流程说明。</p>
+                <p>这块白纸就是邮件正文 iframe：主题只改外壳、列表和阅读器页头，<b>正文保持源版式、不反色</b>。</p>
+                <table class="body-table">
+                  <thead><tr><th>区域</th><th>本周</th><th>环比</th><th>备注</th></tr></thead>
+                  <tbody>
+                    <tr><td>华东</td><td class="num">1,284</td><td class="num">+8.2%</td><td>稳定</td></tr>
+                    <tr><td>华南</td><td class="num">986</td><td class="num">+3.1%</td><td>新增 2 个渠道</td></tr>
+                    <tr><td>西部</td><td class="num">642</td><td class="num">−1.4%</td><td>节后回落</td></tr>
+                  </tbody>
+                </table>
+                <div class="shot"></div>
+              </div>
+            </div>
+          </div>
+          <div class="reader-foot"><span>正文 · iframe 原版式</span><span class="stay">正文保持白纸，不反色</span></div>
+        </main>
+      </div>
+    </div>
+
+    <div class="theme-foot">
+      <div><b>外壳</b>#010102，几乎纯黑但带一点蓝；标题栏与侧栏连续，不与列表糊成一块。</div>
+      <div><b>主色</b>#5E6AD2，未读点、选中文件夹、焦点环共用；hover 提亮到 #828FFF。</div>
+      <div><b>选中</b>#232742 低饱和蓝紫，与 hover #1B1D21 拉开一档，扫视时能立刻定位。</div>
+    </div>
+  </section>
+
+  <!-- ============ 05 RAYCAST DARK ============ -->
+  <section class="theme theme-8" id="raycast">
+    <div class="theme-head">
+      <div>
+        <div class="theme-title">
+          <span class="theme-index">05</span>
+          <h2>命令面板 · Raycast</h2>
+          <span class="badge">已接入</span>
+        </div>
+        <p class="theme-sub">纯近黑画布 / 白色主按钮 / 彩色只留给图标</p>
+      </div>
+      <div class="inspiration">
+        <span>Raycast · #07080A canvas</span>
+        <span>Raycast · hairline #242728</span>
+        <span>Raycast · white CTA</span>
+      </div>
+    </div>
+
+    <div class="theme-meta">
+      <div class="swatches">
+        <div class="swatch"><i style="background:#07080a"></i><b>外壳</b><code>#07080A</code></div>
+        <div class="swatch"><i style="background:#0d0d0d"></i><b>画布</b><code>#0D0D0D</code></div>
+        <div class="swatch"><i style="background:#f4f4f6"></i><b>墨色</b><code>#F4F4F6</code></div>
+        <div class="swatch"><i style="background:#ffffff"></i><b>主色</b><code>#FFFFFF</code></div>
+        <div class="swatch"><i style="background:#23262a"></i><b>选中</b><code>#23262A</code></div>
+        <div class="swatch"><i style="background:#191b1d"></i><b>Hover</b><code>#191B1D</code></div>
+        <div class="swatch"><i style="background:#242728"></i><b>线条</b><code>#242728</code></div>
+      </div>
+      <div class="notes">
+        <p><strong>气质：</strong>整块界面就是一张产品截图：近黑底 + 1px hairline + 命令面板卡片，主按钮是纯白块，彩色（#57C1FF / #FF6161 / #59D499 / #FFC533）只出现在图标与插画里。</p>
+        <p><strong>对 MailDesk 的价值：</strong>搜索胶囊、下载浮层、附件页本来就是“命令面板”类组件，这套暗色处理最成熟；代价是主按钮很亮，适合低频确认动作，不适合高频行操作。</p>
+      </div>
+    </div>
+
+    <div class="mock dark">
+      <div class="tb">
+        <span class="tb-btn on">☰</span>
+        <span class="tb-btn">▤</span>
+        <span class="tb-spacer"></span>
+        <span class="tb-search"><span class="scope">全部字段 ⌄</span><span class="sep"></span>搜索邮件…<span style="margin-left:auto">⌕</span></span>
+        <span class="tb-spacer"></span>
+        <span class="tb-btn">↓</span>
+        <span class="tb-btn">☀</span>
+        <span class="tb-sep"></span>
+        <span class="tb-win"><span class="tb-btn">−</span><span class="tb-btn">□</span><span class="tb-btn">×</span></span>
+      </div>
+      <div class="app">
+        <aside class="side">
+          <div class="acct"><span>◉</span> 1036902640@qq.com <span class="tri">▾</span></div>
+          <div class="nav sel"><span class="ico">▣</span>收件箱<span class="count">209</span></div>
+          <div class="nav"><span class="ico">▢</span>草稿箱</div>
+          <div class="nav"><span class="ico">➤</span>已发送</div>
+          <div class="nav"><span class="ico">▽</span>垃圾邮件</div>
+          <div class="nav"><span class="ico">♲</span>已删除</div>
+          <div class="gap"></div>
+          <div class="nav"><span class="ico">▸</span>其他文件夹</div>
+          <div class="sub">
+            <div class="nav"><span class="ico">·</span>测试1</div>
+            <div class="nav"><span class="ico">·</span>测试2</div>
+            <div class="nav"><span class="ico">·</span>测试3</div>
+          </div>
+          <div class="gap"></div>
+          <div class="group"><span>▾</span> MailDesk <span class="plus">+</span></div>
+          <div class="sub">
+            <div class="nav"><span class="ico">▣</span>收件箱</div>
+            <div class="nav"><span class="ico">➤</span>已发送</div>
+          </div>
+          <div class="side-bottom">
+            <div class="nav"><span class="ico">⌕</span>附件管理</div>
+            <div class="nav"><span class="ico">▤</span>选择文件夹</div>
+            <div class="nav"><span class="ico">↻</span>已同步 · 刚刚</div>
+            <div class="nav"><span class="ico">⚙</span>设置</div>
+          </div>
+        </aside>
+
+        <section class="list">
+          <div class="list-head">
+            <span class="folder-pill">▣ 收件箱 <span class="count">209</span><span class="caret">▾</span></span>
+          </div>
+          <div class="col-head">
+            <span class="c1">●</span><span class="c2">发件人</span><span class="c3">主题</span><span class="c4">日期</span><span class="c5">大小</span>
+          </div>
+          <div class="rows">
+            <div class="group-row"><span class="caret">▾</span>置顶（3 封）</div>
+            <div class="row">
+              <span class="r1"><span class="unread"></span></span>
+              <span class="r2">华信科技…</span>
+              <span class="r3"><div class="subject">【渲染样例】Excel 表格 + 内嵌截图</div><div class="snippet">白点是未读，灰点是已读；没有彩色参与状态。</div></span>
+              <span class="r4">11-23 18:49</span><span class="r5">3.3 KB</span>
+            </div>
+            <div class="row sel">
+              <span class="r1"><span class="unread"></span></span>
+              <span class="r2">华信科技…</span>
+              <span class="r3"><div class="subject">【展示样例】收件人 30 + 抄送 30</div><div class="snippet">选中靠一档更亮的 surface，而不是描边或投影。</div></span>
+              <span class="r4">11-23 18:02</span><span class="r5">6.1 KB</span>
+            </div>
+            <div class="row">
+              <span class="r1"></span>
+              <span class="r2">猎聘</span>
+              <span class="r3"><div class="subject">【招聘会】才聚天府 · 筑梦成都</div><div class="snippet">已读用实色墨阶，不靠透明度。</div></span>
+              <span class="r4">11-12 11:52</span><span class="r5">89 KB</span>
+            </div>
+            <div class="group-row"><span class="caret">▾</span>今天（1 封）</div>
+            <div class="row">
+              <span class="r1"><span class="unread"></span></span>
+              <span class="r2">招商银行…</span>
+              <span class="r3"><div class="subject">每日信用管家</div><div class="snippet">账单、积分与额度提醒汇总。</div></span>
+              <span class="r4">下午 4:22</span><span class="r5">59 KB</span>
+            </div>
+            <div class="group-row"><span class="caret">▾</span>本周（2 封）</div>
+            <div class="row">
+              <span class="r1"></span>
+              <span class="r2">NVIDIA GTC</span>
+              <span class="r3"><div class="subject">Watch NVIDIA leaders take the stage</div><div class="snippet">Livestream and on-demand sessions.</div></span>
+              <span class="r4">11-22 09:41</span><span class="r5">35 KB</span>
+            </div>
+            <div class="row">
+              <span class="r1"></span>
+              <span class="r2">Steam</span>
+              <span class="r3"><div class="subject">《魔法门：卡牌游戏》现已推出</div><div class="snippet">本周特惠与新品推荐。</div></span>
+              <span class="r4">11-21 18:06</span><span class="r5">42 KB</span>
+            </div>
+          </div>
+        </section>
+
+        <main class="reader">
+          <div class="reader-top">
+            <span>收件箱</span><span style="color:var(--faint)">/</span><span>渲染样例</span>
+            <span class="spacer"></span>
+            <span class="tool">📌</span><span class="tool">✉</span><span class="tool active">↔</span><span class="tool">⋯</span>
+          </div>
+          <div class="reader-body">
+            <h3 class="subject">【渲染样例】Excel 表格 + 内嵌截图</h3>
+            <div class="sender">
+              <div class="avatar" style="background:#23252a;color:#f4f4f6">华</div>
+              <div class="meta">
+                <div class="name">华信科技 · 每日简报</div>
+                <div class="mail">service@huaxin-tech.example</div>
+              </div>
+              <div class="date">2026年11月23日 周一 18:49</div>
+            </div>
+            <div class="chips">
+              <span class="chip"><span class="ficon">▧</span><span>月度报表.xlsx<br><span class="size">48 KB</span></span></span>
+              <span class="chip"><span class="ficon">▤</span><span>流程截图.png<br><span class="size">126 KB</span></span></span>
+            </div>
+            <div class="paper">
+              <div class="body-copy">
+                <p>你好，以下是本周的运营数据与流程说明。</p>
+                <p>这块白纸就是邮件正文 iframe：主题只改外壳、列表和阅读器页头，<b>正文保持源版式、不反色</b>。</p>
+                <table class="body-table">
+                  <thead><tr><th>区域</th><th>本周</th><th>环比</th><th>备注</th></tr></thead>
+                  <tbody>
+                    <tr><td>华东</td><td class="num">1,284</td><td class="num">+8.2%</td><td>稳定</td></tr>
+                    <tr><td>华南</td><td class="num">986</td><td class="num">+3.1%</td><td>新增 2 个渠道</td></tr>
+                    <tr><td>西部</td><td class="num">642</td><td class="num">−1.4%</td><td>节后回落</td></tr>
+                  </tbody>
+                </table>
+                <div class="shot"></div>
+              </div>
+            </div>
+          </div>
+          <div class="reader-foot"><span>正文 · iframe 原版式</span><span class="stay">正文保持白纸，不反色</span></div>
+        </main>
+      </div>
+    </div>
+
+    <div class="theme-foot">
+      <div><b>外壳</b>#07080A，比 Linear 更中性；四级阶梯全在 10% 明度以内，靠 hairline 划边。</div>
+      <div><b>主色</b>#FFFFFF，主按钮是纯白块；未读点也是白色，等于把“强调”交给明度。</div>
+      <div><b>选中</b>#23262A 比 hover #191B1D 高一档且与画布分开；状态可读性最弱，但最不喧哗。</div>
+    </div>
+  </section>
+
+  <!-- ============ 06 VERCEL DARK ============ -->
+  <section class="theme theme-9" id="vercel-dark">
+    <div class="theme-head">
+      <div>
+        <div class="theme-title">
+          <span class="theme-index">06</span>
+          <h2>黑白 · Vercel 深色</h2>
+          <span class="badge">已接入</span>
+        </div>
+        <p class="theme-sub">纯黑外壳 / #0A0A0A 画布 / 中性灰选中 / 与 03 互为深浅</p>
+      </div>
+      <div class="inspiration">
+        <span>Vercel · monochrome dark</span>
+        <span>Vercel · Geist ink scale</span>
+        <span>与「黑白」浅色同一套 token</span>
+      </div>
+    </div>
+
+    <div class="theme-meta">
+      <div class="swatches">
+        <div class="swatch"><i style="background:#000000"></i><b>外壳</b><code>#000000</code></div>
+        <div class="swatch"><i style="background:#0a0a0a"></i><b>画布</b><code>#0A0A0A</code></div>
+        <div class="swatch"><i style="background:#ededed"></i><b>墨色</b><code>#EDEDED</code></div>
+        <div class="swatch"><i style="background:#ededed"></i><b>主色</b><code>#EDEDED</code></div>
+        <div class="swatch"><i style="background:#262626"></i><b>选中</b><code>#262626</code></div>
+        <div class="swatch"><i style="background:#1a1a1a"></i><b>Hover</b><code>#1A1A1A</code></div>
+        <div class="swatch"><i style="background:#2a2a2a"></i><b>线条</b><code>#2A2A2A</code></div>
+      </div>
+      <div class="notes">
+        <p><strong>气质：</strong>03 黑白主题的墨阶镜像：外壳压到纯黑、画布 #0A0A0A、墨色 #EDEDED、选中中性 #262626；彩色只有危险动作的红与正文里的链接蓝。</p>
+        <p><strong>取舍：</strong>切换深浅时是同一个产品、同一套 token，不产生色相跳变；代价是未读/选中全靠明度和字重，列表密度高时要保证 #1A1A1A 与 #262626 的差足够可辨。</p>
+      </div>
+    </div>
+
+    <div class="mock dark">
+      <div class="tb">
+        <span class="tb-btn on">☰</span>
+        <span class="tb-btn">▤</span>
+        <span class="tb-spacer"></span>
+        <span class="tb-search"><span class="scope">全部字段 ⌄</span><span class="sep"></span>搜索邮件…<span style="margin-left:auto">⌕</span></span>
+        <span class="tb-spacer"></span>
+        <span class="tb-btn">↓</span>
+        <span class="tb-btn">☀</span>
+        <span class="tb-sep"></span>
+        <span class="tb-win"><span class="tb-btn">−</span><span class="tb-btn">□</span><span class="tb-btn">×</span></span>
+      </div>
+      <div class="app">
+        <aside class="side">
+          <div class="acct"><span>◉</span> 1036902640@qq.com <span class="tri">▾</span></div>
+          <div class="nav sel"><span class="ico">▣</span>收件箱<span class="count">209</span></div>
+          <div class="nav"><span class="ico">▢</span>草稿箱</div>
+          <div class="nav"><span class="ico">➤</span>已发送</div>
+          <div class="nav"><span class="ico">▽</span>垃圾邮件</div>
+          <div class="nav"><span class="ico">♲</span>已删除</div>
+          <div class="gap"></div>
+          <div class="nav"><span class="ico">▸</span>其他文件夹</div>
+          <div class="sub">
+            <div class="nav"><span class="ico">·</span>测试1</div>
+            <div class="nav"><span class="ico">·</span>测试2</div>
+            <div class="nav"><span class="ico">·</span>测试3</div>
+          </div>
+          <div class="gap"></div>
+          <div class="group"><span>▾</span> MailDesk <span class="plus">+</span></div>
+          <div class="sub">
+            <div class="nav"><span class="ico">▣</span>收件箱</div>
+            <div class="nav"><span class="ico">➤</span>已发送</div>
+          </div>
+          <div class="side-bottom">
+            <div class="nav"><span class="ico">⌕</span>附件管理</div>
+            <div class="nav"><span class="ico">▤</span>选择文件夹</div>
+            <div class="nav"><span class="ico">↻</span>已同步 · 刚刚</div>
+            <div class="nav"><span class="ico">⚙</span>设置</div>
+          </div>
+        </aside>
+
+        <section class="list">
+          <div class="list-head">
+            <span class="folder-pill">▣ 收件箱 <span class="count">209</span><span class="caret">▾</span></span>
+          </div>
+          <div class="col-head">
+            <span class="c1">●</span><span class="c2">发件人</span><span class="c3">主题</span><span class="c4">日期</span><span class="c5">大小</span>
+          </div>
+          <div class="rows">
+            <div class="group-row"><span class="caret">▾</span>置顶（3 封）</div>
+            <div class="row">
+              <span class="r1"><span class="unread"></span></span>
+              <span class="r2">华信科技…</span>
+              <span class="r3"><div class="subject">【渲染样例】Excel 表格 + 内嵌截图</div><div class="snippet">未读标题 #EDEDED + 600，已读压到 #A1A1A1。</div></span>
+              <span class="r4">11-23 18:49</span><span class="r5">3.3 KB</span>
+            </div>
+            <div class="row sel">
+              <span class="r1"><span class="unread"></span></span>
+              <span class="r2">华信科技…</span>
+              <span class="r3"><div class="subject">【展示样例】收件人 30 + 抄送 30</div><div class="snippet">选中是中性 #262626，不引入任何色相。</div></span>
+              <span class="r4">11-23 18:02</span><span class="r5">6.1 KB</span>
+            </div>
+            <div class="row">
+              <span class="r1"></span>
+              <span class="r2">猎聘</span>
+              <span class="r3"><div class="subject">【招聘会】才聚天府 · 筑梦成都</div><div class="snippet">已读行使用实色墨阶，不靠透明度。</div></span>
+              <span class="r4">11-12 11:52</span><span class="r5">89 KB</span>
+            </div>
+            <div class="group-row"><span class="caret">▾</span>今天（1 封）</div>
+            <div class="row">
+              <span class="r1"><span class="unread"></span></span>
+              <span class="r2">招商银行…</span>
+              <span class="r3"><div class="subject">每日信用管家</div><div class="snippet">账单、积分与额度提醒汇总。</div></span>
+              <span class="r4">下午 4:22</span><span class="r5">59 KB</span>
+            </div>
+            <div class="group-row"><span class="caret">▾</span>本周（2 封）</div>
+            <div class="row">
+              <span class="r1"></span>
+              <span class="r2">NVIDIA GTC</span>
+              <span class="r3"><div class="subject">Watch NVIDIA leaders take the stage</div><div class="snippet">Livestream and on-demand sessions.</div></span>
+              <span class="r4">11-22 09:41</span><span class="r5">35 KB</span>
+            </div>
+            <div class="row">
+              <span class="r1"></span>
+              <span class="r2">Steam</span>
+              <span class="r3"><div class="subject">《魔法门：卡牌游戏》现已推出</div><div class="snippet">本周特惠与新品推荐。</div></span>
+              <span class="r4">11-21 18:06</span><span class="r5">42 KB</span>
+            </div>
+          </div>
+        </section>
+
+        <main class="reader">
+          <div class="reader-top">
+            <span>收件箱</span><span style="color:var(--faint)">/</span><span>渲染样例</span>
+            <span class="spacer"></span>
+            <span class="tool">📌</span><span class="tool">✉</span><span class="tool active">↔</span><span class="tool">⋯</span>
+          </div>
+          <div class="reader-body">
+            <h3 class="subject">【渲染样例】Excel 表格 + 内嵌截图</h3>
+            <div class="sender">
+              <div class="avatar" style="background:#262626;color:#ededed">华</div>
+              <div class="meta">
+                <div class="name">华信科技 · 每日简报</div>
+                <div class="mail">service@huaxin-tech.example</div>
+              </div>
+              <div class="date">2026年11月23日 周一 18:49</div>
+            </div>
+            <div class="chips">
+              <span class="chip"><span class="ficon">▧</span><span>月度报表.xlsx<br><span class="size">48 KB</span></span></span>
+              <span class="chip"><span class="ficon">▤</span><span>流程截图.png<br><span class="size">126 KB</span></span></span>
+            </div>
+            <div class="paper">
+              <div class="body-copy">
+                <p>你好，以下是本周的运营数据与流程说明。</p>
+                <p>这块白纸就是邮件正文 iframe：主题只改外壳、列表和阅读器页头，<b>正文保持源版式、不反色</b>。</p>
+                <table class="body-table">
+                  <thead><tr><th>区域</th><th>本周</th><th>环比</th><th>备注</th></tr></thead>
+                  <tbody>
+                    <tr><td>华东</td><td class="num">1,284</td><td class="num">+8.2%</td><td>稳定</td></tr>
+                    <tr><td>华南</td><td class="num">986</td><td class="num">+3.1%</td><td>新增 2 个渠道</td></tr>
+                    <tr><td>西部</td><td class="num">642</td><td class="num">−1.4%</td><td>节后回落</td></tr>
+                  </tbody>
+                </table>
+                <div class="shot"></div>
+              </div>
+            </div>
+          </div>
+          <div class="reader-foot"><span>正文 · iframe 原版式</span><span class="stay">正文保持白纸，不反色</span></div>
+        </main>
+      </div>
+    </div>
+
+    <div class="theme-foot">
+      <div><b>外壳</b>#000000 纯黑，与 #0A0A0A 画布只差一档；标题栏和侧栏连续，靠 hairline 分层。</div>
+      <div><b>主色</b>#EDEDED，未读点、选中文件夹、主按钮全是浅灰白；没有第二强调色。</div>
+      <div><b>选中</b>#262626 中性灰，与 hover #1A1A1A 拉开三档；整体最像“03 的深色模式”。</div>
     </div>
   </section>
 
   <section class="next">
     <div>
       <h2>下一步</h2>
-      <p>先选方向；确认后我再把对应 token 换进 <code>globals.css</code>，同步 PRD / DESIGN / design-rules，并替换现有的暖白。阅读器与正文 iframe 不动。</p>
+      <p>八套主题均已接入 <code>globals.css</code> 与 设置 → 外观 → 界面主题（浅色组 4 + 深色组 4）。阅读器跟随主题，邮件正文 iframe 不动。</p>
     </div>
-    <span class="step">选中后再说“用 01 / 02 / 03”</span>
+    <span class="step">已接入：浅色组 4 / 深色组 4</span>
   </section>
 
 </div>

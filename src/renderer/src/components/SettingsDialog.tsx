@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from "react"
 import { Check, Minus, Plus, X } from "@phosphor-icons/react"
-import type { Account, ThemeName } from "@shared/types"
+import type { Account, DarkThemeName, LightThemeName, ThemeName } from "@shared/types"
 import { OverlayScrollbar } from "@/components/OverlayScrollbar"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import type { Density } from "@/App"
 import { mail } from "@/lib/ipc"
+import { isDarkTheme } from "@/lib/theme"
 import { cn } from "@/lib/utils"
 
 type Section = "appearance" | "accounts" | "sync" | "about"
@@ -70,6 +71,8 @@ interface SettingsDialogProps {
   onFolderCountChange: (value: "unread" | "total") => void
   closeToTray: boolean
   onCloseToTrayChange: (value: boolean) => void
+  windowRoundedCorners: boolean
+  onWindowRoundedCornersChange: (value: boolean) => void
   attachmentPrefetch: boolean
   onAttachmentPrefetchChange: (value: boolean) => void
   attachmentPrefetchMaxMb: number
@@ -84,6 +87,11 @@ interface SettingsDialogProps {
   onAutoReadChange: (value: boolean) => void
   theme: ThemeName
   onThemeChange: (value: ThemeName) => void
+  /** 标题栏一键深浅切换的目标主题 */
+  lightTheme: LightThemeName
+  onLightThemeChange: (value: LightThemeName) => void
+  darkTheme: DarkThemeName
+  onDarkThemeChange: (value: DarkThemeName) => void
   darkHtmlBody: boolean
   onDarkHtmlBodyChange: (value: boolean) => void
   accounts: Account[]
@@ -99,7 +107,7 @@ interface SettingsDialogProps {
 /** 设置里的行：左标签 + 说明，右控件。行本身不再画分隔线，交给外层卡片。 */
 function Row({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
-    <div className="flex items-center justify-between gap-6 px-4 py-3">
+    <div className="flex min-h-16 items-center justify-between gap-6 px-4 py-3">
       <div className="min-w-0">
         <div className="text-[13.5px]">{label}</div>
         {hint ? <div className="mt-0.5 text-[12px] text-muted-foreground">{hint}</div> : null}
@@ -142,6 +150,8 @@ export function SettingsDialog({
   onFolderCountChange,
   closeToTray,
   onCloseToTrayChange,
+  windowRoundedCorners,
+  onWindowRoundedCornersChange,
   attachmentPrefetch,
   onAttachmentPrefetchChange,
   attachmentPrefetchMaxMb,
@@ -156,6 +166,10 @@ export function SettingsDialog({
   onAutoReadChange,
   theme,
   onThemeChange,
+  lightTheme,
+  onLightThemeChange,
+  darkTheme,
+  onDarkThemeChange,
   darkHtmlBody,
   onDarkHtmlBodyChange,
   accounts,
@@ -267,12 +281,53 @@ export function SettingsDialog({
                       <SelectTrigger size="sm" className="h-8 w-[120px] text-[12.5px]" aria-label="界面主题">
                         <SelectValue />
                       </SelectTrigger>
+                      <SelectContent className="max-h-none">
+                        <SelectGroup>
+                          <SelectLabel>浅色</SelectLabel>
+                          <SelectItem value="default">系统</SelectItem>
+                          <SelectItem value="mist">雾青</SelectItem>
+                          <SelectItem value="warm">纯白</SelectItem>
+                          <SelectItem value="mono">黑白</SelectItem>
+                        </SelectGroup>
+                        <SelectGroup>
+                          <SelectLabel>深色</SelectLabel>
+                          <SelectItem value="graphite">系统</SelectItem>
+                          <SelectItem value="linear">Linear</SelectItem>
+                          <SelectItem value="raycast">Raycast</SelectItem>
+                          <SelectItem value="mono-dark">黑白</SelectItem>
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                  </Row>
+                  <Row label="默认浅色主题">
+                    <Select
+                      value={lightTheme}
+                      onValueChange={(value) => onLightThemeChange(value as LightThemeName)}
+                    >
+                      <SelectTrigger size="sm" className="h-8 w-[120px] text-[12.5px]" aria-label="默认浅色主题">
+                        <SelectValue />
+                      </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="default">浅色</SelectItem>
+                        <SelectItem value="default">系统</SelectItem>
                         <SelectItem value="mist">雾青</SelectItem>
                         <SelectItem value="warm">纯白</SelectItem>
                         <SelectItem value="mono">黑白</SelectItem>
-                        <SelectItem value="graphite">深色</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </Row>
+                  <Row label="默认深色主题">
+                    <Select
+                      value={darkTheme}
+                      onValueChange={(value) => onDarkThemeChange(value as DarkThemeName)}
+                    >
+                      <SelectTrigger size="sm" className="h-8 w-[120px] text-[12.5px]" aria-label="默认深色主题">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="graphite">系统</SelectItem>
+                        <SelectItem value="linear">Linear</SelectItem>
+                        <SelectItem value="raycast">Raycast</SelectItem>
+                        <SelectItem value="mono-dark">黑白</SelectItem>
                       </SelectContent>
                     </Select>
                   </Row>
@@ -399,12 +454,19 @@ export function SettingsDialog({
                     <Switch
                       label="深色邮件正文"
                       checked={darkHtmlBody}
-                      disabled={theme !== "graphite"}
+                      disabled={!isDarkTheme(theme)}
                       onChange={onDarkHtmlBodyChange}
                     />
                   </Row>
                 </Section>
                 <Section label="系统">
+                  <Row label="窗口圆角" hint="Windows 11 才有系统圆角；改动在下次启动窗口时生效">
+                    <Switch
+                      label="窗口圆角"
+                      checked={windowRoundedCorners}
+                      onChange={onWindowRoundedCornersChange}
+                    />
+                  </Row>
                   <Row label="关闭窗口时最小化到托盘">
                     <Switch
                       label="关闭窗口时最小化到托盘"

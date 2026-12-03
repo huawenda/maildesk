@@ -1082,7 +1082,7 @@ function GroupHeader({
           aria-expanded={!collapsed}
           title={collapsed ? "展开本组" : "收起本组"}
           className={cn(
-            "flex h-full w-full items-center gap-1 px-2 text-left text-[11.5px] font-semibold text-foreground/80 transition-colors",
+            "flex h-full w-full items-center gap-1 px-2 text-left text-[11.5px] font-semibold text-foreground transition-colors",
             // 紧凑视图是无底色的纯文字组头条（QQ 邮箱口径，2026-11-24 用户指定）；吸顶时必须实底，否则下方行会透上来
             floating ? "bg-card" : "bg-transparent hover:bg-row-hover",
             // 吸顶条自己补一根下缘线：静态组头那根挂在虚拟行容器上，吸顶条是另一个元素（2026-11-27）

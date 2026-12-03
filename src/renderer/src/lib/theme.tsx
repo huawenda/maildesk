@@ -1,3 +1,10 @@
+import type { ThemeName } from "@shared/types"
+
+/** 深色组：阅读器跟随主题、可启用「深色邮件正文」；浅色组保持白纸画布。 */
+const DARK_THEMES: readonly ThemeName[] = ["graphite", "linear", "raycast", "mono-dark"]
+
+export const isDarkTheme = (theme: ThemeName): boolean => DARK_THEMES.includes(theme)
+
 function toHex(color: string): string {
   const parts = color.match(/\d+(\.\d+)?/g)
   if (!parts || parts.length < 3) return color
@@ -11,7 +18,7 @@ function toHex(color: string): string {
 }
 
 /**
- * 只有浅色主题。窗口是自绘标题栏，启动时把 --background / --foreground 推给主进程，
+ * 窗口是自绘标题栏，切主题后把 --background / --foreground 推给主进程，
  * 避免缩放或最小化动画时露出异色底。
  */
 export function applyChrome(): void {

@@ -5,13 +5,13 @@ import { CH } from "@shared/channels"
 import { closeDb, openDb } from "./db"
 import { getSettings } from "./db/settings"
 import { registerIpc } from "./ipc"
+import { isDev } from "./env"
 import { initLogging } from "./log"
 import { runCapture } from "./dev/capture"
 import { runSelfTest } from "./dev/selftest"
 import { startSync, stopSync } from "./sync/manager"
 import { createTray, destroyTray, testNotify } from "./tray"
 
-const isDev = !app.isPackaged
 const CAPTURE_PATH = process.env.MAILDESK_CAPTURE
 
 // 开发期控制台里那条 "Electron Security Warning (Insecure Content-Security-Policy)"
@@ -95,19 +95,23 @@ function createWindow(): BrowserWindow {
     width: saved.width,
     height: saved.height
   }).workArea
-  const width = Math.min(Math.max(saved.width, 1000), area.width)
-  const height = Math.min(Math.max(saved.height, 640), area.height)
+  const width = Math.min(Math.max(saved.width, 1280), area.width)
+  const height = Math.min(Math.max(saved.height, 720), area.height)
   const x = saved.x === undefined ? undefined : Math.min(Math.max(saved.x, area.x), area.x + area.width - width)
   const y = saved.y === undefined ? undefined : Math.min(Math.max(saved.y, area.y), area.y + area.height - height)
+
+  // 圆角是建窗参数（Windows 11 才生效），运行时改不了，所以只在启动时读一次
+  const roundedCorners = getSettings().windowRoundedCorners
 
   const win = new BrowserWindow({
     width,
     height,
     x,
     y,
-    minWidth: 1000,
-    minHeight: 640,
+    minWidth: 1280,
+    minHeight: 720,
     show: false,
+    roundedCorners,
     // 首帧底色跟系统主题走：浅色用户不该在启动瞬间被闪一块深灰
     backgroundColor: "#F3F3F3",
     // 完全自绘标题栏：不要系统标题栏，也不要系统绘制的窗口按钮。
@@ -133,7 +137,7 @@ function createWindow(): BrowserWindow {
 
   // 开发期快捷键：应用菜单是 null（自绘标题栏），Chromium 的 F12 / Ctrl+Shift+I 默认也就不生效了。
   // 只在未打包时挂，正式包不给用户开 DevTools、也不给整页刷新（会丢当前选中/滚动位置）。
-  if (!app.isPackaged) {
+  if (isDev) {
     // 渲染进程里带 [maildesk] 前缀的诊断日志转发到终端（DevTools 之外也能看，排查布局循环用）
     win.webContents.on("console-message", (event) => {
       const text = String(event.message ?? "")

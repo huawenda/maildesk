@@ -211,7 +211,20 @@ export interface SearchOptions {
   scope?: "all" | "from" | "to" | "subject" | "body"
 }
 
-export type ThemeName = "default" | "mist" | "warm" | "mono" | "graphite"
+export type ThemeName =
+  | "default"
+  | "mist"
+  | "warm"
+  | "mono"
+  | "graphite"
+  | "linear"
+  | "raycast"
+  | "mono-dark"
+
+/** 浅色组：标题栏「切到浅色」与默认浅色设置只接受这四个 */
+export type LightThemeName = "default" | "mist" | "warm" | "mono"
+/** 深色组：标题栏「切到深色」与默认深色设置只接受这四个 */
+export type DarkThemeName = "graphite" | "linear" | "raycast" | "mono-dark"
 
 export interface Settings {
   density: Density
@@ -224,8 +237,13 @@ export interface Settings {
   remoteImages: boolean
   /** 选中邮件停留 1.5 秒后是否自动标为已读（默认开启） */
   autoRead: boolean
-  /** 界面主题：default = 冷灰浅色；mist = 雾青；warm = 纯白（Apple 系）；mono = 黑白（Vercel 系）；graphite = 深色外壳 */
+  /** 界面主题：浅色组 default = 冷灰浅色、mist = 雾青、warm = 纯白（Apple 系）、mono = 黑白（Vercel 系）；
+   *  深色组 graphite = 深色外壳、linear = Linear 系、raycast = Raycast 系、mono-dark = 黑白深色（Vercel 系） */
   theme: ThemeName
+  /** 标题栏一键切换时使用的浅色主题（浅色组四选一） */
+  lightTheme: LightThemeName
+  /** 标题栏一键切换时使用的深色主题（深色组四选一） */
+  darkTheme: DarkThemeName
   /** 深色主题下是否对白底 HTML 邮件套深色滤镜（默认关闭，实验性） */
   darkHtmlBody: boolean
   /** 标准视图是否显示第三行摘要（默认两行） */
@@ -240,6 +258,8 @@ export interface Settings {
   folderCount: "unread" | "total"
   /** 点窗口关闭键时最小化到托盘，而不是退出应用 */
   closeToTray: boolean
+  /** 窗口使用系统圆角（Windows 11 生效；只读于建窗时，改动需重启窗口） */
+  windowRoundedCorners: boolean
   /** 阅读器「适配宽度」：宽邮件按阅读区宽度整体等比缩小（默认关闭，保持原版式） */
   fitWidth: boolean
   /** 打开邮件后是否在后台静默预下载附件（默认开启，点保存时不用等） */

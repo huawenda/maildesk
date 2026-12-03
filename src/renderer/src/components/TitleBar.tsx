@@ -1,26 +1,13 @@
 import { useEffect, useState } from "react"
-import { SidebarSimple, Rows, ArrowsClockwise, Warning, Moon, Sun } from "@phosphor-icons/react"
+import { SidebarSimple, Rows, ListDashes, ArrowsClockwise, Warning, Moon, Sun } from "@phosphor-icons/react"
 import type { Density } from "@/App"
-import type { Account, ThemeName } from "@shared/types"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger
-} from "@/components/ui/dropdown-menu"
+import type { Account, DarkThemeName, LightThemeName, ThemeName } from "@shared/types"
 import { mail } from "@/lib/ipc"
+import { isDarkTheme } from "@/lib/theme"
 import { cn } from "@/lib/utils"
 import { AccountMenu } from "@/components/AccountMenu"
 import { DownloadsPopover } from "@/components/DownloadsPopover"
 import { TitleBarSearch, type SearchScope } from "@/components/TitleBarSearch"
-
-const densityOptions: { id: Density; label: string }[] = [
-  { id: "compact", label: "紧凑" },
-  { id: "standard", label: "标准" }
-]
 
 const CONTROL =
   "flex items-center justify-center text-muted-foreground transition-colors duration-[120ms] " +
@@ -91,6 +78,9 @@ interface TitleBarProps {
   onDensityChange: (density: Density) => void
   /** 界面主题；标题栏下载键右侧的深浅切换按钮直接改这一项 */
   theme: ThemeName
+  /** 一键切换时落到哪个浅色 / 深色主题（设置 → 外观 → 主题 可改） */
+  lightTheme: LightThemeName
+  darkTheme: DarkThemeName
   onThemeChange: (theme: ThemeName) => void
   /** 侧栏收起时，把同步/错误状态放到标题栏，避免进度完全不可见 */
   syncing?: boolean
@@ -120,6 +110,8 @@ export function TitleBar({
   density,
   onDensityChange,
   theme,
+  lightTheme,
+  darkTheme,
   onThemeChange,
   syncing = false,
   syncError = false,
@@ -170,24 +162,15 @@ export function TitleBar({
           <SidebarSimple className="size-4" />
         </button>
 
-        <DropdownMenu open={openLayer === "density"} onOpenChange={layerOnOpenChange("density")}>
-          <DropdownMenuTrigger asChild>
-            <button type="button" title="列表视图" aria-label="列表视图" className={ICON_BUTTON}>
-              <Rows className="size-4" />
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-36">
-            <DropdownMenuLabel className="px-3 pt-1 pb-2 text-[12.5px] font-semibold">视图</DropdownMenuLabel>
-            <DropdownMenuSeparator className="-mx-1 mt-0 mb-2" />
-            <DropdownMenuRadioGroup value={density} onValueChange={(value) => onDensityChange(value as Density)}>
-              {densityOptions.map((option) => (
-                <DropdownMenuRadioItem key={option.id} value={option.id} className="text-[13px]">
-                  {option.label}
-                </DropdownMenuRadioItem>
-              ))}
-            </DropdownMenuRadioGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <button
+          type="button"
+          onClick={() => onDensityChange(density === "compact" ? "standard" : "compact")}
+          title={density === "compact" ? "切换到标准视图" : "切换到紧凑视图"}
+          aria-label={density === "compact" ? "切换到标准视图" : "切换到紧凑视图"}
+          className={ICON_BUTTON}
+        >
+          {density === "compact" ? <Rows className="size-4" /> : <ListDashes className="size-4" />}
+        </button>
 
         {/* 中间常驻搜索胶囊：相对整条标题栏居中（不是相对剩余空间），其余空间仍是拖动区 */}
         <div className="h-full flex-1" />
@@ -220,12 +203,12 @@ export function TitleBar({
 
         <button
           type="button"
-          onClick={() => onThemeChange(theme === "graphite" ? "default" : "graphite")}
-          title={theme === "graphite" ? "切换到浅色主题" : "切换到深色主题"}
-          aria-label={theme === "graphite" ? "切换到浅色主题" : "切换到深色主题"}
+          onClick={() => onThemeChange(isDarkTheme(theme) ? lightTheme : darkTheme)}
+          title={isDarkTheme(theme) ? "切换到浅色主题" : "切换到深色主题"}
+          aria-label={isDarkTheme(theme) ? "切换到浅色主题" : "切换到深色主题"}
           className={ICON_BUTTON}
         >
-          {theme === "graphite" ? <Sun className="size-4" /> : <Moon className="size-4" />}
+          {isDarkTheme(theme) ? <Sun className="size-4" /> : <Moon className="size-4" />}
         </button>
 
         <div className="mx-1 h-4 w-px bg-border" />

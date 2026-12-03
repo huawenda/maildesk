@@ -222,9 +222,9 @@
   --ink-faint: #6b6b6b;
   --dot-read: #c4c4c4;
   --row-hover: #f2f2f2;
-  --row-selected: #ededed;
+  --row-selected: #e4e4e4;
   --nav-hover: #f0f0f0;
-  --nav-selected: #ededed;
+  --nav-selected: #e4e4e4;
   --nav-count-active: #171717;
   --input: #d9d9d9;
   --ring: #171717;
@@ -258,13 +258,124 @@
   --ink-read: #a8adb4;
   --ink-faint: #8f949c;
   --dot-read: #565b63;
-  --row-hover: #272a30;
+  --row-hover: #2a2d33;
   --row-selected: #2d3a55;
   --nav-hover: #25272c;
   --nav-selected: #2d3a55;
   --nav-count-active: #8fb0ff;
   --input: #3a3e45;
   --ring: #6e97f5;
+}
+
+/* 永夜 · Linear（深色组）：近黑偏蓝画布 + 四级 surface，单色薰衣草蓝；
+   列表与阅读器跟随主题，邮件正文 iframe 仍按源版式渲染。 */
+:root[data-theme="linear"] {
+  color-scheme: dark;
+  --background: #010102;
+  --foreground: #f7f8f8;
+  --card: #0f1011;
+  --card-foreground: #f7f8f8;
+  --popover: #141516;
+  --popover-foreground: #f7f8f8;
+  --primary: #5e6ad2;
+  --primary-foreground: #ffffff;
+  --secondary: #18191a;
+  --secondary-foreground: #f7f8f8;
+  --muted: #1d1f24;
+  --muted-foreground: #8a8f98;
+  --accent: #24262c;
+  --accent-foreground: #f7f8f8;
+  --destructive: #e5484d;
+  --destructive-foreground: #ffffff;
+  --success: #27a644;
+  --warning: #d6a94a;
+  --border: #23252a;
+  --table-line: #1b1d20;
+  --row-line: #1b1d20;
+  --ink-read: #9ba0a8;
+  --ink-faint: #7f858d;
+  --dot-read: #4a4e57;
+  --row-hover: #1b1d21;
+  --row-selected: #232742;
+  --nav-hover: #111213;
+  --nav-selected: #232742;
+  --nav-count-active: #8f9bf0;
+  --input: #2a2d33;
+  --ring: #5e6ad2;
+}
+
+/* 命令面板 · Raycast（深色组）：纯近黑画布 + 白色主按钮，彩色只给图标；
+   列表与阅读器跟随主题，邮件正文 iframe 仍按源版式渲染。 */
+:root[data-theme="raycast"] {
+  color-scheme: dark;
+  --background: #07080a;
+  --foreground: #f4f4f6;
+  --card: #0d0d0d;
+  --card-foreground: #f4f4f6;
+  --popover: #101111;
+  --popover-foreground: #f4f4f6;
+  --primary: #ffffff;
+  --primary-foreground: #0d0d0d;
+  --secondary: #151618;
+  --secondary-foreground: #f4f4f6;
+  --muted: #1a1b1d;
+  --muted-foreground: #9c9c9d;
+  --accent: #1e2023;
+  --accent-foreground: #f4f4f6;
+  --destructive: #ff6161;
+  --destructive-foreground: #0d0d0d;
+  --success: #59d499;
+  --warning: #ffc533;
+  --border: #242728;
+  --table-line: #1a1c1d;
+  --row-line: #1a1c1d;
+  --ink-read: #9c9c9d;
+  --ink-faint: #7c7d7e;
+  --dot-read: #4a4b4d;
+  --row-hover: #191b1d;
+  --row-selected: #23262a;
+  --nav-hover: #101111;
+  --nav-selected: #1f2124;
+  --nav-count-active: #ffffff;
+  --input: #2a2c2e;
+  --ring: #ffffff;
+}
+
+/* 黑白 · Vercel 深色（深色组）：mono 的墨阶镜像，交互色不带色相；
+   列表与阅读器跟随主题，邮件正文 iframe 仍按源版式渲染。 */
+:root[data-theme="mono-dark"] {
+  color-scheme: dark;
+  --background: #000000;
+  --foreground: #ededed;
+  --card: #0a0a0a;
+  --card-foreground: #ededed;
+  --popover: #111111;
+  --popover-foreground: #ededed;
+  --primary: #ededed;
+  --primary-foreground: #0a0a0a;
+  --secondary: #1a1a1a;
+  --secondary-foreground: #ededed;
+  --muted: #1b1b1b;
+  --muted-foreground: #a1a1a1;
+  --accent: #1f1f1f;
+  --accent-foreground: #ededed;
+  --destructive: #ff5c5c;
+  --destructive-foreground: #0a0a0a;
+  --success: #4fbf8f;
+  --warning: #d6a94a;
+  --border: #2a2a2a;
+  --table-line: #1f1f1f;
+  --row-line: #1f1f1f;
+  --ink-read: #a1a1a1;
+  --ink-faint: #8a8a8a;
+  --dot-read: #4d4d4d;
+  --row-hover: #1a1a1a;
+  --row-selected: #262626;
+  --nav-hover: #111111;
+  --nav-selected: #262626;
+  --nav-count-active: #ededed;
+  --input: #333333;
+  --ring: #ededed;
 }
 
 /* 深色下阅读器跟随主题：页头/画布/文字用深色 token；

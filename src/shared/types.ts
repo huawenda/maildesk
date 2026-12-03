@@ -211,6 +211,8 @@ export interface SearchOptions {
   scope?: "all" | "from" | "to" | "subject" | "body"
 }
 
+export type ThemeName = "default" | "mist" | "warm" | "mono" | "graphite"
+
 export interface Settings {
   density: Density
   sidebarCollapsed: boolean
@@ -222,8 +224,8 @@ export interface Settings {
   remoteImages: boolean
   /** 选中邮件停留 1.5 秒后是否自动标为已读（默认开启） */
   autoRead: boolean
-  /** 界面主题：default = 冷灰浅色；graphite = 深色外壳 + 白色阅读纸面 */
-  theme: "default" | "graphite"
+  /** 界面主题：default = 冷灰浅色；mist = 雾青；warm = 纯白（Apple 系）；mono = 黑白（Vercel 系）；graphite = 深色外壳 */
+  theme: ThemeName
   /** 深色主题下是否对白底 HTML 邮件套深色滤镜（默认关闭，实验性） */
   darkHtmlBody: boolean
   /** 标准视图是否显示第三行摘要（默认两行） */

@@ -26,6 +26,7 @@ function DialogContent({
   blockOutsideClose = false,
   dimmed = false,
   onInteractOutside,
+  onOpenAutoFocus,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
@@ -35,6 +36,11 @@ function DialogContent({
   dimmed?: boolean
 }) {
   const [element, setElement] = React.useState<HTMLDivElement | null>(null)
+  const contentRef = React.useRef<HTMLDivElement | null>(null)
+  const setContentRef = React.useCallback((node: HTMLDivElement | null) => {
+    contentRef.current = node
+    setElement(node)
+  }, [])
 
   // 居中弹窗按整数像素定位：top/left 直接取整，不用 translate(-50%)。
   // 半像素位置会让 1px 标题线被抗锯齿摊成两行（账户 vs 设置），窗口缩放或内容改高时重算。
@@ -67,7 +73,7 @@ function DialogContent({
     <DialogPortal>
       <DialogOverlay className={dimmed ? "bg-foreground/[0.08] backdrop-blur-[3px]" : undefined} />
       <DialogPrimitive.Content
-        ref={setElement}
+        ref={setContentRef}
         data-slot="dialog-content"
         className={cn(
           "fixed left-1/2 top-1/2 z-50 flex max-h-[86vh] w-[min(560px,calc(100vw-48px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden",
@@ -75,6 +81,17 @@ function DialogContent({
           className
         )}
         {...props}
+        tabIndex={-1}
+        onOpenAutoFocus={(event) => {
+          if (onOpenAutoFocus) {
+            onOpenAutoFocus(event)
+            return
+          }
+          // 默认把焦点放到弹层容器本身（outline-none），而不是第一个可聚焦项：
+          // 否则鼠标打开弹层时，第一项会立刻出现一圈焦点描边。
+          event.preventDefault()
+          contentRef.current?.focus()
+        }}
         onInteractOutside={(event) => {
           onInteractOutside?.(event)
           if (blockOutsideClose) event.preventDefault()

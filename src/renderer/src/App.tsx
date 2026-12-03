@@ -146,11 +146,11 @@ export default function App() {
     saveError
   } = useSettings()
 
-  // 主题只切换外壳/列表/弹窗的 token；阅读器用 .reader-paper 保持白纸配色
+  // 主题只切换外壳/列表/弹窗的 token；body 与列表画布始终用 --card 保持可读
   useLayoutEffect(() => {
     const root = document.documentElement
-    if (theme === "graphite") root.dataset.theme = "graphite"
-    else delete root.dataset.theme
+    if (theme === "default") delete root.dataset.theme
+    else root.dataset.theme = theme
   }, [theme])
 
   const peek = useSidebarPeek(collapsed)
@@ -1271,6 +1271,7 @@ export default function App() {
         }}
         onManageMailbox={() => setMailboxOpen(true)}
         onOpenArchive={() => setArchiveOpen(true)}
+        onOpenSettings={() => setSettingsOpen(true)}
         collapsed={collapsed}
         onToggleCollapsed={toggleSidebar}
         syncing={syncing}
@@ -1285,6 +1286,8 @@ export default function App() {
         searchFocusToken={search.focusToken}
         density={density}
         onDensityChange={setDensity}
+        theme={theme}
+        onThemeChange={setTheme}
       />
       <div className="relative flex min-h-0 flex-1">
         {/* 侧栏 = gap（只占位）+ 绝对定位面板（2026-11-27，对齐 shadcn Peek & Pin / OpenCode）：

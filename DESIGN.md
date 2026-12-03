@@ -355,13 +355,16 @@ MailDesk 是一个 Windows 单平台的 IMAP 邮件客户端，设计目标是�
 ### 主题
 
 - **浅色（默认）**：本文件的颜色 token 即浅色主题（冷灰外壳 + 纯白纸面）。
+- **雾青**：`globals.css` 的 `:root[data-theme="mist"]` 覆盖同一批语义 token：近白冷壳、墨青文字、深青主色、青灰 hairline；**列表与阅读器画布仍是 `{colors.card}` 纯白**，正文 iframe 不改。
+- **纯白**：`globals.css` 的 `:root[data-theme="warm"]`（内部 id 沿用 `warm`）覆盖同一批语义 token：羊皮纸灰外壳、近黑墨、单一 Action Blue `#0066CC`；**列表与阅读器画布仍是 `{colors.card}` 纯白**，正文 iframe 不改，只有外壳与交互色变化。
+- **黑白**：`globals.css` 的 `:root[data-theme="mono"]` 覆盖同一批语义 token：近白外壳、近黑墨、近黑主色、中性灰选中；**列表与阅读器画布仍是 `{colors.card}` 纯白**，正文 iframe 不改。
 - **深色**：`globals.css` 的 `:root[data-theme="graphite"]` 覆盖同一批语义 token（深色外壳 / 列表 / 阅读器 / 弹窗，蓝色提亮）；组件不感知主题，不写 `dark:` 分支。
 - **邮件正文**：iframe 里的正文默认按源邮件版式渲染（可能是白底、彩色底或深色底）。深色主题下可打开 **「深色邮件正文」**（默认关闭）：逐元素覆盖浅色背景/边框与文字，**图片、背景图与视频保持原样**，不整页反色、不做滤镜；覆盖用的底色取 `{colors.card}`，与阅读器画布同色，不能写死更深/更浅的一档。这是唯一允许的正文深色化例外。
 
 交互色基本只有一套：列表/菜单/按钮的 hover `{colors.row-hover}`、选中 `{colors.row-selected}`；**侧栏文件夹项是唯一例外**——hover 用中性灰 `{colors.nav-hover}`（`#E9E9E9`，2026-11-27 用户要求：灰底上 `#F2F4F7` 既几乎看不出又偏蓝），选中仍取 `{colors.nav-selected}`（= row-selected）。标题栏里的图标键例外，用 `{colors.foreground}/10`。
 
 **Key Characteristics:**
-- 两套主题：默认（冷灰浅色）与深色（深色外壳 / 列表 / 阅读器）；邮件正文 iframe 始终按源邮件版式渲染，不做反色
+- 五套主题：浅色（冷灰外壳）、雾青（近白冷壳 + 深青主色，阅读画布仍为白）、纯白（Apple 系：羊皮纸灰外壳 + 单一蓝）、黑白（Vercel 系：近白外壳 + 近黑单色）与深色（深色外壳 / 列表 / 阅读器）；三款浅色主题的阅读画布均为白；邮件正文 iframe 始终按源邮件版式渲染，不做反色
 - 两档线条，禁止在 `border-border` 上套透明度分档
 - 已读/未读先靠字重（400/600），再用实色 ink 阶梯压暗（不用透明度）
 - 选中行文字不变白，只换底色
@@ -464,7 +467,7 @@ MailDesk 是一个 Windows 单平台的 IMAP 邮件客户端，设计目标是�
 ### 阅读器
 - 主题 22/30，发件人区左侧 32px 头像，右侧两行：姓名 + 图标组 / 邮箱 + 完整时间。图标组最后一个是「该发件人的全部邮件」右侧 320px 抽屉。
 - 标签 chip（`primary/15` 底 + 主色字，20px 胶囊）与附件卡片（36px 白底文件卡片：1px 结构线 + 主色淡底图标块 + 文件名/大小两行）同一行 `flex-wrap`，标签在前、附件在后；附件超过 3 个折叠成同高的虚线「+N 个附件」。附件双击打开、右键菜单（单击不动作）。
-- 正文在 iframe 里按原版式渲染：默认不缩放、不压宽、不套白纸卡片；超宽内容交给阅读区原生横向滚动条（6px 细条，常显）。正文工具条的「适配宽度」开关打开时例外：宽邮件按阅读区宽度等比缩小（iframe `transform: scale`），关闭即回到原版式。
+- 正文在 iframe 里按原版式渲染：默认不缩放、不压宽、不套白纸卡片；超宽内容交给阅读区原生横向滚动条（6px 细条，常显）。发件人行右侧一级图标组的「适配宽度」开关打开时例外：宽邮件按阅读区宽度等比缩小（iframe `transform: scale`），关闭即回到原版式。
 
 ### 弹窗与浮层
 - 弹窗 560 宽、`{rounded.xl}`、`{colors.popover}` 底、`border` 外框、`elevation-dialog`，头部 48px + `border-b {colors.table-line}`，底部按钮条 `border-t`。
@@ -493,7 +496,7 @@ MailDesk 是一个 Windows 单平台的 IMAP 邮件客户端，设计目标是�
 - 不要给弹窗加暗色遮罩或 blur（例外：首次无账户的强制添加流程用 `dimmed`）。
 - 不要把选中行文字改成白色，也不要给已读行加新的颜色（只调深浅：`ink-read` / `ink-faint` 两个 token）。
 - 不要用透明度做已读压暗或线条分档（`foreground/65`、`border-border/60` 这类）——叠在 hover / 选中底色上会二次合成。
-- 不要用 `transform: scale()` 或 `zoom` 去「适配」邮件正文（唯一例外：正文工具条显式打开的 `fitWidth`，用 iframe `transform: scale` 等比缩小）。
+- 不要用 `transform: scale()` 或 `zoom` 去「适配」邮件正文（唯一例外：发件人行右侧一级图标组显式打开的 `fitWidth`，用 iframe `transform: scale` 等比缩小）。
 - 不要在标题栏放列表标题、未读数、设置齿轮；设置入口只在侧栏底部。
 - 不要给 `td/th` 加 padding、不要全局 `* { max-width: 100% }` 压窄邮件表格。
 - 不要恢复 50px 折叠图标栏：侧栏收起就是整块隐藏。

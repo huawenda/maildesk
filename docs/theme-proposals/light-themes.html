@@ -1,0 +1,1345 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>MailDesk · 浅色主题提案</title>
+<style>
+  :root {
+    --page-bg: #eef1f3;
+    --page-card: #ffffff;
+    --page-ink: #1b2026;
+    --page-muted: #69727b;
+    --page-line: #dde2e7;
+    --page-primary: #2b5fd9;
+    --sans: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--page-bg);
+    color: var(--page-ink);
+    font-family: var(--sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: inherit; }
+  .page {
+    width: min(1320px, calc(100% - 48px));
+    margin: 0 auto;
+    padding: 40px 0 72px;
+  }
+  .masthead {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 32px;
+    padding-bottom: 28px;
+    border-bottom: 1px solid var(--page-line);
+  }
+  .eyebrow {
+    margin: 0 0 10px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--page-muted);
+  }
+  h1 {
+    margin: 0;
+    font-size: 34px;
+    line-height: 1.18;
+    letter-spacing: -0.02em;
+    font-weight: 650;
+  }
+  .lede {
+    max-width: 760px;
+    margin: 14px 0 0;
+    font-size: 14px;
+    line-height: 1.7;
+    color: var(--page-muted);
+  }
+  .jump {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: flex-end;
+  }
+  .jump a {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 30px;
+    padding: 0 12px;
+    border: 1px solid var(--page-line);
+    border-radius: 999px;
+    background: #fff;
+    text-decoration: none;
+    font-size: 12px;
+    color: var(--page-muted);
+    white-space: nowrap;
+  }
+  .jump a:hover { border-color: #b9c2cb; color: var(--page-ink); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+
+  .verdict {
+    display: grid;
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+    gap: 18px;
+    margin-top: 28px;
+  }
+  .verdict-card {
+    background: var(--page-card);
+    border: 1px solid var(--page-line);
+    border-radius: 14px;
+    padding: 20px 22px;
+  }
+  .verdict-card h2 {
+    margin: 0 0 8px;
+    font-size: 15px;
+    letter-spacing: -0.01em;
+  }
+  .verdict-card p {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.7;
+    color: var(--page-muted);
+  }
+  .verdict-card strong { color: var(--page-ink); font-weight: 600; }
+  .verdict-list {
+    display: grid;
+    gap: 9px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .verdict-list li {
+    display: flex;
+    gap: 9px;
+    font-size: 12.5px;
+    line-height: 1.55;
+    color: var(--page-muted);
+  }
+  .verdict-list li::before {
+    content: "";
+    flex: none;
+    width: 5px;
+    height: 5px;
+    margin-top: 7px;
+    border-radius: 50%;
+    background: #9aa5ae;
+  }
+
+  .theme {
+    margin-top: 48px;
+  }
+  .theme-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 24px;
+    margin-bottom: 16px;
+  }
+  .theme-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .theme-index {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+    background: #1b2026;
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+  .theme h2 {
+    margin: 0;
+    font-size: 22px;
+    letter-spacing: -0.02em;
+  }
+  .theme-sub {
+    margin: 2px 0 0;
+    font-size: 12px;
+    color: var(--page-muted);
+  }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    height: 22px;
+    padding: 0 9px;
+    border-radius: 999px;
+    background: #e5f2ef;
+    color: #0f6b70;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+  }
+  .inspiration {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    justify-content: flex-end;
+    padding-top: 4px;
+  }
+  .inspiration span {
+    display: inline-flex;
+    height: 24px;
+    align-items: center;
+    padding: 0 9px;
+    border-radius: 6px;
+    background: #fff;
+    border: 1px solid var(--page-line);
+    font-size: 10.5px;
+    color: var(--page-muted);
+  }
+
+  .theme-meta {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 360px;
+    gap: 14px;
+    margin-bottom: 16px;
+  }
+  .swatches {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 8px;
+    background: #fff;
+    border: 1px solid var(--page-line);
+    border-radius: 12px;
+    padding: 10px;
+  }
+  .swatch {
+    min-width: 0;
+  }
+  .swatch i {
+    display: block;
+    height: 38px;
+    border-radius: 7px;
+    border: 1px solid rgba(20, 25, 30, 0.08);
+  }
+  .swatch b {
+    display: block;
+    margin-top: 6px;
+    font-size: 10px;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .swatch code {
+    display: block;
+    margin-top: 1px;
+    font-family: ui-monospace, "Cascadia Code", monospace;
+    font-size: 9.5px;
+    color: var(--page-muted);
+    text-transform: uppercase;
+  }
+  .notes {
+    background: #fff;
+    border: 1px solid var(--page-line);
+    border-radius: 12px;
+    padding: 13px 16px;
+  }
+  .notes p {
+    margin: 0;
+    font-size: 11.5px;
+    line-height: 1.65;
+    color: var(--page-muted);
+  }
+  .notes p + p { margin-top: 7px; }
+  .notes strong { color: var(--page-ink); font-weight: 600; }
+
+  /* ---------- MailDesk mock ---------- */
+  .mock {
+    --bg: #fafbfb;
+    --card: #ffffff;
+    --ink: #0f2b33;
+    --muted: #51676d;
+    --faint: #86989c;
+    --primary: #0f6b70;
+    --primary-soft: #dceceb;
+    --hover: #eef3f3;
+    --selected: #dceceb;
+    --nav-hover: #e7eeee;
+    --border: #d9e1e1;
+    --line: #e9efef;
+    --popover: #ffffff;
+    border-radius: 14px;
+    overflow: hidden;
+    border: 1px solid #cfd7dc;
+    background: var(--card);
+    box-shadow: 0 12px 36px -18px rgba(22, 40, 48, 0.35), 0 2px 6px rgba(22, 40, 48, 0.06);
+    font-size: 12px;
+    color: var(--ink);
+  }
+  .theme-2 .mock {
+    --bg: #f4f7fb;
+    --card: #ffffff;
+    --ink: #16222e;
+    --muted: #536575;
+    --faint: #8796a6;
+    --primary: #2563eb;
+    --primary-soft: #dfeaff;
+    --hover: #edf3fa;
+    --selected: #e0eaff;
+    --nav-hover: #e8eff7;
+    --border: #dbe4ee;
+    --line: #eaf0f7;
+    --popover: #ffffff;
+  }
+  .theme-3 .mock {
+    --bg: #f6f6f9;
+    --card: #ffffff;
+    --ink: #17181c;
+    --muted: #5e626b;
+    --faint: #8b8f99;
+    --primary: #5e6ad2;
+    --primary-soft: #e9eafc;
+    --hover: #f1f1f6;
+    --selected: #e9eafc;
+    --nav-hover: #ebebf2;
+    --border: #e2e2e9;
+    --line: #eeeef3;
+    --popover: #ffffff;
+  }
+  .theme-4 .mock {
+    --bg: #faf9f5;
+    --card: #ffffff;
+    --ink: #141413;
+    --muted: #6c6a64;
+    --faint: #8e8b82;
+    --primary: #cc785c;
+    --primary-soft: #f2e2d9;
+    --hover: #f5f0e8;
+    --selected: #efe3d8;
+    --nav-hover: #f1ebe2;
+    --border: #e6dfd8;
+    --line: #ebe6df;
+    --popover: #fffdf9;
+  }
+  .theme-5 .mock {
+    --bg: #f5f5f7;
+    --card: #ffffff;
+    --ink: #1d1d1f;
+    --muted: #6e6e73;
+    --faint: #86868b;
+    --primary: #0066cc;
+    --primary-soft: #e5eefb;
+    --hover: #f0f0f3;
+    --selected: #e8f0fb;
+    --nav-hover: #ececf0;
+    --border: #e0e0e0;
+    --line: #f0f0f0;
+    --popover: #ffffff;
+  }
+  .theme-6 .mock {
+    --bg: #fafafa;
+    --card: #ffffff;
+    --ink: #171717;
+    --muted: #666666;
+    --faint: #8f8f8f;
+    --primary: #171717;
+    --primary-soft: #ededed;
+    --hover: #f2f2f2;
+    --selected: #ededed;
+    --nav-hover: #f0f0f0;
+    --border: #d9d9d9;
+    --line: #e6e6e6;
+    --popover: #ffffff;
+  }
+
+  .tb {
+    display: flex;
+    align-items: center;
+    height: 36px;
+    background: var(--bg);
+    padding: 0 8px;
+    gap: 4px;
+  }
+  .tb-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 6px;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1;
+  }
+  .tb-btn.on { background: var(--hover); color: var(--ink); }
+  .tb-spacer { flex: 1; }
+  .tb-search {
+    display: flex;
+    align-items: center;
+    height: 24px;
+    width: 340px;
+    max-width: 42%;
+    padding: 0 8px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--faint);
+    font-size: 10.5px;
+    gap: 6px;
+  }
+  .tb-search .scope { color: var(--muted); }
+  .tb-search .sep { width: 1px; height: 12px; background: var(--border); }
+  .tb-sep { width: 1px; height: 16px; background: var(--border); margin: 0 3px; }
+  .tb-win { display: flex; }
+  .tb-win .tb-btn { width: 38px; border-radius: 0; font-size: 11px; }
+
+  .app { display: flex; height: 548px; }
+  .side {
+    width: 194px;
+    flex: none;
+    background: var(--bg);
+    border-right: 1px solid var(--line);
+    padding: 10px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .acct {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 3px 6px 9px;
+    font-size: 10.5px;
+    color: var(--muted);
+  }
+  .acct .tri { margin-left: auto; color: var(--faint); font-size: 9px; }
+  .nav {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 27px;
+    padding: 0 8px;
+    border-radius: 6px;
+    color: var(--ink);
+    font-size: 11.5px;
+  }
+  .nav .ico { width: 14px; text-align: center; color: var(--muted); font-size: 12px; }
+  .nav .count { margin-left: auto; font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .nav.sel { background: var(--selected); }
+  .nav.sel .ico { color: var(--primary); }
+  .nav.sel .count { color: var(--primary); font-weight: 600; }
+  .nav:hover:not(.sel) { background: var(--nav-hover); }
+  .side .gap { height: 8px; }
+  .side .group {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 25px;
+    padding: 0 8px;
+    color: var(--muted);
+    font-size: 10.5px;
+  }
+  .side .group .plus { margin-left: auto; color: var(--faint); }
+  .sub .nav { padding-left: 24px; }
+  .side-bottom { margin-top: auto; padding-top: 8px; }
+  .side-bottom .nav { height: 25px; color: var(--muted); font-size: 10.5px; }
+
+  .list {
+    width: 334px;
+    flex: none;
+    background: var(--card);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .list-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 42px;
+    padding: 0 12px;
+    border-bottom: 1px solid var(--line);
+  }
+  .folder-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 26px;
+    padding: 0 12px;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    font-weight: 600;
+    font-size: 12.5px;
+  }
+  .folder-pill .count { color: var(--muted); font-weight: 500; font-size: 10.5px; }
+  .folder-pill .caret { color: var(--muted); font-size: 9px; margin-left: 2px; }
+  .col-head {
+    display: flex;
+    align-items: center;
+    height: 27px;
+    padding: 0 12px;
+    border-bottom: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 10px;
+  }
+  .col-head .c1 { width: 20px; }
+  .col-head .c2 { width: 66px; }
+  .col-head .c3 { flex: 1; }
+  .col-head .c4 { width: 62px; text-align: right; }
+  .col-head .c5 { width: 44px; text-align: right; }
+  .rows { overflow: hidden; }
+  .group-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 25px;
+    padding: 0 12px;
+    background: var(--hover);
+    border-bottom: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 10px;
+    font-weight: 600;
+  }
+  .group-row .caret { font-size: 8px; color: var(--faint); }
+  .row {
+    display: flex;
+    align-items: center;
+    height: 50px;
+    padding: 0 12px;
+    border-bottom: 1px solid var(--line);
+    min-width: 0;
+  }
+  .row.sel { background: var(--selected); }
+  .row:hover:not(.sel) { background: var(--hover); }
+  .row .r1 { width: 20px; display: flex; align-items: center; }
+  .row .unread { width: 6px; height: 6px; border-radius: 50%; background: var(--primary); }
+  .row .r2 {
+    width: 66px;
+    flex: none;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .row .r3 { flex: 1; min-width: 0; padding: 0 6px; }
+  .row .subject {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .row .snippet {
+    margin-top: 3px;
+    font-size: 9.5px;
+    color: var(--muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .row .r4 {
+    width: 62px;
+    text-align: right;
+    font-size: 9.5px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .row .r5 {
+    width: 44px;
+    text-align: right;
+    font-size: 9.5px;
+    color: var(--faint);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Reader stays the same in every theme */
+  .reader {
+    flex: 1;
+    min-width: 0;
+    background: #fff;
+    color: #16181b;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .reader-top {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 34px;
+    padding: 0 14px;
+    border-bottom: 1px solid #eef0f3;
+    color: #6b727a;
+    font-size: 10px;
+  }
+  .reader-top .spacer { flex: 1; }
+  .reader-top .tool {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 5px;
+    color: #6b727a;
+    font-size: 12px;
+  }
+  .reader-top .tool.active { color: #2b5fd9; background: #eef2fd; }
+  .reader-body {
+    flex: 1;
+    padding: 20px 26px;
+    overflow: hidden;
+  }
+  .subject {
+    margin: 0;
+    font-size: 19px;
+    line-height: 1.4;
+    letter-spacing: -0.01em;
+    font-weight: 650;
+    color: #16181b;
+  }
+  .sender {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 14px;
+  }
+  .avatar {
+    width: 30px;
+    height: 30px;
+    flex: none;
+    border-radius: 50%;
+    background: #dceceb;
+    color: #0f6b70;
+    font-size: 11px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .sender .meta { min-width: 0; }
+  .sender .name { font-size: 12px; font-weight: 600; color: #16181b; }
+  .sender .mail {
+    margin-top: 2px;
+    font-size: 10.5px;
+    color: #5b6169;
+    font-variant-numeric: tabular-nums;
+  }
+  .sender .date { margin-left: auto; font-size: 10px; color: #7b828a; font-variant-numeric: tabular-nums; }
+  .chips { display: flex; gap: 7px; margin-top: 14px; flex-wrap: wrap; }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 30px;
+    padding: 0 9px;
+    border: 1px solid #e3e6ea;
+    border-radius: 8px;
+    background: #fff;
+    font-size: 10px;
+    color: #16181b;
+  }
+  .chip .ficon {
+    width: 18px;
+    height: 18px;
+    border-radius: 4px;
+    background: #eef2fd;
+    color: #2b5fd9;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10px;
+  }
+  .chip .size { font-size: 9px; color: #7b828a; }
+  .body-copy {
+    margin-top: 18px;
+    font-size: 12px;
+    line-height: 1.85;
+    color: #242424;
+  }
+  .body-copy p { margin: 0 0 10px; }
+  .body-copy b { font-weight: 600; }
+  .body-table {
+    width: 100%;
+    margin-top: 12px;
+    border-collapse: collapse;
+    font-size: 10.5px;
+    color: #242424;
+  }
+  .body-table th,
+  .body-table td {
+    border: 1px solid #d9dde3;
+    padding: 6px 8px;
+    text-align: left;
+  }
+  .body-table th { background: #f4f6f8; font-weight: 600; }
+  .body-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .shot {
+    margin-top: 14px;
+    height: 90px;
+    border: 1px solid #e3e6ea;
+    border-radius: 8px;
+    background:
+      linear-gradient(135deg, #f7f9fb 0%, #eef3f7 50%, #f9fbfc 100%);
+    position: relative;
+    overflow: hidden;
+  }
+  .shot::before {
+    content: "";
+    position: absolute;
+    left: 14px;
+    top: 14px;
+    width: 42%;
+    height: 8px;
+    border-radius: 4px;
+    background: #d8e1e9;
+    box-shadow: 0 16px 0 #e3eaf0, 0 32px 0 #e3eaf0;
+  }
+  .shot::after {
+    content: "";
+    position: absolute;
+    right: 16px;
+    top: 14px;
+    width: 34%;
+    height: 62px;
+    border-radius: 6px;
+    background: repeating-linear-gradient(0deg, #edf3f8 0 7px, #f8fbfd 7px 14px);
+    border: 1px solid #e3ebf1;
+  }
+  .reader-foot {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 30px;
+    border-top: 1px solid #eef0f3;
+    padding: 0 14px;
+    color: #7b828a;
+    font-size: 9.5px;
+  }
+  .reader-foot .stay {
+    margin-left: auto;
+    color: #8a9199;
+  }
+
+  .theme-foot {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    margin-top: 12px;
+  }
+  .theme-foot div {
+    background: #fff;
+    border: 1px solid var(--page-line);
+    border-radius: 10px;
+    padding: 10px 12px;
+    font-size: 11px;
+    line-height: 1.55;
+    color: var(--page-muted);
+  }
+  .theme-foot b { display: block; margin-bottom: 2px; color: var(--page-ink); font-size: 11px; font-weight: 600; }
+
+  .next {
+    margin-top: 52px;
+    padding: 22px 24px;
+    background: #1b2026;
+    color: #f2f5f7;
+    border-radius: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 24px;
+  }
+  .next h2 { margin: 0 0 5px; font-size: 15px; }
+  .next p { margin: 0; font-size: 12px; line-height: 1.6; color: #aab3bc; max-width: 720px; }
+  .next .step {
+    flex: none;
+    font-size: 11px;
+    color: #cfd7dd;
+    border: 1px solid #3c444c;
+    border-radius: 999px;
+    padding: 7px 12px;
+    white-space: nowrap;
+  }
+
+  @media (max-width: 1120px) {
+    .masthead { flex-direction: column; align-items: flex-start; }
+    .jump { justify-content: flex-start; }
+    .verdict { grid-template-columns: 1fr; }
+    .theme-meta { grid-template-columns: 1fr; }
+    .theme-head { flex-direction: column; }
+    .inspiration { justify-content: flex-start; }
+    .theme-foot { grid-template-columns: 1fr; }
+    .mock { overflow-x: auto; }
+    .app { min-width: 940px; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <header class="masthead">
+    <div>
+      <p class="eyebrow">MailDesk · Theme Proposal · 2026-12-03</p>
+      <h1>浅色主题提案：干净，而不是暖脏</h1>
+      <p class="lede">
+        暖白的问题不在“暖”，而在<strong>暖灰外壳 + 低对比文字 + 米色叠层</strong>一起让画面发闷。
+        这里只保留当前已接入的两款浅色（雾青、纯白），加上已接入的 Vercel 黑白，共三款；
+        都保持<strong>列表与阅读器纯白</strong>，只改外壳、交互色和墨阶，正文 iframe 完全不动。
+      </p>
+    </div>
+    <nav class="jump">
+      <a href="#mist"><span class="dot" style="background:#0f6b70"></span>01 雾青</a>
+      <a href="#apple"><span class="dot" style="background:#0066cc"></span>02 纯白</a>
+      <a href="#vercel"><span class="dot" style="background:#171717"></span>03 黑白</a>
+    </nav>
+  </header>
+
+  <section class="verdict">
+    <div class="verdict-card">
+      <h2>推荐：01 雾青（Mist Teal）</h2>
+      <p>
+        它不是把灰色调暖，而是把整块界面<strong>提亮到近白</strong>，再用<strong>墨青文字</strong>和<strong>带青灰的 hairline</strong>建立层次。
+        Perplexity 的关键做法是“黑色换成 teal-navy、边框用墨色的淡 tint”，所以画面很轻但不飘。
+        主色只用一个深青，选中和未读都克制；阅读器仍是纯白纸面，不参与染色。
+      </p>
+    </div>
+    <div class="verdict-card">
+      <ul class="verdict-list">
+        <li><strong>为什么暖白显脏：</strong>米色底 + 暖灰字 + 暖灰线，三者色相太近，层次靠明度硬撑，叠起来像旧纸。</li>
+        <li><strong>雾青怎么解：</strong>底色接近白、文字偏青、线条是青灰，不靠黄色制造“温度”。</li>
+        <li><strong>阅读器不变：</strong>三款的列表与阅读器都固定 <code>#FFFFFF</code>，邮件正文继续按源版式。</li>
+        <li><strong>另外两款：</strong>02 纯白（Apple）最安全、最接近系统；03 黑白（Vercel）最冷、最工具化，没有暖色风险。</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- ============ 01 MIST ============ -->
+  <section class="theme" id="mist">
+    <div class="theme-head">
+      <div>
+        <div class="theme-title">
+          <span class="theme-index">01</span>
+          <h2>雾青 · Mist Teal</h2>
+          <span class="badge">推荐</span>
+        </div>
+        <p class="theme-sub">近白冷壳 / 墨青文字 / 深青主色 / 青灰 hairline</p>
+      </div>
+      <div class="inspiration">
+        <span>Perplexity · teal-navy ink</span>
+        <span>Perplexity · hairline tints</span>
+        <span>雪花白 + 单色动作</span>
+      </div>
+    </div>
+
+    <div class="theme-meta">
+      <div class="swatches">
+        <div class="swatch"><i style="background:#fafbfb"></i><b>外壳</b><code>#FAFBFB</code></div>
+        <div class="swatch"><i style="background:#ffffff"></i><b>画布</b><code>#FFFFFF</code></div>
+        <div class="swatch"><i style="background:#0f2b33"></i><b>墨色</b><code>#0F2B33</code></div>
+        <div class="swatch"><i style="background:#0f6b70"></i><b>主色</b><code>#0F6B70</code></div>
+        <div class="swatch"><i style="background:#dceceb"></i><b>选中</b><code>#DCECEB</code></div>
+        <div class="swatch"><i style="background:#eef3f3"></i><b>Hover</b><code>#EEF3F3</code></div>
+        <div class="swatch"><i style="background:#d9e1e1"></i><b>线条</b><code>#D9E1E1</code></div>
+      </div>
+      <div class="notes">
+        <p><strong>关键对比：</strong>文字 #0F2B33 在 #FAFBFB 上约 14:1；次级文字 #51676D 约 6.2:1，长读不吃力。</p>
+        <p><strong>不脏的原因：</strong>没有米黄、没有暖灰叠层；外壳只比白低一档，层级靠青灰线和选中 tint。</p>
+      </div>
+    </div>
+
+    <div class="mock">
+      <div class="tb">
+        <span class="tb-btn on">☰</span>
+        <span class="tb-btn">▤</span>
+        <span class="tb-spacer"></span>
+        <span class="tb-search"><span class="scope">全部字段 ⌄</span><span class="sep"></span>搜索邮件…<span style="margin-left:auto">⌕</span></span>
+        <span class="tb-spacer"></span>
+        <span class="tb-btn">↓</span>
+        <span class="tb-btn">☾</span>
+        <span class="tb-sep"></span>
+        <span class="tb-win"><span class="tb-btn">−</span><span class="tb-btn">□</span><span class="tb-btn">×</span></span>
+      </div>
+      <div class="app">
+        <aside class="side">
+          <div class="acct"><span>◉</span> 1036902640@qq.com <span class="tri">▾</span></div>
+          <div class="nav sel"><span class="ico">▣</span>收件箱<span class="count">209</span></div>
+          <div class="nav"><span class="ico">▢</span>草稿箱</div>
+          <div class="nav"><span class="ico">➤</span>已发送</div>
+          <div class="nav"><span class="ico">▽</span>垃圾邮件</div>
+          <div class="nav"><span class="ico">♲</span>已删除</div>
+          <div class="gap"></div>
+          <div class="nav"><span class="ico">▸</span>其他文件夹</div>
+          <div class="sub">
+            <div class="nav"><span class="ico">·</span>测试1</div>
+            <div class="nav"><span class="ico">·</span>测试2</div>
+            <div class="nav"><span class="ico">·</span>测试3</div>
+          </div>
+          <div class="gap"></div>
+          <div class="group"><span>▾</span> MailDesk <span class="plus">+</span></div>
+          <div class="sub">
+            <div class="nav"><span class="ico">▣</span>收件箱</div>
+            <div class="nav"><span class="ico">➤</span>已发送</div>
+          </div>
+          <div class="side-bottom">
+            <div class="nav"><span class="ico">⌕</span>附件管理</div>
+            <div class="nav"><span class="ico">▤</span>选择文件夹</div>
+            <div class="nav"><span class="ico">↻</span>已同步 · 刚刚</div>
+            <div class="nav"><span class="ico">⚙</span>设置</div>
+          </div>
+        </aside>
+
+        <section class="list">
+          <div class="list-head">
+            <span class="folder-pill">▣ 收件箱 <span class="count">209</span><span class="caret">▾</span></span>
+          </div>
+          <div class="col-head">
+            <span class="c1">●</span><span class="c2">发件人</span><span class="c3">主题</span><span class="c4">日期</span><span class="c5">大小</span>
+          </div>
+          <div class="rows">
+            <div class="group-row"><span class="caret">▾</span>置顶（3 封）</div>
+            <div class="row">
+              <span class="r1"><span class="unread"></span></span>
+              <span class="r2">华信科技…</span>
+              <span class="r3"><div class="subject">【渲染样例】Excel 表格 + 内嵌截图</div><div class="snippet">这里是一段正文摘要，用来观察三行信息在浅色列表里的呼吸。</div></span>
+              <span class="r4">11-23 18:49</span><span class="r5">3.3 KB</span>
+            </div>
+            <div class="row sel">
+              <span class="r1"><span class="unread"></span></span>
+              <span class="r2">华信科技…</span>
+              <span class="r3"><div class="subject">【展示样例】收件人 30 + 抄送 30</div><div class="snippet">选中行保留淡青 tint，文字不反白，和 hover 明显分开。</div></span>
+              <span class="r4">11-23 18:02</span><span class="r5">6.1 KB</span>
+            </div>
+            <div class="row">
+              <span class="r1"></span>
+              <span class="r2">猎聘</span>
+              <span class="r3"><div class="subject">【招聘会】才聚天府 · 筑梦成都</div><div class="snippet">已读行使用实色墨阶，不靠透明度。</div></span>
+              <span class="r4">11-12 11:52</span><span class="r5">89 KB</span>
+            </div>
+            <div class="group-row"><span class="caret">▾</span>今天（1 封）</div>
+            <div class="row">
+              <span class="r1"><span class="unread"></span></span>
+              <span class="r2">招商银行…</span>
+              <span class="r3"><div class="subject">每日信用管家</div><div class="snippet">账单、积分与额度提醒汇总。</div></span>
+              <span class="r4">下午 4:22</span><span class="r5">59 KB</span>
+            </div>
+            <div class="group-row"><span class="caret">▾</span>本周（2 封）</div>
+            <div class="row">
+              <span class="r1"></span>
+              <span class="r2">NVIDIA GTC</span>
+              <span class="r3"><div class="subject">Watch NVIDIA leaders take the stage</div><div class="snippet">Livestream and on-demand sessions.</div></span>
+              <span class="r4">11-22 09:41</span><span class="r5">35 KB</span>
+            </div>
+            <div class="row">
+              <span class="r1"></span>
+              <span class="r2">Steam</span>
+              <span class="r3"><div class="subject">《魔法门：卡牌游戏》现已推出</div><div class="snippet">本周特惠与新品推荐。</div></span>
+              <span class="r4">11-21 18:06</span><span class="r5">42 KB</span>
+            </div>
+          </div>
+        </section>
+
+        <main class="reader">
+          <div class="reader-top">
+            <span>收件箱</span><span style="color:#b6bcc3">/</span><span>渲染样例</span>
+            <span class="spacer"></span>
+            <span class="tool">📌</span><span class="tool">✉</span><span class="tool active">↔</span><span class="tool">⋯</span>
+          </div>
+          <div class="reader-body">
+            <h3 class="subject">【渲染样例】Excel 表格 + 内嵌截图</h3>
+            <div class="sender">
+              <div class="avatar">华</div>
+              <div class="meta">
+                <div class="name">华信科技 · 每日简报</div>
+                <div class="mail">service@huaxin-tech.example</div>
+              </div>
+              <div class="date">2026年11月23日 周一 18:49</div>
+            </div>
+            <div class="chips">
+              <span class="chip"><span class="ficon">▧</span><span>月度报表.xlsx<br><span class="size">48 KB</span></span></span>
+              <span class="chip"><span class="ficon">▤</span><span>流程截图.png<br><span class="size">126 KB</span></span></span>
+            </div>
+            <div class="body-copy">
+              <p>你好，以下是本周的运营数据与流程说明。</p>
+              <p>本封邮件用于验证 <b>阅读器始终保持白纸</b>：外壳换成雾青后，正文、链接和表格仍按原版式显示，不跟随主题染色。</p>
+              <table class="body-table">
+                <thead><tr><th>区域</th><th>本周</th><th>环比</th><th>备注</th></tr></thead>
+                <tbody>
+                  <tr><td>华东</td><td class="num">1,284</td><td class="num">+8.2%</td><td>稳定</td></tr>
+                  <tr><td>华南</td><td class="num">986</td><td class="num">+3.1%</td><td>新增 2 个渠道</td></tr>
+                  <tr><td>西部</td><td class="num">642</td><td class="num">−1.4%</td><td>节后回落</td></tr>
+                </tbody>
+              </table>
+              <div class="shot"></div>
+            </div>
+          </div>
+          <div class="reader-foot"><span>正文 · 本地缓存</span><span class="stay">阅读器固定 #FFFFFF</span></div>
+        </main>
+      </div>
+    </div>
+
+    <div class="theme-foot">
+      <div><b>外壳</b>#FAFBFB，几乎白，但不和卡片同色；标题栏、侧栏连续，不出现灰带。</div>
+      <div><b>主色</b>#0F6B70，只用于未读点、选中文件夹、主按钮和焦点环。</div>
+      <div><b>选中</b>#DCECEB 淡青，和 hover #EEF3F3 拉开但都保持低饱和。</div>
+    </div>
+  </section>
+
+  <!-- ============ 02 APPLE ============ -->
+  <section class="theme theme-5" id="apple">
+    <div class="theme-head">
+      <div>
+        <div class="theme-title">
+          <span class="theme-index">02</span>
+          <h2>纯白 · Cupertino</h2>
+        </div>
+        <p class="theme-sub">羊皮纸外壳 / 近黑墨 / Action Blue / 最克制的干净</p>
+      </div>
+      <div class="inspiration">
+        <span>Apple · parchment + white</span>
+        <span>Apple · single Action Blue</span>
+        <span>SF Pro · 紧字距</span>
+      </div>
+    </div>
+
+    <div class="theme-meta">
+      <div class="swatches">
+        <div class="swatch"><i style="background:#f5f5f7"></i><b>外壳</b><code>#F5F5F7</code></div>
+        <div class="swatch"><i style="background:#ffffff"></i><b>画布</b><code>#FFFFFF</code></div>
+        <div class="swatch"><i style="background:#1d1d1f"></i><b>墨色</b><code>#1D1D1F</code></div>
+        <div class="swatch"><i style="background:#0066cc"></i><b>主色</b><code>#0066CC</code></div>
+        <div class="swatch"><i style="background:#e8f0fb"></i><b>选中</b><code>#E8F0FB</code></div>
+        <div class="swatch"><i style="background:#f0f0f3"></i><b>Hover</b><code>#F0F0F3</code></div>
+        <div class="swatch"><i style="background:#e0e0e0"></i><b>线条</b><code>#E0E0E0</code></div>
+      </div>
+      <div class="notes">
+        <p><strong>气质：</strong>Apple 的浅色几乎只有三种颜色：白、羊皮纸灰、近黑；所有交互统一一支 Action Blue，没有第二个强调色。</p>
+        <p><strong>它对 MailDesk 的价值：</strong>这是“干净”的上限。外壳 #F5F5F7 与白色卡片只差一档，靠墨色和留白分层，不靠暖色或重线条。</p>
+      </div>
+    </div>
+
+    <div class="mock">
+      <div class="tb">
+        <span class="tb-btn on">☰</span>
+        <span class="tb-btn">▤</span>
+        <span class="tb-spacer"></span>
+        <span class="tb-search"><span class="scope">全部字段 ⌄</span><span class="sep"></span>搜索邮件…<span style="margin-left:auto">⌕</span></span>
+        <span class="tb-spacer"></span>
+        <span class="tb-btn">↓</span>
+        <span class="tb-btn">☾</span>
+        <span class="tb-sep"></span>
+        <span class="tb-win"><span class="tb-btn">−</span><span class="tb-btn">□</span><span class="tb-btn">×</span></span>
+      </div>
+      <div class="app">
+        <aside class="side">
+          <div class="acct"><span>◉</span> 1036902640@qq.com <span class="tri">▾</span></div>
+          <div class="nav sel"><span class="ico">▣</span>收件箱<span class="count">209</span></div>
+          <div class="nav"><span class="ico">▢</span>草稿箱</div>
+          <div class="nav"><span class="ico">➤</span>已发送</div>
+          <div class="nav"><span class="ico">▽</span>垃圾邮件</div>
+          <div class="nav"><span class="ico">♲</span>已删除</div>
+          <div class="gap"></div>
+          <div class="nav"><span class="ico">▸</span>其他文件夹</div>
+          <div class="sub">
+            <div class="nav"><span class="ico">·</span>测试1</div>
+            <div class="nav"><span class="ico">·</span>测试2</div>
+            <div class="nav"><span class="ico">·</span>测试3</div>
+          </div>
+          <div class="gap"></div>
+          <div class="group"><span>▾</span> MailDesk <span class="plus">+</span></div>
+          <div class="sub">
+            <div class="nav"><span class="ico">▣</span>收件箱</div>
+            <div class="nav"><span class="ico">➤</span>已发送</div>
+          </div>
+          <div class="side-bottom">
+            <div class="nav"><span class="ico">⌕</span>附件管理</div>
+            <div class="nav"><span class="ico">▤</span>选择文件夹</div>
+            <div class="nav"><span class="ico">↻</span>已同步 · 刚刚</div>
+            <div class="nav"><span class="ico">⚙</span>设置</div>
+          </div>
+        </aside>
+
+        <section class="list">
+          <div class="list-head">
+            <span class="folder-pill">▣ 收件箱 <span class="count">209</span><span class="caret">▾</span></span>
+          </div>
+          <div class="col-head">
+            <span class="c1">●</span><span class="c2">发件人</span><span class="c3">主题</span><span class="c4">日期</span><span class="c5">大小</span>
+          </div>
+          <div class="rows">
+            <div class="group-row"><span class="caret">▾</span>置顶（3 封）</div>
+            <div class="row">
+              <span class="r1"><span class="unread"></span></span>
+              <span class="r2">华信科技…</span>
+              <span class="r3"><div class="subject">【渲染样例】Excel 表格 + 内嵌截图</div><div class="snippet">这里是一段正文摘要，用来观察三行信息在浅色列表里的呼吸。</div></span>
+              <span class="r4">11-23 18:49</span><span class="r5">3.3 KB</span>
+            </div>
+            <div class="row sel">
+              <span class="r1"><span class="unread"></span></span>
+              <span class="r2">华信科技…</span>
+              <span class="r3"><div class="subject">【展示样例】收件人 30 + 抄送 30</div><div class="snippet">选中行只有很浅的蓝 tint，主要靠行线和对齐维持秩序。</div></span>
+              <span class="r4">11-23 18:02</span><span class="r5">6.1 KB</span>
+            </div>
+            <div class="row">
+              <span class="r1"></span>
+              <span class="r2">猎聘</span>
+              <span class="r3"><div class="subject">【招聘会】才聚天府 · 筑梦成都</div><div class="snippet">已读行使用实色墨阶，不靠透明度。</div></span>
+              <span class="r4">11-12 11:52</span><span class="r5">89 KB</span>
+            </div>
+            <div class="group-row"><span class="caret">▾</span>今天（1 封）</div>
+            <div class="row">
+              <span class="r1"><span class="unread"></span></span>
+              <span class="r2">招商银行…</span>
+              <span class="r3"><div class="subject">每日信用管家</div><div class="snippet">账单、积分与额度提醒汇总。</div></span>
+              <span class="r4">下午 4:22</span><span class="r5">59 KB</span>
+            </div>
+            <div class="group-row"><span class="caret">▾</span>本周（2 封）</div>
+            <div class="row">
+              <span class="r1"></span>
+              <span class="r2">NVIDIA GTC</span>
+              <span class="r3"><div class="subject">Watch NVIDIA leaders take the stage</div><div class="snippet">Livestream and on-demand sessions.</div></span>
+              <span class="r4">11-22 09:41</span><span class="r5">35 KB</span>
+            </div>
+            <div class="row">
+              <span class="r1"></span>
+              <span class="r2">Steam</span>
+              <span class="r3"><div class="subject">《魔法门：卡牌游戏》现已推出</div><div class="snippet">本周特惠与新品推荐。</div></span>
+              <span class="r4">11-21 18:06</span><span class="r5">42 KB</span>
+            </div>
+          </div>
+        </section>
+
+        <main class="reader">
+          <div class="reader-top">
+            <span>收件箱</span><span style="color:#b6bcc3">/</span><span>渲染样例</span>
+            <span class="spacer"></span>
+            <span class="tool">📌</span><span class="tool">✉</span><span class="tool active">↔</span><span class="tool">⋯</span>
+          </div>
+          <div class="reader-body">
+            <h3 class="subject">【渲染样例】Excel 表格 + 内嵌截图</h3>
+            <div class="sender">
+              <div class="avatar" style="background:#e8f0fb;color:#0066cc">华</div>
+              <div class="meta">
+                <div class="name">华信科技 · 每日简报</div>
+                <div class="mail">service@huaxin-tech.example</div>
+              </div>
+              <div class="date">2026年11月23日 周一 18:49</div>
+            </div>
+            <div class="chips">
+              <span class="chip"><span class="ficon">▧</span><span>月度报表.xlsx<br><span class="size">48 KB</span></span></span>
+              <span class="chip"><span class="ficon">▤</span><span>流程截图.png<br><span class="size">126 KB</span></span></span>
+            </div>
+            <div class="body-copy">
+              <p>你好，以下是本周的运营数据与流程说明。</p>
+              <p>本封邮件用于验证 <b>阅读器始终保持白纸</b>：外壳换成羊皮纸灰后，正文、链接和表格仍按原版式显示，不跟随主题染色。</p>
+              <table class="body-table">
+                <thead><tr><th>区域</th><th>本周</th><th>环比</th><th>备注</th></tr></thead>
+                <tbody>
+                  <tr><td>华东</td><td class="num">1,284</td><td class="num">+8.2%</td><td>稳定</td></tr>
+                  <tr><td>华南</td><td class="num">986</td><td class="num">+3.1%</td><td>新增 2 个渠道</td></tr>
+                  <tr><td>西部</td><td class="num">642</td><td class="num">−1.4%</td><td>节后回落</td></tr>
+                </tbody>
+              </table>
+              <div class="shot"></div>
+            </div>
+          </div>
+          <div class="reader-foot"><span>正文 · 本地缓存</span><span class="stay">阅读器固定 #FFFFFF</span></div>
+        </main>
+      </div>
+    </div>
+
+    <div class="theme-foot">
+      <div><b>外壳</b>#F5F5F7，羊皮纸灰；和白色卡片只差一档，不形成灰带。</div>
+      <div><b>主色</b>#0066CC，唯一交互色；未读、选中文件夹、焦点都用它。</div>
+      <div><b>选中</b>#E8F0FB，极浅蓝；hover #F0F0F3 是中性灰，两者不连成一块。</div>
+    </div>
+  </section>
+
+  <!-- ============ 03 VERCEL ============ -->
+  <section class="theme theme-6" id="vercel">
+    <div class="theme-head">
+      <div>
+        <div class="theme-title">
+          <span class="theme-index">03</span>
+          <h2>黑白 · Vercel</h2>
+          <span class="badge">已接入</span>
+        </div>
+        <p class="theme-sub">纯白画布 / 近黑墨 / 单色选中 / 极冷的工具感</p>
+      </div>
+      <div class="inspiration">
+        <span>Vercel · black &amp; white</span>
+        <span>Vercel · hairline grid</span>
+        <span>Geist · 紧字距</span>
+      </div>
+    </div>
+
+    <div class="theme-meta">
+      <div class="swatches">
+        <div class="swatch"><i style="background:#fafafa"></i><b>外壳</b><code>#FAFAFA</code></div>
+        <div class="swatch"><i style="background:#ffffff"></i><b>画布</b><code>#FFFFFF</code></div>
+        <div class="swatch"><i style="background:#171717"></i><b>墨色</b><code>#171717</code></div>
+        <div class="swatch"><i style="background:#171717"></i><b>主色</b><code>#171717</code></div>
+        <div class="swatch"><i style="background:#ededed"></i><b>选中</b><code>#EDEDED</code></div>
+        <div class="swatch"><i style="background:#f2f2f2"></i><b>Hover</b><code>#F2F2F2</code></div>
+        <div class="swatch"><i style="background:#d9d9d9"></i><b>线条</b><code>#D9D9D9</code></div>
+      </div>
+      <div class="notes">
+        <p><strong>气质：</strong>Vercel 的浅色几乎是纯黑白：白色卡片、近黑墨、灰色 hairline；彩色只存在于品牌渐变里，不进入产品 UI。</p>
+        <p><strong>对 MailDesk 的取舍：</strong>这里把主色映射成近黑，选中用中性灰而不是蓝。线条比 Vercel 原生 #EBEBEB 深一档，否则白底列表上看不见。</p>
+      </div>
+    </div>
+
+    <div class="mock">
+      <div class="tb">
+        <span class="tb-btn on">☰</span>
+        <span class="tb-btn">▤</span>
+        <span class="tb-spacer"></span>
+        <span class="tb-search"><span class="scope">全部字段 ⌄</span><span class="sep"></span>搜索邮件…<span style="margin-left:auto">⌕</span></span>
+        <span class="tb-spacer"></span>
+        <span class="tb-btn">↓</span>
+        <span class="tb-btn">☾</span>
+        <span class="tb-sep"></span>
+        <span class="tb-win"><span class="tb-btn">−</span><span class="tb-btn">□</span><span class="tb-btn">×</span></span>
+      </div>
+      <div class="app">
+        <aside class="side">
+          <div class="acct"><span>◉</span> 1036902640@qq.com <span class="tri">▾</span></div>
+          <div class="nav sel"><span class="ico">▣</span>收件箱<span class="count">209</span></div>
+          <div class="nav"><span class="ico">▢</span>草稿箱</div>
+          <div class="nav"><span class="ico">➤</span>已发送</div>
+          <div class="nav"><span class="ico">▽</span>垃圾邮件</div>
+          <div class="nav"><span class="ico">♲</span>已删除</div>
+          <div class="gap"></div>
+          <div class="nav"><span class="ico">▸</span>其他文件夹</div>
+          <div class="sub">
+            <div class="nav"><span class="ico">·</span>测试1</div>
+            <div class="nav"><span class="ico">·</span>测试2</div>
+            <div class="nav"><span class="ico">·</span>测试3</div>
+          </div>
+          <div class="gap"></div>
+          <div class="group"><span>▾</span> MailDesk <span class="plus">+</span></div>
+          <div class="sub">
+            <div class="nav"><span class="ico">▣</span>收件箱</div>
+            <div class="nav"><span class="ico">➤</span>已发送</div>
+          </div>
+          <div class="side-bottom">
+            <div class="nav"><span class="ico">⌕</span>附件管理</div>
+            <div class="nav"><span class="ico">▤</span>选择文件夹</div>
+            <div class="nav"><span class="ico">↻</span>已同步 · 刚刚</div>
+            <div class="nav"><span class="ico">⚙</span>设置</div>
+          </div>
+        </aside>
+
+        <section class="list">
+          <div class="list-head">
+            <span class="folder-pill">▣ 收件箱 <span class="count">209</span><span class="caret">▾</span></span>
+          </div>
+          <div class="col-head">
+            <span class="c1">●</span><span class="c2">发件人</span><span class="c3">主题</span><span class="c4">日期</span><span class="c5">大小</span>
+          </div>
+          <div class="rows">
+            <div class="group-row"><span class="caret">▾</span>置顶（3 封）</div>
+            <div class="row">
+              <span class="r1"><span class="unread"></span></span>
+              <span class="r2">华信科技…</span>
+              <span class="r3"><div class="subject">【渲染样例】Excel 表格 + 内嵌截图</div><div class="snippet">这里是一段正文摘要，用来观察三行信息在浅色列表里的呼吸。</div></span>
+              <span class="r4">11-23 18:49</span><span class="r5">3.3 KB</span>
+            </div>
+            <div class="row sel">
+              <span class="r1"><span class="unread"></span></span>
+              <span class="r2">华信科技…</span>
+              <span class="r3"><div class="subject">【展示样例】收件人 30 + 抄送 30</div><div class="snippet">选中行是中灰，不靠蓝色；未读点仍是近黑。</div></span>
+              <span class="r4">11-23 18:02</span><span class="r5">6.1 KB</span>
+            </div>
+            <div class="row">
+              <span class="r1"></span>
+              <span class="r2">猎聘</span>
+              <span class="r3"><div class="subject">【招聘会】才聚天府 · 筑梦成都</div><div class="snippet">已读行使用实色墨阶，不靠透明度。</div></span>
+              <span class="r4">11-12 11:52</span><span class="r5">89 KB</span>
+            </div>
+            <div class="group-row"><span class="caret">▾</span>今天（1 封）</div>
+            <div class="row">
+              <span class="r1"><span class="unread"></span></span>
+              <span class="r2">招商银行…</span>
+              <span class="r3"><div class="subject">每日信用管家</div><div class="snippet">账单、积分与额度提醒汇总。</div></span>
+              <span class="r4">下午 4:22</span><span class="r5">59 KB</span>
+            </div>
+            <div class="group-row"><span class="caret">▾</span>本周（2 封）</div>
+            <div class="row">
+              <span class="r1"></span>
+              <span class="r2">NVIDIA GTC</span>
+              <span class="r3"><div class="subject">Watch NVIDIA leaders take the stage</div><div class="snippet">Livestream and on-demand sessions.</div></span>
+              <span class="r4">11-22 09:41</span><span class="r5">35 KB</span>
+            </div>
+            <div class="row">
+              <span class="r1"></span>
+              <span class="r2">Steam</span>
+              <span class="r3"><div class="subject">《魔法门：卡牌游戏》现已推出</div><div class="snippet">本周特惠与新品推荐。</div></span>
+              <span class="r4">11-21 18:06</span><span class="r5">42 KB</span>
+            </div>
+          </div>
+        </section>
+
+        <main class="reader">
+          <div class="reader-top">
+            <span>收件箱</span><span style="color:#b6bcc3">/</span><span>渲染样例</span>
+            <span class="spacer"></span>
+            <span class="tool">📌</span><span class="tool">✉</span><span class="tool active">↔</span><span class="tool">⋯</span>
+          </div>
+          <div class="reader-body">
+            <h3 class="subject">【渲染样例】Excel 表格 + 内嵌截图</h3>
+            <div class="sender">
+              <div class="avatar" style="background:#ededed;color:#171717">华</div>
+              <div class="meta">
+                <div class="name">华信科技 · 每日简报</div>
+                <div class="mail">service@huaxin-tech.example</div>
+              </div>
+              <div class="date">2026年11月23日 周一 18:49</div>
+            </div>
+            <div class="chips">
+              <span class="chip"><span class="ficon">▧</span><span>月度报表.xlsx<br><span class="size">48 KB</span></span></span>
+              <span class="chip"><span class="ficon">▤</span><span>流程截图.png<br><span class="size">126 KB</span></span></span>
+            </div>
+            <div class="body-copy">
+              <p>你好，以下是本周的运营数据与流程说明。</p>
+              <p>本封邮件用于验证 <b>阅读器始终保持白纸</b>：外壳换成黑白后，正文、链接和表格仍按原版式显示，不跟随主题染色。</p>
+              <table class="body-table">
+                <thead><tr><th>区域</th><th>本周</th><th>环比</th><th>备注</th></tr></thead>
+                <tbody>
+                  <tr><td>华东</td><td class="num">1,284</td><td class="num">+8.2%</td><td>稳定</td></tr>
+                  <tr><td>华南</td><td class="num">986</td><td class="num">+3.1%</td><td>新增 2 个渠道</td></tr>
+                  <tr><td>西部</td><td class="num">642</td><td class="num">−1.4%</td><td>节后回落</td></tr>
+                </tbody>
+              </table>
+              <div class="shot"></div>
+            </div>
+          </div>
+          <div class="reader-foot"><span>正文 · 本地缓存</span><span class="stay">阅读器固定 #FFFFFF</span></div>
+        </main>
+      </div>
+    </div>
+
+    <div class="theme-foot">
+      <div><b>外壳</b>#FAFAFA，几乎纯白；标题栏、侧栏、列表都靠 hairline 分层，不靠色块。</div>
+      <div><b>主色</b>#171717，未读点、选中文件夹、主按钮全是近黑；没有第二强调色。</div>
+      <div><b>选中</b>#EDEDED 中性灰；hover #F2F2F2 只差一档，靠行线和字重区分状态。</div>
+    </div>
+  </section>
+
+  <section class="next">
+    <div>
+      <h2>下一步</h2>
+      <p>先选方向；确认后我再把对应 token 换进 <code>globals.css</code>，同步 PRD / DESIGN / design-rules，并替换现有的暖白。阅读器与正文 iframe 不动。</p>
+    </div>
+    <span class="step">选中后再说“用 01 / 02 / 03”</span>
+  </section>
+
+</div>
+</body>
+</html>

@@ -121,7 +121,116 @@
   --radius: 10px;
 }
 
-/* 石墨主题：深色外壳 + 深色列表，阅读器由 .reader-paper 强制回到浅色纸面。
+/* 雾青主题：近白冷壳 + 墨青文字 + 深青主色；阅读器与列表仍使用 --card 白底。 */
+:root[data-theme="mist"] {
+  color-scheme: light;
+  --background: #fafbfb;
+  --foreground: #0f2b33;
+  --card: #ffffff;
+  --card-foreground: #16181b;
+  --popover: #ffffff;
+  --popover-foreground: #0f2b33;
+  --primary: #0f6b70;
+  --primary-foreground: #ffffff;
+  --secondary: #eef3f3;
+  --secondary-foreground: #0f2b33;
+  --muted: #f0f4f4;
+  --muted-foreground: #51676d;
+  --accent: #eef3f3;
+  --accent-foreground: #0f2b33;
+  --destructive: #b23a45;
+  --destructive-foreground: #ffffff;
+  --success: #1d7a4d;
+  --warning: #8a5b00;
+  --border: #d9e1e1;
+  --table-line: #e9efef;
+  --row-line: #e9efef;
+  --ink-read: #5f7378;
+  --ink-faint: #6b7d81;
+  --dot-read: #c3cdcf;
+  --row-hover: #eef3f3;
+  --row-selected: #dceceb;
+  --nav-hover: #e7eeee;
+  --nav-selected: #dceceb;
+  --nav-count-active: #0f6b70;
+  --input: #d9e1e1;
+  --ring: #0f6b70;
+}
+
+/* 纯白主题（Apple 系，内部分支 id 仍为 warm）：
+   羊皮纸灰外壳 + 白色画布 + 单一 Action Blue；阅读器与列表仍使用 --card 白底。 */
+:root[data-theme="warm"] {
+  color-scheme: light;
+  --background: #f5f5f7;
+  --foreground: #1d1d1f;
+  --card: #ffffff;
+  --card-foreground: #16181b;
+  --popover: #ffffff;
+  --popover-foreground: #1d1d1f;
+  --primary: #0066cc;
+  --primary-foreground: #ffffff;
+  --secondary: #ececf0;
+  --secondary-foreground: #1d1d1f;
+  --muted: #f0f0f3;
+  --muted-foreground: #6e6e73;
+  --accent: #f0f0f3;
+  --accent-foreground: #1d1d1f;
+  --destructive: #c0362c;
+  --destructive-foreground: #ffffff;
+  --success: #127a4e;
+  --warning: #9a6700;
+  --border: #d2d2d7;
+  --table-line: #e4e4e9;
+  --row-line: #e4e4e9;
+  --ink-read: #5c5c61;
+  --ink-faint: #6e6e73;
+  --dot-read: #c7c7cc;
+  --row-hover: #f0f0f3;
+  --row-selected: #e8f0fb;
+  --nav-hover: #ececf0;
+  --nav-selected: #e8f0fb;
+  --nav-count-active: #0066cc;
+  --input: #e0e0e0;
+  --ring: #0066cc;
+}
+
+/* 黑白主题（Vercel 系）：近白外壳 + 近黑墨 + 单色选中；阅读器与列表仍使用 --card 白底。 */
+:root[data-theme="mono"] {
+  color-scheme: light;
+  --background: #fafafa;
+  --foreground: #171717;
+  --card: #ffffff;
+  --card-foreground: #16181b;
+  --popover: #ffffff;
+  --popover-foreground: #171717;
+  --primary: #171717;
+  --primary-foreground: #ffffff;
+  --secondary: #f2f2f2;
+  --secondary-foreground: #171717;
+  --muted: #f2f2f2;
+  --muted-foreground: #666666;
+  --accent: #f2f2f2;
+  --accent-foreground: #171717;
+  --destructive: #c0362c;
+  --destructive-foreground: #ffffff;
+  --success: #127a4e;
+  --warning: #9a6700;
+  --border: #d9d9d9;
+  --table-line: #e6e6e6;
+  --row-line: #e6e6e6;
+  --ink-read: #5c5c5c;
+  --ink-faint: #6b6b6b;
+  --dot-read: #c4c4c4;
+  --row-hover: #f2f2f2;
+  --row-selected: #ededed;
+  --nav-hover: #f0f0f0;
+  --nav-selected: #ededed;
+  --nav-count-active: #171717;
+  --input: #d9d9d9;
+  --ring: #171717;
+}
+
+/* 深色主题（graphite）：深色外壳 + 深色列表，阅读器跟随主题。
    只覆盖语义 token，组件不感知主题。 */
 :root[data-theme="graphite"] {
   color-scheme: dark;
@@ -158,7 +267,7 @@
   --ring: #6e97f5;
 }
 
-/* 石墨下阅读器跟随主题：页头/画布/文字用深色 token；
+/* 深色下阅读器跟随主题：页头/画布/文字用深色 token；
    邮件正文 iframe 仍按源邮件版式渲染，不做反色或滤镜。 */
 
 

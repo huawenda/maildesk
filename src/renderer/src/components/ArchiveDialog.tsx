@@ -233,7 +233,7 @@ export function ArchiveDialog({
                 className="gap-0.5 rounded-md bg-foreground/[0.05] p-0.5"
               >
                 <ToggleGroupItem value="inbox">仅收件箱</ToggleGroupItem>
-                <ToggleGroupItem value="all">收件箱 + 自建文件夹</ToggleGroupItem>
+                <ToggleGroupItem value="all">全部</ToggleGroupItem>
               </ToggleGroup>
             </div>
 

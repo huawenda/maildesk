@@ -1,4 +1,4 @@
-import { Archive, EnvelopeSimple, List, PencilSimple, Plus, Trash } from "@phosphor-icons/react"
+import { Archive, EnvelopeSimple, GearSix, List, PencilSimple, Plus, Trash } from "@phosphor-icons/react"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -23,6 +23,7 @@ interface AccountMenuProps {
   /** 当前账户的邮箱管理 / 自动存档：不必再记「右键账户标题」 */
   onManageMailbox?: () => void
   onOpenArchive?: () => void
+  onOpenSettings?: () => void
   triggerClassName?: string
   /** 浮层开合：标题栏据此在浮层打开期间退出拖动区，好让点标题栏能收起它 */
   onOpenChange?: (open: boolean) => void
@@ -42,6 +43,7 @@ export function AccountMenu({
   onDelete,
   onManageMailbox,
   onOpenArchive,
+  onOpenSettings,
   triggerClassName,
   onOpenChange
 }: AccountMenuProps) {
@@ -52,7 +54,7 @@ export function AccountMenu({
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          aria-label="账户菜单"
+          aria-label="菜单"
           title={active ? `账户：${active.email}` : "添加账户"}
           className={triggerClassName}
         >
@@ -60,7 +62,7 @@ export function AccountMenu({
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-72">
-        <DropdownMenuLabel className="px-3 pt-1 pb-2 text-[12.5px] font-semibold">账户</DropdownMenuLabel>
+        <DropdownMenuLabel className="px-3 pt-1 pb-2 text-[12.5px] font-semibold">菜单</DropdownMenuLabel>
         <DropdownMenuSeparator className="-mx-1 mt-0 mb-2" />
         {accounts.length === 0 ? (
           <DropdownMenuItem disabled className="text-[13px]">
@@ -105,7 +107,7 @@ export function AccountMenu({
           className="text-[13px]"
         >
           <EnvelopeSimple className="mr-2 size-3.5" />
-          邮箱管理…
+          邮箱管理
         </DropdownMenuItem>
         <DropdownMenuItem
           onSelect={() => active && onOpenArchive?.()}
@@ -113,12 +115,20 @@ export function AccountMenu({
           className="text-[13px]"
         >
           <Archive className="mr-2 size-3.5" />
-          自动存档…
+          自动存档
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={() => onOpenSettings?.()}
+          disabled={!onOpenSettings}
+          className="text-[13px]"
+        >
+          <GearSix className="mr-2 size-3.5" />
+          设置
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={onAdd} className="text-[13px]">
           <Plus className="mr-2 size-3.5" />
-          添加账户…
+          添加账户
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

@@ -1,9 +1,8 @@
 import { Fragment, useEffect, useRef, useState, type UIEvent } from "react"
-import { CaretDown, DownloadSimple, FileArchive, FileImage, FileXls, FileText, Files, Envelope, EnvelopeOpen, SidebarSimple, ArrowSquareOut, PushPin, Trash, DotsThree } from "@phosphor-icons/react"
+import { CaretDown, DownloadSimple, FileArchive, FileImage, FileXls, FileText, Files, Envelope, EnvelopeOpen, SidebarSimple, ArrowSquareOut, PushPin, Trash, DotsThree, ArrowsOutLineHorizontal, FolderSimple, Lightning } from "@phosphor-icons/react"
 import { Check, CircleNotch, X } from "@phosphor-icons/react"
 import {
   DropdownMenu,
-  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
@@ -445,6 +444,19 @@ export function Reader({
                       >
                         {message.unread ? <Envelope className="size-4" /> : <EnvelopeOpen className="size-4" />}
                       </button>
+                      <button
+                        title={fitWidth ? "恢复原始宽度" : "适配宽度"}
+                        aria-label={fitWidth ? "恢复原始宽度" : "适配宽度"}
+                        aria-pressed={fitWidth}
+                        onClick={() => onToggleFitWidth?.()}
+                        disabled={!onToggleFitWidth}
+                        className={cn(
+                          "flex size-7 items-center justify-center rounded-md transition-colors hover:bg-row-hover disabled:cursor-default",
+                          fitWidth ? "text-primary" : "text-muted-foreground hover:text-foreground"
+                        )}
+                      >
+                        <ArrowsOutLineHorizontal className="size-4" />
+                      </button>
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
                           <button
@@ -456,13 +468,6 @@ export function Reader({
                           </button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" className="w-52">
-                          <DropdownMenuCheckboxItem
-                            checked={fitWidth}
-                            disabled={!onToggleFitWidth}
-                            onCheckedChange={() => onToggleFitWidth?.()}
-                          >
-                            适配宽度
-                          </DropdownMenuCheckboxItem>
                           <DropdownMenuItem
                             disabled={message.attachments.length === 0 || saveAllState === "saving"}
                             onSelect={saveAllAttachments}
@@ -486,14 +491,26 @@ export function Reader({
                           </DropdownMenuItem>
                           {onRequestTransfer ? (
                             <DropdownMenuItem onSelect={() => onRequestTransfer("move")}>
+                              <FolderSimple className="size-3.5" />
                               移动到文件夹…
                             </DropdownMenuItem>
                           ) : null}
                           <DropdownMenuSub>
-                            <DropdownMenuSubTrigger>快速移动</DropdownMenuSubTrigger>
+                            <DropdownMenuSubTrigger>
+                              <Lightning className="size-3.5" />
+                              快速移动
+                            </DropdownMenuSubTrigger>
                             <DropdownMenuSubContent className="max-h-[60vh] w-56 overflow-y-auto">
                               {moveTargets.length === 0 ? (
                                 <DropdownMenuItem disabled>没有其他文件夹</DropdownMenuItem>
+                              ) : null}
+                              {moveTargets.some((folder) => !folder.local) ? (
+                                <DropdownMenuLabel
+                                  className="truncate px-2 py-1 text-[11px] font-medium text-muted-foreground"
+                                  title={ownEmail}
+                                >
+                                  {ownEmail || "当前账户"}
+                                </DropdownMenuLabel>
                               ) : null}
                               {moveTargets
                                 .filter((folder) => !folder.local)

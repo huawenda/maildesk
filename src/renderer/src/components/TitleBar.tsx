@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
-import { SidebarSimple, Rows, ArrowsClockwise, Warning } from "@phosphor-icons/react"
+import { SidebarSimple, Rows, ArrowsClockwise, Warning, Moon, Sun } from "@phosphor-icons/react"
 import type { Density } from "@/App"
-import type { Account } from "@shared/types"
+import type { Account, ThemeName } from "@shared/types"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -77,6 +77,7 @@ interface TitleBarProps {
   onDeleteAccount: (id: string) => void
   onManageMailbox?: () => void
   onOpenArchive?: () => void
+  onOpenSettings?: () => void
   collapsed: boolean
   onToggleCollapsed: () => void
   /** 鼠标移入/移出折叠按钮：收起状态下据此临时弹出侧栏抽屉（传 true/false） */
@@ -88,6 +89,9 @@ interface TitleBarProps {
   searchFocusToken: number
   density: Density
   onDensityChange: (density: Density) => void
+  /** 界面主题；标题栏下载键右侧的深浅切换按钮直接改这一项 */
+  theme: ThemeName
+  onThemeChange: (theme: ThemeName) => void
   /** 侧栏收起时，把同步/错误状态放到标题栏，避免进度完全不可见 */
   syncing?: boolean
   syncError?: boolean
@@ -104,6 +108,7 @@ export function TitleBar({
   onDeleteAccount,
   onManageMailbox,
   onOpenArchive,
+  onOpenSettings,
   collapsed,
   onToggleCollapsed,
   onHoverCollapsed,
@@ -114,6 +119,8 @@ export function TitleBar({
   searchFocusToken,
   density,
   onDensityChange,
+  theme,
+  onThemeChange,
   syncing = false,
   syncError = false,
   syncHint,
@@ -146,6 +153,7 @@ export function TitleBar({
           onDelete={onDeleteAccount}
           onManageMailbox={onManageMailbox}
           onOpenArchive={onOpenArchive}
+          onOpenSettings={onOpenSettings}
           triggerClassName={ICON_BUTTON}
           onOpenChange={layerOnOpenChange("accounts")}
         />
@@ -209,6 +217,16 @@ export function TitleBar({
         ) : null}
 
         <DownloadsPopover triggerClassName={ICON_BUTTON} onOpenChange={layerOnOpenChange("downloads")} />
+
+        <button
+          type="button"
+          onClick={() => onThemeChange(theme === "graphite" ? "default" : "graphite")}
+          title={theme === "graphite" ? "切换到浅色主题" : "切换到深色主题"}
+          aria-label={theme === "graphite" ? "切换到浅色主题" : "切换到深色主题"}
+          className={ICON_BUTTON}
+        >
+          {theme === "graphite" ? <Sun className="size-4" /> : <Moon className="size-4" />}
+        </button>
 
         <div className="mx-1 h-4 w-px bg-border" />
 

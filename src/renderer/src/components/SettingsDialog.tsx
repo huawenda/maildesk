@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react"
 import { Check, Minus, Plus, X } from "@phosphor-icons/react"
-import type { Account } from "@shared/types"
+import type { Account, ThemeName } from "@shared/types"
 import { OverlayScrollbar } from "@/components/OverlayScrollbar"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import type { Density } from "@/App"
 import { mail } from "@/lib/ipc"
@@ -81,8 +82,8 @@ interface SettingsDialogProps {
   onRemoteImagesChange: (value: boolean) => void
   autoRead: boolean
   onAutoReadChange: (value: boolean) => void
-  theme: "default" | "graphite"
-  onThemeChange: (value: "default" | "graphite") => void
+  theme: ThemeName
+  onThemeChange: (value: ThemeName) => void
   darkHtmlBody: boolean
   onDarkHtmlBodyChange: (value: boolean) => void
   accounts: Account[]
@@ -258,19 +259,22 @@ export function SettingsDialog({
                 <Section label="主题">
                   <Row
                     label="界面主题"
-                    hint="浅色是冷灰外壳；深色是深色外壳，列表与阅读器一起变深"
                   >
-                    <ToggleGroup
-                      type="single"
+                    <Select
                       value={theme}
-                      onValueChange={(value) => value && onThemeChange(value as "default" | "graphite")}
-                      aria-label="界面主题"
-                      size="sm"
-                      className="gap-0.5 rounded-md bg-foreground/[0.05] p-0.5"
+                      onValueChange={(value) => onThemeChange(value as ThemeName)}
                     >
-                      <ToggleGroupItem value="default">浅色</ToggleGroupItem>
-                      <ToggleGroupItem value="graphite">深色</ToggleGroupItem>
-                    </ToggleGroup>
+                      <SelectTrigger size="sm" className="h-8 w-[120px] text-[12.5px]" aria-label="界面主题">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="default">浅色</SelectItem>
+                        <SelectItem value="mist">雾青</SelectItem>
+                        <SelectItem value="warm">纯白</SelectItem>
+                        <SelectItem value="mono">黑白</SelectItem>
+                        <SelectItem value="graphite">深色</SelectItem>
+                      </SelectContent>
+                    </Select>
                   </Row>
                 </Section>
                 <Section label="列表与正文">

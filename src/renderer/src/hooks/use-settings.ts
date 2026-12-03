@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { mail } from "@/lib/ipc"
 import { readStored, normalizeDensity, store, type Density } from "@/lib/preferences"
-import type { Settings } from "@shared/types"
+import type { Settings, ThemeName } from "@shared/types"
 
 /**
  * 界面设置：SQLite 是唯一事实来源，localStorage 只做首帧防闪缓存。
@@ -19,8 +19,8 @@ export function useSettings() {
   const [pageSize, setPageSize] = useState<number>(200)
   const [remoteImages, setRemoteImages] = useState<boolean>(true)
   const [autoRead, setAutoRead] = useState<boolean>(true)
-  const [theme, setTheme] = useState<"default" | "graphite">(() =>
-    readStored<"default" | "graphite">("maildesk.theme", "default")
+  const [theme, setTheme] = useState<ThemeName>(() =>
+    readStored<ThemeName>("maildesk.theme", "default")
   )
   const [darkHtmlBody, setDarkHtmlBody] = useState<boolean>(false)
   const [standardThreeLines, setStandardThreeLines] = useState<boolean>(false)

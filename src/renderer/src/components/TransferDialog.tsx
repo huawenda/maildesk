@@ -49,13 +49,25 @@ export function TransferDialog({
   const canConfirm = Boolean(selected) && !busy
   const targetIsLocal = Boolean(selected && localFolders.some((folder) => folder.id === selected))
   const keyword = filter.trim().toLowerCase()
-  const serverMatches = serverFolders.filter(
+  const serverTargets = serverFolders.filter(
     (folder) => folder.selectable && (!keyword || folder.label.toLowerCase().includes(keyword))
   )
+  // 自建文件夹的 \Noselect 容器也要显示：只作为分组标题，不能选中。
+  // 只在它的子树里有匹配项时保留，避免搜索时留下空容器。
+  const serverVisibleIds = new Set(serverTargets.map((folder) => folder.id))
+  const folderById = new Map(serverFolders.map((folder) => [folder.id, folder]))
+  for (const folder of serverTargets) {
+    let parentId = folder.parentId
+    while (parentId && !serverVisibleIds.has(parentId)) {
+      serverVisibleIds.add(parentId)
+      parentId = folderById.get(parentId)?.parentId ?? null
+    }
+  }
+  const serverRows = serverFolders.filter((folder) => serverVisibleIds.has(folder.id))
   const localMatches = localFolders.filter(
     (folder) => !keyword || folder.name.toLowerCase().includes(keyword)
   )
-  const noMatches = serverMatches.length === 0 && localMatches.length === 0
+  const noMatches = serverTargets.length === 0 && localMatches.length === 0
 
   const submit = async () => {
     if (!selected || busy) return
@@ -78,7 +90,7 @@ export function TransferDialog({
         onClick={() => setSelected(id)}
         style={{ paddingLeft: 12 + depth * 16 }}
         className={cn(
-          "flex h-8 w-full items-center gap-2 rounded-md pr-2 text-left text-[12.5px] transition-colors",
+          "flex h-8 w-full shrink-0 items-center gap-2 rounded-md pr-2 text-left text-[12.5px] transition-colors",
           blocked ? "cursor-default text-muted-foreground/50" : "hover:bg-row-hover",
           active && "bg-row-selected font-medium"
         )}
@@ -89,6 +101,17 @@ export function TransferDialog({
       </button>
     )
   }
+
+  const containerRow = (folder: NavFolder) => (
+    <div
+      key={folder.id}
+      style={{ paddingLeft: 12 + folder.depth * 16 }}
+      className="flex h-8 w-full shrink-0 items-center gap-2 rounded-md pr-2 text-[12.5px] text-muted-foreground"
+    >
+      <Folder className="size-3.5 shrink-0" />
+      <span className="truncate">{folder.label}</span>
+    </div>
+  )
 
   return (
     <Dialog
@@ -128,40 +151,50 @@ export function TransferDialog({
           </div>
         </div>
 
-        <div className="scrollbar-overlay flex max-h-[55vh] min-h-[220px] flex-col gap-0.5 overflow-y-auto px-2 py-2">
+        <div className="flex min-h-0 flex-col gap-0.5 px-2 py-2">
           {noMatches ? (
             <div className="px-3 py-8 text-center text-[12px] text-muted-foreground">没有匹配的文件夹</div>
           ) : null}
-          {serverMatches.length > 0 ? (
-            <div className="mb-1 flex items-center gap-1.5 px-3 py-1 text-[11px] font-medium text-muted-foreground">
-              <Archive className="size-3.5" />
-              <span className="truncate">{accountEmail ?? "服务端账户"}</span>
-            </div>
-          ) : null}
-          {serverMatches.map((folder) => folderRow(folder.id, folder.label, keyword ? 0 : folder.depth, "folder"))}
 
-          {serverMatches.length > 0 && localMatches.length > 0 ? (
-            <div className="mx-2 my-2 h-px bg-border" aria-hidden />
+          {serverRows.length > 0 ? (
+            <section className="flex min-h-0 flex-col">
+              <div className="mb-1 flex shrink-0 items-center gap-1.5 px-3 py-1 text-[11px] font-medium text-muted-foreground">
+                <Archive className="size-3.5" />
+                <span className="truncate">{accountEmail ?? "服务端账户"}</span>
+              </div>
+              <div className="scrollbar-overlay flex max-h-[32vh] min-h-0 flex-col gap-0.5 overflow-y-auto">
+                {serverRows.map((folder) =>
+                  folder.selectable
+                    ? folderRow(folder.id, folder.label, folder.depth, "folder")
+                    : containerRow(folder)
+                )}
+              </div>
+            </section>
           ) : null}
+
           {localMatches.length > 0 ? (
-            <div className="mb-1 flex items-center gap-1.5 px-3 py-1 text-[11px] font-medium text-muted-foreground">
-              <Archive className="size-3.5" />
-              <span>MailDesk</span>
-            </div>
+            <section
+              className={cn(
+                "flex min-h-0 flex-col",
+                serverRows.length > 0 && "mt-2 border-t border-border pt-2"
+              )}
+            >
+              <div className="mb-1 flex shrink-0 items-center gap-1.5 px-3 py-1 text-[11px] font-medium text-muted-foreground">
+                <Archive className="size-3.5" />
+                <span>MailDesk</span>
+              </div>
+              <div className="scrollbar-overlay flex max-h-[15vh] min-h-0 flex-col gap-0.5 overflow-y-auto">
+                {localMatches.map((folder) =>
+                  folderRow(
+                    folder.id,
+                    folder.name,
+                    0,
+                    folder.id === "local-inbox" ? "inbox" : folder.id === "local-sent" ? "sent" : "folder"
+                  )
+                )}
+              </div>
+            </section>
           ) : null}
-          {mode === "move" && localMatches.length > 0 ? (
-            <p className="px-3 pb-1 text-[12px] leading-relaxed text-muted-foreground">
-              移到 MailDesk 会先下载正文与附件，然后删除服务器副本。
-            </p>
-          ) : null}
-          {localMatches.map((folder) =>
-            folderRow(
-              folder.id,
-              folder.name,
-              0,
-              folder.id === "local-inbox" ? "inbox" : folder.id === "local-sent" ? "sent" : "folder"
-            )
-          )}
         </div>
 
         <div className="flex shrink-0 items-center justify-between gap-3 border-t border-table-line px-4 py-3">

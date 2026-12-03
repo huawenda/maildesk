@@ -21,7 +21,10 @@ export function useFocusTrap(
       Array.from(element.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
         (item) => item.offsetParent !== null
       )
-    items()[0]?.focus()
+    // 焦点先落在面板本身（tabIndex=-1），不要一打开就描边第一项。
+    const hadTabIndex = element.hasAttribute("tabindex")
+    if (!hadTabIndex) element.setAttribute("tabindex", "-1")
+    element.focus()
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
@@ -35,7 +38,10 @@ export function useFocusTrap(
       if (list.length === 0) return
       const first = list[0]
       const last = list[list.length - 1]
-      if (event.shiftKey && document.activeElement === first) {
+      if (document.activeElement === element) {
+        event.preventDefault()
+        ;(event.shiftKey ? last : first).focus()
+      } else if (event.shiftKey && document.activeElement === first) {
         event.preventDefault()
         last.focus()
       } else if (!event.shiftKey && document.activeElement === last) {
@@ -47,6 +53,7 @@ export function useFocusTrap(
     element.addEventListener("keydown", onKeyDown)
     return () => {
       element.removeEventListener("keydown", onKeyDown)
+      if (!hadTabIndex) element.removeAttribute("tabindex")
       previous?.focus()
     }
   }, [ref, active, onEscape])

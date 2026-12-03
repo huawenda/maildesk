@@ -1,12 +1,15 @@
 import { Fragment, useEffect, useRef, useState, type UIEvent } from "react"
-import { CaretDown, DownloadSimple, FileArchive, FileImage, FileXls, FileText, Files, FolderSimple, Envelope, EnvelopeOpen, SidebarSimple, ArrowSquareOut, PushPin, Trash, ArrowsHorizontal } from "@phosphor-icons/react"
+import { CaretDown, DownloadSimple, FileArchive, FileImage, FileXls, FileText, Files, Envelope, EnvelopeOpen, SidebarSimple, ArrowSquareOut, PushPin, Trash, DotsThree } from "@phosphor-icons/react"
 import { Check, CircleNotch, X } from "@phosphor-icons/react"
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger
 } from "@/components/ui/dropdown-menu"
 import {
@@ -417,6 +420,8 @@ export function Reader({
                     <div className="ml-auto flex shrink-0 items-center gap-0.5">
                       <button
                         title={message.starred ? "取消置顶 (S)" : "置顶 (S)"}
+                        aria-label={message.starred ? "取消置顶" : "置顶"}
+                        aria-pressed={message.starred}
                         onClick={onToggleStar}
                         className={cn(
                           "flex size-7 items-center justify-center rounded-md transition-colors hover:bg-row-hover",
@@ -429,82 +434,79 @@ export function Reader({
                         />
                       </button>
                       <button
-                        title={fitWidth ? "按原版式显示" : "适配宽度显示"}
-                        aria-pressed={fitWidth}
-                        onClick={onToggleFitWidth}
-                        disabled={!onToggleFitWidth}
-                        className={cn(
-                          "flex size-7 items-center justify-center rounded-md transition-colors disabled:pointer-events-none disabled:opacity-40",
-                          fitWidth
-                            ? "bg-row-hover text-primary"
-                            : "text-muted-foreground hover:bg-row-hover hover:text-foreground"
-                        )}
-                      >
-                        <ArrowsHorizontal className="size-4" />
-                      </button>
-                      <button
                         title="标记未读 (U)"
+                        aria-label="标记未读"
                         onClick={onToggleUnread}
                         className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-row-hover hover:text-foreground"
                       >
                         {message.unread ? <Envelope className="size-4" /> : <EnvelopeOpen className="size-4" />}
                       </button>
-                      <button
-                        title="保存全部附件"
-                        onClick={saveAllAttachments}
-                        disabled={message.attachments.length === 0 || saveAllState === "saving"}
-                        className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-row-hover hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
-                      >
-                        {saveAllState === "saving" ? (
-                          <CircleNotch className="size-4 animate-spin" />
-                        ) : saveAllState === "saved" ? (
-                          <Check className="size-4 text-success" />
-                        ) : (
-                          <DownloadSimple className="size-4" />
-                        )}
-                      </button>
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
                           <button
-                            title="移动到文件夹"
+                            title="更多操作"
+                            aria-label="更多操作"
                             className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-row-hover hover:text-foreground data-[state=open]:bg-row-hover data-[state=open]:text-foreground"
                           >
-                            <FolderSimple className="size-4" />
+                            <DotsThree className="size-4" weight="bold" />
                           </button>
                         </DropdownMenuTrigger>
-                        {/* 高度跟随内容：不加 max-height / 内滚动（2026-11-27 用户要求） */}
-                        <DropdownMenuContent
-                          align="end"
-                          className="w-56"
-                          style={{ maxHeight: "none", overflowY: "visible" }}
-                        >
-                          <DropdownMenuLabel className="px-3 pt-1 pb-2 text-[12.5px] font-semibold">
-                            移动到
-                          </DropdownMenuLabel>
-                          <DropdownMenuSeparator className="-mx-1 mt-0 mb-2" />
-                          {moveTargets.length === 0 ? (
-                            <DropdownMenuItem disabled>没有其他文件夹</DropdownMenuItem>
-                          ) : (
-                            moveTargets.map((folder) => (
-                              <Fragment key={folder.id}>
-                                {folder.dividerBefore ? <DropdownMenuSeparator /> : null}
-                                <DropdownMenuItem onSelect={() => onMove(folder.id)}>
-                                  {folder.label}
-                                </DropdownMenuItem>
-                              </Fragment>
-                            ))
-                          )}
+                        <DropdownMenuContent align="end" className="w-52">
+                          <DropdownMenuCheckboxItem
+                            checked={fitWidth}
+                            disabled={!onToggleFitWidth}
+                            onCheckedChange={() => onToggleFitWidth?.()}
+                          >
+                            适配宽度
+                          </DropdownMenuCheckboxItem>
+                          <DropdownMenuItem
+                            disabled={message.attachments.length === 0 || saveAllState === "saving"}
+                            onSelect={saveAllAttachments}
+                          >
+                            {saveAllState === "saving" ? (
+                              <>
+                                <CircleNotch className="size-3.5 animate-spin" />
+                                正在保存附件…
+                              </>
+                            ) : saveAllState === "saved" ? (
+                              <>
+                                <Check className="size-3.5 text-success" />
+                                附件已保存
+                              </>
+                            ) : (
+                              <>
+                                <DownloadSimple className="size-3.5" />
+                                保存全部附件
+                              </>
+                            )}
+                          </DropdownMenuItem>
+                          <DropdownMenuSub>
+                            <DropdownMenuSubTrigger>移动到…</DropdownMenuSubTrigger>
+                            <DropdownMenuSubContent className="max-h-[60vh] w-56 overflow-y-auto">
+                              {moveTargets.length === 0 ? (
+                                <DropdownMenuItem disabled>没有其他文件夹</DropdownMenuItem>
+                              ) : (
+                                moveTargets.map((folder) => (
+                                  <Fragment key={folder.id}>
+                                    {folder.dividerBefore ? <DropdownMenuSeparator /> : null}
+                                    <DropdownMenuItem onSelect={() => onMove(folder.id)}>
+                                      {folder.label}
+                                    </DropdownMenuItem>
+                                  </Fragment>
+                                ))
+                              )}
+                            </DropdownMenuSubContent>
+                          </DropdownMenuSub>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem onSelect={onDelete} className="text-destructive">
+                            <Trash className="size-3.5" />
+                            {permanentDelete ? "永久删除" : "移到已删除"}
+                          </DropdownMenuItem>
                         </DropdownMenuContent>
                       </DropdownMenu>
                       <button
-                        title={permanentDelete ? "永久删除 (Delete)" : "移到垃圾箱 (Delete)"}
-                        onClick={onDelete}
-                        className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-row-hover hover:text-destructive"
-                      >
-                        <Trash className="size-4" />
-                      </button>
-                      <button
                         title="查看该发件人的全部邮件"
+                        aria-label="查看该发件人的全部邮件"
                         onClick={() => void openSenderDrawer()}
                         className={cn(
                           "flex size-7 items-center justify-center rounded-md transition-colors hover:bg-row-hover",

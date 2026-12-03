@@ -33,7 +33,7 @@ const WINDOW_BUTTON = cn(CONTROL, "h-9 w-[46px]")
 // 关闭键单独写，不能复用带 hover:bg 的基类，否则两个 hover 背景会按 CSS 顺序打架。
 const CLOSE_BUTTON = cn(
   "flex h-9 w-[46px] items-center justify-center text-muted-foreground transition-colors duration-100",
-  "hover:bg-[#c42b1c] hover:text-white [-webkit-app-region:no-drag]"
+  "hover:bg-close-hover hover:text-white [-webkit-app-region:no-drag]"
 )
 
 /** 10×10 的手绘图标，比图标库的 24 网格缩放后更接近 Windows 原生观感。 */

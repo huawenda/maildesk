@@ -35,7 +35,7 @@
   --color-row-hover: var(--row-hover);
   --color-row-selected: var(--row-selected);
   --color-nav-hover: var(--nav-hover);
-  --color-nav-selected: var(--nav-selected);
+  --color-close-hover: var(--close-hover);  --color-nav-selected: var(--nav-selected);
   /* 侧栏选中项的计数角标：QQ 邮箱那颗亮蓝（取自用户截图 #0F7AF5），只在选中态出现 */
   --color-nav-count-active: var(--nav-count-active);
   --color-input: var(--input);
@@ -95,8 +95,10 @@
   --nav-count-active: #2b5fd9;
   --input: #dadee4;
   --ring: #2b5fd9;
+  /* 窗口关闭键 hover：全应用唯一一处大红块（2026-12-03 从组件里收回 token） */
+  --close-hover: #c42b1c;
 
-/* 紧凑列头的竖向分隔线：上下各让出 6px，不和横向表线相交（2026-11-24 用户要求） */
+/* 紧凑列头的竖向分隔线：上下贯通，与列头的上/下横线相交（2026-11-27 用户要求，原来内缩 6px） */
 .col-sep {
   position: relative;
 }

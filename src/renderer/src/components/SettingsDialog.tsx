@@ -4,6 +4,7 @@ import type { Account } from "@shared/types"
 import { OverlayScrollbar } from "@/components/OverlayScrollbar"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { Switch } from "@/components/ui/switch"
 import type { Density } from "@/App"
 import { mail } from "@/lib/ipc"
 import { cn } from "@/lib/utils"
@@ -112,41 +113,6 @@ function Section({ label, children }: { label: string; children: React.ReactNode
   )
 }
 
-function Switch({
-  label,
-  checked,
-  disabled = false,
-  onChange
-}: {
-  label: string
-  checked: boolean
-  disabled?: boolean
-  onChange: (value: boolean) => void
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-label={label}
-      aria-checked={checked}
-      disabled={disabled}
-      onClick={() => onChange(!checked)}
-      className={cn(
-        "flex h-5 w-9 items-center rounded-full px-0.5 transition-colors duration-120 motion-reduce:transition-none",
-        checked ? "bg-primary" : "bg-muted-foreground/70",
-        disabled && "cursor-not-allowed opacity-45"
-      )}
-    >
-      <span
-        className={cn(
-          "size-4 rounded-full bg-primary-foreground transition-transform duration-120 motion-reduce:transition-none",
-          checked && "translate-x-4"
-        )}
-      />
-    </button>
-  )
-}
-
 export function SettingsDialog({
   open,
   onClose,
@@ -246,7 +212,7 @@ export function SettingsDialog({
               className={cn(
                 "flex h-8 items-center rounded-md px-2.5 text-left text-[13px] transition-colors duration-100",
                 section === item.id
-                  ? "bg-foreground/[0.07] font-medium text-foreground"
+                  ? "bg-nav-selected font-medium text-foreground"
                   : "text-muted-foreground hover:bg-row-hover hover:text-foreground"
               )}
             >

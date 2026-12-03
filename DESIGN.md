@@ -206,15 +206,15 @@ components:
     fontSize: 11.5px
     height: 28px
     borderY: "1px {colors.table-line}"
-    separators: "1px {colors.table-line}，上下各内缩 6px"
+    separators: "1px {colors.table-line}，上下贯通（2026-11-27）"
   list-row-compact:
     backgroundColor: transparent
     textColor: "{colors.foreground}"
     height: "{spacing.row-compact}"
     fontSize: 12.5px
-    hover: "inset-x-8px / inset-y-2px / {rounded.md} / {colors.row-hover}"
-    selected: "同上尺寸 / {colors.row-selected}"
-    divider: "1px {colors.row-line}，左右各内缩 8px"
+    hover: "full-bleed / 无圆角 / {colors.row-hover}"
+    selected: "full-bleed / 无圆角 / {colors.row-selected}"
+    divider: "1px {colors.row-line}，整行贯通"
   list-row-standard:
     height: "{spacing.row-standard}"
     hover: "inset-x-4px / {rounded.lg} / {colors.row-hover}"
@@ -311,20 +311,20 @@ components:
     width: "min(560px, 100vw - 48px)"
     maxHeight: "86vh"
     shadow: "elevation-dialog"
-    header: "44–48px 高（账户弹窗 48、其余 44），border-b {colors.table-line}"
+    header: "48px 高，border-b {colors.table-line}"
     footer: "border-t {colors.table-line}，右对齐按钮"
     overlay: "完全透明，只接「点外部关闭」，不加暗色、不做 blur"
     note: "按内容分档：设置 720、同步状态 760、选择文件夹 620、邮箱管理 600、存档/账户 560、移动复制/新建本地文件夹 420、确认与删除账户 440、新建文件夹 400（2026-12-03 登记）"
   dropdown-menu:
     backgroundColor: "{colors.popover}"
-    border: "上边 1px {colors.border}；左边仅展开时 1px（收起贴窗口不画）；右/下不画（2026-11-27）"
+    border: "1px {colors.border}"
     rounded: "{rounded.md}"
     shadow: "elevation-menu"
     fontSize: 13px
     note: 菜单项 hover 用 {colors.accent}
   popover:
     backgroundColor: "{colors.popover}"
-    border: "上边 1px {colors.border}；左边仅展开时 1px（收起贴窗口不画）；右/下不画（2026-11-27）"
+    border: "1px {colors.border}"
     rounded: "{rounded.md}"
     padding: 16px
     shadow: "elevation-menu"
@@ -447,9 +447,8 @@ MailDesk 是一个 Windows 单平台的 IMAP 邮件客户端，设计目标是�
 - 底部固定：选择文件夹 / 同步状态行（点击=手动同步，右侧小图标打开只读面板）/ 设置。收起侧栏时这三项随之隐藏。
 
 ### 列表
-- 顶部筛选页签：全部 / 未读 / 有附件，右侧「N 封」用 `tabular-nums`。
-- 紧凑视图是 Foxmail 式表格：固定列头「状态 / 回形针 / 发件人 / 主题 / 日期 / 大小」，行高 26，状态列 26（含行首 8px 留白，9px 圆点居中）、附件列 18；列头底色 `{colors.card}`（纯白，2026-11-27）。
-- hover / 选中底色都是**内缩 + 圆角**的伪元素，不铺满整行；紧凑视图行分割线用 `{colors.row-line}` 并左右内缩 8px。
+- 紧凑视图是 Foxmail 式表格：固定列头「状态 / 回形针 / 发件人 / 主题 / 日期 / 大小」，行高 26，状态列 26（含行首 8px 留白，9px 圆点居中）、附件列 28；列头底色 `{colors.card}`（纯白，2026-11-27）。
+- 紧凑视图的 hover / 选中是整行铺满的伪元素（无圆角），行分割线整行贯通；标准视图仍是内缩 + 圆角的块（2026-12-03 按实现校正）。
 - 组头条：紧凑视图是纯文字行（`font-semibold`，全角括号），标准视图是灰底圆角条（`{colors.muted}/70`，半角括号）。两者都吸顶。
 
 ### 阅读器

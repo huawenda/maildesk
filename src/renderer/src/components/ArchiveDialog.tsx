@@ -3,9 +3,10 @@ import { Archive, CircleNotch } from "@phosphor-icons/react"
 import type { ArchivePreview, ArchiveRule } from "@shared/types"
 import { ARCHIVE_DEFAULTS } from "@shared/types"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
+import { Switch } from "@/components/ui/switch"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { formatSize } from "@/lib/format"
 import { describeIpcError, mail } from "@/lib/ipc"
-import { cn } from "@/lib/utils"
 
 const MONTH_OPTIONS = [1, 3, 6, 12]
 
@@ -162,64 +163,51 @@ export function ArchiveDialog({
 
         <div className="relative flex min-h-0 flex-1 flex-col">
           <div className="scrollbar-overlay flex-1 space-y-4 overflow-y-auto px-4 py-4 text-[12.5px]">
-            <label className="flex cursor-pointer items-start gap-2.5">
-              <input
-                type="checkbox"
-                checked={rule.enabled}
-                onChange={(event) => setRule((current) => ({ ...current, enabled: event.target.checked }))}
-                className="mt-0.5 size-3.5 shrink-0 accent-primary"
-              />
+            <div className="flex items-center justify-between gap-2.5">
               <span className="min-w-0">
                 <span className="font-medium">启用自动存档</span>
                 <span className="mt-0.5 block text-[11.5px] leading-relaxed text-muted-foreground">
                   每 6 小时检查一次
                 </span>
               </span>
-            </label>
+              <Switch
+                label="启用自动存档"
+                checked={rule.enabled}
+                onChange={(enabled) => setRule((current) => ({ ...current, enabled }))}
+              />
+            </div>
 
             <div className="flex items-center gap-2">
               <span className="shrink-0">归档早于</span>
-              <div className="flex items-center gap-1">
+              <ToggleGroup
+                type="single"
+                value={String(rule.months)}
+                onValueChange={(value) => value && changeMonths(Number(value))}
+                aria-label="归档早于"
+                size="sm"
+                className="gap-0.5 rounded-md bg-foreground/[0.05] p-0.5"
+              >
                 {MONTH_OPTIONS.map((months) => (
-                  <button
-                    key={months}
-                    type="button"
-                    onClick={() => changeMonths(months)}
-                    className={cn(
-                      "h-7 rounded-md border px-2.5 text-[12px] transition-colors",
-                      rule.months === months
-                        ? "border-primary bg-primary/10 font-medium text-primary"
-                        : "border-border text-muted-foreground hover:bg-accent hover:text-foreground"
-                    )}
-                  >
+                  <ToggleGroupItem key={months} value={String(months)}>
                     {months} 个月
-                  </button>
+                  </ToggleGroupItem>
                 ))}
-              </div>
+              </ToggleGroup>
             </div>
 
             <div className="flex items-center gap-2">
               <span className="shrink-0">范围</span>
-              <div className="flex items-center gap-1">
-                {([
-                  ["inbox", "仅收件箱"],
-                  ["all", "收件箱 + 自建文件夹"]
-                ] as const).map(([value, label]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    onClick={() => changeScope(value)}
-                    className={cn(
-                      "h-7 rounded-md border px-2.5 text-[12px] transition-colors",
-                      rule.scope === value
-                        ? "border-primary bg-primary/10 font-medium text-primary"
-                        : "border-border text-muted-foreground hover:bg-accent hover:text-foreground"
-                    )}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
+              <ToggleGroup
+                type="single"
+                value={rule.scope}
+                onValueChange={(value) => value && changeScope(value as "inbox" | "all")}
+                aria-label="归档范围"
+                size="sm"
+                className="gap-0.5 rounded-md bg-foreground/[0.05] p-0.5"
+              >
+                <ToggleGroupItem value="inbox">仅收件箱</ToggleGroupItem>
+                <ToggleGroupItem value="all">收件箱 + 自建文件夹</ToggleGroupItem>
+              </ToggleGroup>
             </div>
 
             <div className="rounded-lg border border-table-line bg-foreground/[0.02] px-3 py-2.5">

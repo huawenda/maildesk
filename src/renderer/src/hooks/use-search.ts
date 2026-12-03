@@ -4,6 +4,14 @@ import { mail } from "@/lib/ipc"
 import { summaryToMessage } from "@/lib/live"
 import type { Message } from "@/lib/message"
 
+const SCOPE_LABELS: Record<SearchScope, string> = {
+  all: "全部字段",
+  from: "发件人",
+  to: "收件人",
+  subject: "标题",
+  body: "正文"
+}
+
 /**
  * 标题栏搜索：关键词 / 范围 / 结果 / 聚焦令牌。
  *
@@ -15,6 +23,7 @@ export function useSearch({ live, items }: { live: boolean; items: Message[] }) 
   const [scope, setScope] = useState<SearchScope>("all")
   const [results, setResults] = useState<Message[]>([])
   const [focusToken, setFocusToken] = useState(0)
+  const [searching, setSearching] = useState(false)
 
   const active = query.trim().length > 0
 
@@ -22,9 +31,11 @@ export function useSearch({ live, items }: { live: boolean; items: Message[] }) 
     const keyword = query.trim()
     if (!keyword) {
       setResults([])
+      setSearching(false)
       return
     }
     if (!live) {
+      setSearching(false)
       const fields: Record<SearchScope, (message: Message) => string[]> = {
         all: (message) => [
           message.fromName,
@@ -44,13 +55,19 @@ export function useSearch({ live, items }: { live: boolean; items: Message[] }) 
       return
     }
     let cancelled = false
+    setSearching(true)
     const timer = window.setTimeout(() => {
       mail.search
         .query(keyword, { limit: 200, scope })
         .then((result) => {
-          if (!cancelled) setResults(result.map(summaryToMessage))
+          if (!cancelled) {
+            setResults(result.map(summaryToMessage))
+            setSearching(false)
+          }
         })
-        .catch(() => undefined)
+        .catch(() => {
+          if (!cancelled) setSearching(false)
+        })
     }, 200)
     return () => {
       cancelled = true
@@ -66,8 +83,10 @@ export function useSearch({ live, items }: { live: boolean; items: Message[] }) 
   return {
     query,
     scope,
+    scopeLabel: SCOPE_LABELS[scope],
     results,
     active,
+    searching,
     focusToken,
     setQuery,
     setScope,

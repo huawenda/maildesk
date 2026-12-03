@@ -161,6 +161,10 @@ interface MessageListProps {
   showTimeNonCompact: boolean
   /** 搜索模式：列表里展示的是搜索结果，空状态与分组记忆都按搜索处理 */
   searching?: boolean
+  /** 搜索请求进行中（与「搜索模式」区分：清空关键词后 searching 仍可能为 false） */
+  searchBusy?: boolean
+  /** 当前搜索范围的中文标签，用于结果条 */
+  searchScopeLabel?: string
   /** 变化时把列表滚回顶部（搜索结果换了关键词要回到第一条） */
   resetKey?: string
   /** 搜索结果里把邮件所在的文件夹显示成紧凑表格的最后一列 */
@@ -211,6 +215,8 @@ export function MessageList({
   stickyGroupHeaders,
   showTimeNonCompact,
   searching = false,
+  searchBusy = false,
+  searchScopeLabel,
   resetKey,
   folderNameOf,
   noAccounts = false,
@@ -630,6 +636,23 @@ export function MessageList({
       {/* 标准视图：列表顶部留 6px，避免第一个组头贴住上方横线（2026-11-27）。
           放在滚动容器外面，不动虚拟滚动的坐标系与吸顶锚点。 */}
       {compact ? null : <div className="h-1.5 shrink-0" aria-hidden />}
+
+      {/* 搜索状态条：把「搜索中 / 找到多少 / 范围 / 截断」说清楚（2026-12-03） */}
+      {searching ? (
+        <div className="flex h-7 shrink-0 items-center gap-2 border-b border-table-line bg-card px-3 text-[11.5px] text-muted-foreground">
+          {searchBusy ? (
+            <span>搜索中…</span>
+          ) : (
+            <span>
+              找到 <span className="font-medium tabular-nums text-foreground">{messages.length}</span> 封 ·{" "}
+              {searchScopeLabel ?? "全部字段"}
+            </span>
+          )}
+          {!searchBusy && messages.length >= 200 ? (
+            <span className="text-warning">仅显示前 200 封，请缩小范围</span>
+          ) : null}
+        </div>
+      ) : null}
 
       {/* 多选条：把「选了几封、能做什么、怎么退出」放在列表顶部，避免盲删（2026-12-03） */}
       {selectedIds && selectedIds.length > 1 ? (

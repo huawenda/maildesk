@@ -75,7 +75,7 @@ export function TransferDialog({
       >
         <Icon className={cn("size-3.5 shrink-0", active ? "text-primary" : "text-muted-foreground")} />
         <span className="truncate">{label}</span>
-        {blocked ? <span className="ml-auto shrink-0 text-[10.5px] text-muted-foreground">当前</span> : null}
+        {blocked ? <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">当前</span> : null}
       </button>
     )
   }
@@ -110,7 +110,7 @@ export function TransferDialog({
             <span>MailDesk</span>
           </div>
           {mode === "move" ? (
-            <p className="px-3 pb-1 text-[11px] leading-relaxed text-muted-foreground">
+            <p className="px-3 pb-1 text-[12px] leading-relaxed text-muted-foreground">
               移到 MailDesk 会先下载正文与附件，然后删除服务器副本。
             </p>
           ) : null}

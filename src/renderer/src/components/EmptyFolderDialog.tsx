@@ -58,7 +58,7 @@ export function EmptyFolderDialog({
           </button>
           <button
             type="button"
-            disabled={busy}
+            disabled={busy || !target || target.total === 0}
             onClick={onConfirm}
             className="flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-[12.5px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-40"
           >

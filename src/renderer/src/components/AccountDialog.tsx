@@ -285,7 +285,7 @@ export function AccountDialog({ open, onOpenChange, accounts, editingId, onChang
                 测试连接
               </button>
               {test.kind === "ok" ? (
-                <span className="flex items-center gap-1 text-[12px] text-emerald-400">
+                <span className="flex items-center gap-1 text-[12px] text-success">
                   <Check className="size-3.5" /> {test.message}
                 </span>
               ) : null}

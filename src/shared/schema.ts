@@ -64,7 +64,7 @@ export const searchQuerySchema = z.object({
       folderId: idSchema.optional(),
       accountId: idSchema.optional(),
       limit: z.number().int().min(1).max(500).optional(),
-      scope: z.enum(["from", "to", "subject", "body"]).optional()
+      scope: z.enum(["all", "from", "to", "subject", "body"]).optional()
     })
     .optional()
 })

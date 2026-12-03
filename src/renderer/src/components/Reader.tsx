@@ -80,6 +80,10 @@ interface ReaderProps {
   /** 适配宽度：宽邮件按阅读区宽度整体等比缩小（默认关闭，保持原版式） */
   fitWidth?: boolean
   onToggleFitWidth?: () => void
+  /** 正文懒加载状态：loading / error 时正文区要给出可辨认的反馈 */
+  bodyState?: "idle" | "loading" | "ready" | "error"
+  bodyError?: string | null
+  onRetryBody?: () => void
 }
 
 type SaveState = "saving" | "saved" | "error"
@@ -104,7 +108,10 @@ export function Reader({
   permanentDelete,
   wideBody = false,
   fitWidth = false,
-  onToggleFitWidth
+  onToggleFitWidth,
+  bodyState = "idle",
+  bodyError,
+  onRetryBody
 }: ReaderProps) {
   const bodyRef = useRef<HTMLDivElement>(null)
   // 正文纵向滚动条：静止时隐藏，滚动后 700ms 内显示（样式见 globals.css 的 scrollbar-native）
@@ -570,7 +577,7 @@ export function Reader({
               ) : null}
 
               {/* 页头（主题/发件人/收件人/附件）与正文之间的分隔线：只包正文，头保持在容器外 */}
-              {message.bodyHtml || message.body.length > 0 ? (
+              {message.bodyHtml || message.body.length > 0 || bodyState === "loading" || bodyState === "error" ? (
                 <div className="mt-4 w-full shrink-0 border-t border-table-line" />
               ) : null}
 
@@ -598,6 +605,31 @@ export function Reader({
                       )
                     }}
                   />
+                </div>
+              ) : bodyState === "loading" ? (
+                <div className="w-full flex-1 pb-5 pt-4" role="status" aria-label="正在读取正文">
+                  <div className={cn("space-y-3", wideBody ? null : "max-w-[900px]")}>
+                    <div className="h-3.5 w-2/3 rounded bg-muted" />
+                    <div className="h-3.5 w-full rounded bg-muted" />
+                    <div className="h-3.5 w-5/6 rounded bg-muted" />
+                    <div className="h-3.5 w-1/2 rounded bg-muted" />
+                  </div>
+                </div>
+              ) : bodyState === "error" ? (
+                <div className="w-full flex-1 pb-5 pt-4">
+                  <div className={cn("rounded-lg border border-border bg-muted/40 p-4 text-[12.5px] leading-relaxed text-muted-foreground", wideBody ? null : "max-w-[900px]")}>
+                    <div className="font-medium text-foreground">正文尚未下载</div>
+                    <div className="mt-1 break-words">{bodyError || "读取失败，请稍后重试"}</div>
+                    {onRetryBody ? (
+                      <button
+                        type="button"
+                        onClick={onRetryBody}
+                        className="mt-2.5 h-7 rounded-md border border-border px-2.5 text-[12px] text-foreground transition-colors hover:bg-accent"
+                      >
+                        重试
+                      </button>
+                    ) : null}
+                  </div>
                 </div>
               ) : (
                 // 纯文本没有自带底色，直接落在阅读画布上：卡片在邮件语义里是附件/附属块，

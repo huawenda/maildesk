@@ -8,6 +8,7 @@ import { FolderPickerDialog } from "@/components/FolderPickerDialog"
 import { SettingsDialog } from "@/components/SettingsDialog"
 import { EmptyFolderDialog, type EmptyFolderTarget } from "@/components/EmptyFolderDialog"
 import { PurgeDialog, type PurgeTarget } from "@/components/PurgeDialog"
+import { DeleteAccountDialog } from "@/components/DeleteAccountDialog"
 import { MailboxManageDialog } from "@/components/MailboxManageDialog"
 import { ArchiveDialog } from "@/components/ArchiveDialog"
 import { TransferDialog } from "@/components/TransferDialog"
@@ -92,6 +93,10 @@ export default function App() {
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   // 文档标签页：第一个是当前文件夹（不可关），双击列表里的邮件会追加一个邮件标签
   const [detail, setDetail] = useState<Message | null>(null)
+  /** 正文懒加载状态：避免慢请求/失败时只剩一块无法解释的空白 */
+  const [bodyState, setBodyState] = useState<"idle" | "loading" | "ready" | "error">("idle")
+  const [bodyError, setBodyError] = useState<string | null>(null)
+  const [bodyRetry, setBodyRetry] = useState(0)
   // 列表滚动位置：页签模式下列表被卸载，切回文件夹页签时用它把位置还原（不触发渲染）
   const listScrollRef = useRef(0)
   // 标题栏常驻搜索：query 为空的列表就是当前文件夹；有 query 时列表换成跨文件夹的搜索结果
@@ -142,6 +147,8 @@ export default function App() {
   // 永久删除确认：ids = null 表示清空整个回收站；有 ids 表示永久删除某个分组
   const [purgeTarget, setPurgeTarget] = useState<(PurgeTarget & { ids: string[] | null }) | null>(null)
   const [purging, setPurging] = useState(false)
+  const [accountToDelete, setAccountToDelete] = useState<Account | null>(null)
+  const [deletingAccount, setDeletingAccount] = useState(false)
   const [mailboxOpen, setMailboxOpen] = useState(false)
   const [archiveOpen, setArchiveOpen] = useState(false)
   const [newLocalFolderOpen, setNewLocalFolderOpen] = useState(false)
@@ -297,24 +304,37 @@ export default function App() {
     }
   }, [live, folderTick])
 
+  // 当前阅读器实际显示的邮件：文件夹页签用 selectedId，邮件页签用页签自己的 id
+  const readerMessageId = tabs.activeId === "folder" ? selectedId : (tabs.activeMessage?.id ?? null)
+
   // 同步事件：状态灯 + 新邮件到达后刷新
   // 选中邮件后才拉正文（PRD 7.6 懒加载）
   useEffect(() => {
-    if (!live || !selectedId) {
+    if (!live || !readerMessageId) {
       setDetail(null)
+      setBodyState("idle")
+      setBodyError(null)
       return
     }
     let cancelled = false
+    setBodyState("loading")
+    setBodyError(null)
     mail.messages
-      .get(selectedId)
+      .get(readerMessageId)
       .then((message) => {
-        if (!cancelled) setDetail(detailToMessage(message))
+        if (cancelled) return
+        setDetail(detailToMessage(message))
+        setBodyState("ready")
       })
-      .catch(() => undefined)
+      .catch((error) => {
+        if (cancelled) return
+        setBodyState("error")
+        setBodyError(describeIpcError(error))
+      })
     return () => {
       cancelled = true
     }
-  }, [live, selectedId])
+  }, [live, readerMessageId, bodyRetry])
 
   // 侧栏只展示用户勾选过的文件夹；hidden 的仍在库里，可以在「选择文件夹」里重新勾上
   const navList = live ? visibleNavList(liveFolders) : DEMO_NAV
@@ -464,16 +484,15 @@ export default function App() {
   }, [])
 
   const removeAccount = useCallback(
-    async (id: string) => {
-      const account = accounts.find((item) => item.id === id)
+    async () => {
+      const account = accountToDelete
       if (!account) return
-      const ok = window.confirm(`删除账户「${account.email}」？本地邮件与附件缓存会一并删除。`)
-      if (!ok) return
+      setDeletingAccount(true)
       try {
-        await mail.accounts.remove(id)
-        const next = accounts.filter((item) => item.id !== id)
+        await mail.accounts.remove(account.id)
+        const next = accounts.filter((item) => item.id !== account.id)
         setAccounts(next)
-        if (activeAccountId === id) {
+        if (activeAccountId === account.id) {
           setActiveAccountId(next[0]?.id ?? null)
           setFolderId("inbox")
           setSelectedId(null)
@@ -482,9 +501,12 @@ export default function App() {
         showNotice("账户已删除", "neutral")
       } catch (cause) {
         showNotice(describeIpcError(cause))
+      } finally {
+        setDeletingAccount(false)
+        setAccountToDelete(null)
       }
     },
-    [accounts, activeAccountId, showNotice]
+    [accountToDelete, accounts, activeAccountId, showNotice]
   )
 
   // 「移动到」菜单：复用侧栏命名（收件箱/草稿箱/已发送…），排除 Noselect 容器与当前文件夹
@@ -972,27 +994,33 @@ export default function App() {
     syncStatusOpen ||
     folderPickerOpen ||
     emptyTarget !== null ||
-    purgeTarget !== null
+    purgeTarget !== null ||
+    accountToDelete !== null
+
+  // 列表类快捷键只在文件夹页签生效；Ctrl+K / Ctrl+R / Ctrl+, 等全局命令不受影响（2026-12-03）
+  const ifList = (action: () => void) => () => {
+    if (tabs.activeId === "folder") action()
+  }
 
   useHotkeys(
     {
-      j: () => moveSelection(1),
-      arrowdown: () => moveSelection(1),
-      k: () => moveSelection(-1),
-      arrowup: () => moveSelection(-1),
-      enter: () => selectedId && markRead(selectedId),
-      u: () => selectedId && markRead(selectedId, false),
-      s: () => selectedId && toggleStar(selectedId),
-      "shift+u": () => markAllRead(),
-      delete: () => deleteSelected(),
+      j: ifList(() => moveSelection(1)),
+      arrowdown: ifList(() => moveSelection(1)),
+      k: ifList(() => moveSelection(-1)),
+      arrowup: ifList(() => moveSelection(-1)),
+      enter: ifList(() => selectedId && markRead(selectedId)),
+      u: ifList(() => selectedId && markRead(selectedId, false)),
+      s: ifList(() => selectedId && toggleStar(selectedId)),
+      "shift+u": ifList(() => markAllRead()),
+      delete: ifList(() => deleteSelected()),
       // Ctrl+A 只在已有选中时全选整箱（没有选中时什么也不做，但要吃掉浏览器的「全选文本」）
-      "ctrl+a": () => selectAll(),
+      "ctrl+a": ifList(() => selectAll()),
       "/": () => search.focus(),
       "ctrl+k": () => search.focus(),
       "ctrl+r": () => runSync(),
       "ctrl+,": () => setSettingsOpen(true),
       // 垃圾箱里 Delete 是永久删除，其余是移到垃圾箱；没有确认弹窗，靠回收站兜底
-      backspace: () => deleteSelected(),
+      backspace: ifList(() => deleteSelected()),
       escape: () => {
         // Esc 先退出多选，再清搜索 / 关设置（避免多选时按 Esc 只清掉搜索看不出来）
         if (selectedIds.length > 1) {
@@ -1164,6 +1192,9 @@ export default function App() {
       remoteImages={remoteImages}
       fitWidth={fitWidth}
       onToggleFitWidth={() => setFitWidth(!fitWidth)}
+      bodyState={bodyState}
+      bodyError={bodyError}
+      onRetryBody={() => setBodyRetry((tick) => tick + 1)}
       onToggleStar={() => message && toggleStar(message.id)}
       onToggleUnread={() => message && markRead(message.id, false)}
       onSetRead={markRead}
@@ -1195,7 +1226,10 @@ export default function App() {
         onSelectAccount={switchAccount}
         onAddAccount={openAddAccount}
         onEditAccount={openEditAccount}
-        onDeleteAccount={(id) => void removeAccount(id)}
+        onDeleteAccount={(id) => {
+          const account = accounts.find((item) => item.id === id)
+          if (account) setAccountToDelete(account)
+        }}
         collapsed={collapsed}
         onToggleCollapsed={toggleSidebar}
         onHoverCollapsed={(hovering) => (hovering ? peek.open() : peek.closeSoon())}
@@ -1473,6 +1507,13 @@ export default function App() {
         busy={purging}
         onCancel={() => setPurgeTarget(null)}
         onConfirm={() => void performPurge()}
+      />
+
+      <DeleteAccountDialog
+        email={accountToDelete?.email ?? null}
+        busy={deletingAccount}
+        onCancel={() => setAccountToDelete(null)}
+        onConfirm={() => void removeAccount()}
       />
 
       <MailboxManageDialog

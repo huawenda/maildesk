@@ -143,7 +143,7 @@ export function TitleBar({
           title={collapsed ? "展开侧栏" : "收起侧栏"}
           className={ICON_BUTTON}
         >
-          {collapsed ? <SidebarSimple className="size-4" /> : <SidebarSimple className="size-4" />}
+          <SidebarSimple className="size-4" />
         </button>
 
         <DropdownMenu open={openLayer === "density"} onOpenChange={layerOnOpenChange("density")}>

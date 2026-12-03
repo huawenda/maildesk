@@ -62,7 +62,7 @@ export function PurgeDialog({
             className="flex h-8 items-center gap-1.5 rounded-lg bg-destructive px-3.5 text-[12.5px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-40"
           >
             {busy ? <CircleNotch className="size-3.5 animate-spin" /> : null}
-            永久删除
+            永久删除{target && target.count > 0 ? ` ${target.count} 封` : ""}
           </button>
         </div>
       </DialogContent>

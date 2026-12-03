@@ -261,7 +261,7 @@ export function MailboxManageDialog({
         {pending ? (
           <div className="absolute inset-0 z-10 flex flex-col bg-popover">
             <div className="flex h-12 shrink-0 items-center border-b border-table-line px-4">
-              <DialogTitle>删除全部邮件</DialogTitle>
+              <DialogTitle>永久删除全部邮件</DialogTitle>
             </div>
             <div className="flex-1 px-4 py-4">
               <DialogDescription className="text-[12.5px] leading-relaxed">
@@ -285,7 +285,7 @@ export function MailboxManageDialog({
                 className="flex h-8 items-center gap-1.5 rounded-lg bg-destructive px-3.5 text-[12.5px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-40"
               >
                 {busy ? <CircleNotch className="size-3.5 animate-spin" /> : null}
-                删除全部
+                永久删除 {pending.count} 封
               </button>
             </div>
           </div>

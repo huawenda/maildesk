@@ -11,6 +11,13 @@ const isTypingTarget = (target: EventTarget | null) => {
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || element.isContentEditable
 }
 
+/** 有打开的 Radix 菜单 / Popover / Dialog 时不响应全局快捷键（2026-12-03） */
+const hasOpenLayer = () =>
+  Boolean(
+    document.querySelector(
+      '[data-radix-popper-content-wrapper], [role="menu"][data-state="open"], [role="dialog"][data-state="open"]'
+    )
+  )
 /** 阅读器正文允许选中复制：有非空选区时不要把 Delete/Backspace 当成删信（2026-12-03） */
 const hasTextSelection = () => {
   const selection = window.getSelection()
@@ -41,6 +48,7 @@ export function useHotkeys(handlers: HotkeyHandlers, enabled = true): void {
       const combo = normalize(event)
       const handler = ref.current[combo]
       if (!handler) return
+      if (hasOpenLayer()) return
       const typing = isTypingTarget(event.target) || hasTextSelection()
       const modifier = event.ctrlKey || event.metaKey
       // 输入框里的 Ctrl+A 是「全选文本」，不能被邮件列表的全选抢走

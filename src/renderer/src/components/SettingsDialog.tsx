@@ -460,6 +460,8 @@ export function SettingsDialog({
                       选择文件夹…
                     </button>
                   </Row>
+                </Section>
+                <Section label="性能">
                   <Row
                     label="首屏封数"
                     hint="首次连接时收件箱先拉多少封，剩余历史后台补齐"

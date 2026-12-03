@@ -12,7 +12,7 @@ import type { Message } from "@/lib/message"
  */
 export function useSearch({ live, items }: { live: boolean; items: Message[] }) {
   const [query, setQuery] = useState("")
-  const [scope, setScope] = useState<SearchScope>("from")
+  const [scope, setScope] = useState<SearchScope>("all")
   const [results, setResults] = useState<Message[]>([])
   const [focusToken, setFocusToken] = useState(0)
 
@@ -26,6 +26,14 @@ export function useSearch({ live, items }: { live: boolean; items: Message[] }) 
     }
     if (!live) {
       const fields: Record<SearchScope, (message: Message) => string[]> = {
+        all: (message) => [
+          message.fromName,
+          message.fromEmail,
+          ...message.to,
+          message.subject,
+          ...message.body,
+          message.snippet
+        ],
         from: (message) => [message.fromName, message.fromEmail],
         to: (message) => message.to,
         subject: (message) => [message.subject],

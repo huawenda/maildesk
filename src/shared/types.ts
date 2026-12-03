@@ -208,7 +208,7 @@ export interface SearchOptions {
   accountId?: string
   limit?: number
   /** 搜索范围：from = 发件人，to = 收件人/抄送，subject = 标题，body = 正文；不传则全字段 FTS */
-  scope?: "from" | "to" | "subject" | "body"
+  scope?: "all" | "from" | "to" | "subject" | "body"
 }
 
 export interface Settings {

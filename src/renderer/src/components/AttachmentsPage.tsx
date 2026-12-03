@@ -4,6 +4,8 @@ import { useVirtualizer } from "@tanstack/react-virtual"
 import {
   ArrowsClockwise,
   ArrowSquareOut,
+  CaretDown,
+  CaretUp,
   CheckCircle,
   DownloadSimple,
   FileArchive,
@@ -245,7 +247,7 @@ export function AttachmentsPage({
 
       <div
         className={cn(
-          "flex h-7 shrink-0 items-center border-b border-table-line bg-background text-[11.5px] text-muted-foreground",
+          "flex h-7 shrink-0 items-center border-b border-table-line bg-card text-[11.5px] text-muted-foreground",
           GRID
         )}
       >
@@ -258,7 +260,9 @@ export function AttachmentsPage({
           )}
         >
           文件名
-          {sort === "name" ? <span className="text-[9px]">{direction === "asc" ? "▲" : "▼"}</span> : null}
+          {sort === "name" ? (
+            direction === "asc" ? <CaretUp className="size-3" /> : <CaretDown className="size-3" />
+          ) : null}
         </button>
         <button
           type="button"
@@ -269,7 +273,9 @@ export function AttachmentsPage({
           )}
         >
           大小
-          {sort === "size" ? <span className="text-[9px]">{direction === "asc" ? "▲" : "▼"}</span> : null}
+          {sort === "size" ? (
+            direction === "asc" ? <CaretUp className="size-3" /> : <CaretDown className="size-3" />
+          ) : null}
         </button>
         <span>状态</span>
         <span>所属邮件</span>
@@ -283,7 +289,9 @@ export function AttachmentsPage({
           )}
         >
           时间
-          {sort === "time" ? <span className="text-[9px]">{direction === "asc" ? "▲" : "▼"}</span> : null}
+          {sort === "time" ? (
+            direction === "asc" ? <CaretUp className="size-3" /> : <CaretDown className="size-3" />
+          ) : null}
         </button>
       </div>
 
@@ -442,7 +450,7 @@ function AttachmentRow({
           {refreshing && percent !== null ? (
             <span className="text-[11px] tabular-nums text-muted-foreground">{percent}%</span>
           ) : null}
-          <div className="ml-auto flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+          <div className="ml-auto flex items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
             {refreshing ? (
               status === "downloading" ? (
                 <RowButton label="取消下载" onClick={() => void mail.attachments.cancelDownload(item.id)}>

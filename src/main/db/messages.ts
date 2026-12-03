@@ -819,6 +819,8 @@ export function archivedMessageIdSet(ids: string[]): Set<string> {
 const toFtsQuery = (q: string) => `"${q.replace(/"/g, '""')}"`
 
 const SCOPE_COLUMNS: Record<NonNullable<SearchOptions["scope"]>, string[]> = {
+  // 默认「全部字段」：发件人 / 收件人+抄送 / 标题 / 正文一起匹配，避免用户第一搜就空
+  all: ["m.from_name", "m.from_addr", "m.to_json", "m.cc_json", "m.subject", "m.body_text"],
   // 发件人 / 收件人是两个独立范围；收件人一并匹配抄送（cc_json），按自己的地址搜信才搜得全
   from: ["m.from_name", "m.from_addr"],
   to: ["m.to_json", "m.cc_json"],

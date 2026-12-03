@@ -978,7 +978,7 @@ function GroupHeader({
             }
             className={permanentDelete ? "text-destructive" : undefined}
           >
-            {permanentDelete ? "永久删除组内全部邮件" : "删除组内全部邮件"}
+            {permanentDelete ? "永久删除本组全部邮件" : "移到已删除（本组全部）"}
           </ContextMenuItem>
         ) : null}
       </ContextMenuContent>
@@ -996,7 +996,7 @@ function GroupHeader({
             title={collapsed ? "展开本组" : "收起本组"}
             className={cn(
               "flex h-full w-full items-center gap-1.5 rounded-lg px-2 text-left text-[11.5px] font-medium text-foreground/80 transition-colors",
-              floating ? "bg-muted shadow-sm" : "bg-muted/70 hover:bg-muted/60"
+              floating ? "bg-muted shadow-sm" : "bg-muted/70 hover:bg-muted/80"
             )}
           >
             {collapsed ? (
@@ -1010,29 +1010,6 @@ function GroupHeader({
         </ContextMenuTrigger>
         {menu}
       </ContextMenu>
-    )
-  }
-  // 标准视图保留原来的灰底圆角条：有上下箭头、半角括号计数
-  if (!compact) {
-    return (
-      <button
-        type="button"
-        onClick={onToggle}
-        aria-expanded={!collapsed}
-        title={collapsed ? "展开本组" : "收起本组"}
-        className={cn(
-          "flex h-full w-full items-center gap-1.5 rounded-lg px-2 text-left text-[11.5px] font-medium text-foreground/80 transition-colors",
-          floating ? "bg-muted shadow-sm" : "bg-muted/70 hover:bg-muted/60"
-        )}
-      >
-        {collapsed ? (
-          <CaretRight className="size-3 shrink-0 opacity-70" />
-        ) : (
-          <CaretDown className="size-3 shrink-0 opacity-70" />
-        )}
-        <span>{label}</span>
-        <span className="tabular-nums text-muted-foreground">({count} 封)</span>
-      </button>
     )
   }
 

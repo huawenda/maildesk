@@ -9,9 +9,10 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { cn } from "@/lib/utils"
 
-export type SearchScope = "from" | "to" | "subject" | "body"
+export type SearchScope = "all" | "from" | "to" | "subject" | "body"
 
 const SCOPES: { id: SearchScope; label: string; placeholder: string }[] = [
+  { id: "all", label: "全部", placeholder: "搜索邮件…" },
   { id: "from", label: "发件人", placeholder: "搜索发件人…" },
   { id: "to", label: "收件人", placeholder: "搜索收件人或抄送…" },
   { id: "subject", label: "标题", placeholder: "搜索邮件标题…" },
@@ -79,6 +80,7 @@ export function TitleBarSearch({
           value={query}
           onChange={(event) => onQueryChange(event.target.value)}
           placeholder={current.placeholder}
+          aria-label="搜索邮件"
           className={cn(
             "h-full min-w-0 flex-1 bg-transparent px-2 text-[12px] text-foreground outline-none",
             "placeholder:text-muted-foreground"

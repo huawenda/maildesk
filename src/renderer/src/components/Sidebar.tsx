@@ -219,8 +219,8 @@ export function Sidebar({
             </button>
           )
           const isTrash = trashFolderId !== undefined && folder.id === trashFolderId && onEmptyTrash
-          const trashLabel = "清空已删除邮件" + (trashCount ? "（" + trashCount + " 封）" : "")
-          const emptyLabel = "清空文件夹"
+          const trashLabel = "永久删除全部" + (trashCount ? "（" + trashCount + " 封）" : "")
+          const emptyLabel = "全部移到已删除…"
           return (
             <Fragment key={folder.id}>
               <ContextMenu>
@@ -345,7 +345,7 @@ export function Sidebar({
                   onClick={() => onSelectLabel(label.name)}
                   className={cn(
                     "flex h-8 items-center gap-2.5 rounded-md px-2 text-[13.5px] transition-colors",
-                    active ? "bg-nav-selected font-medium text-foreground" : "text-foreground/92 hover:bg-nav-hover"
+                    active ? "bg-nav-selected font-medium text-foreground" : "text-foreground hover:bg-nav-hover"
                   )}
                 >
                   <span className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: label.color }} />

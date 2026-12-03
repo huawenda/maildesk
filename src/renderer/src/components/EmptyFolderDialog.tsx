@@ -38,7 +38,7 @@ export function EmptyFolderDialog({
         className="w-[min(440px,calc(100vw-48px))]"
       >
         <div className="flex h-12 shrink-0 items-center border-b border-table-line px-4">
-          <DialogTitle>清空文件夹</DialogTitle>
+          <DialogTitle>移到已删除</DialogTitle>
         </div>
         <div className="px-4 py-4">
           <DialogDescription className="text-[12.5px] leading-relaxed">

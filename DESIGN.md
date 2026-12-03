@@ -155,7 +155,7 @@ components:
     typography: "{typography.nav-item}"
     height: "{spacing.sidebar-item}"
     rounded: "{rounded.md}"
-    padding: "0 8px"
+    padding: "0 8px 0 30px"
     hover: "background {colors.nav-hover}"
   sidebar-item-active:
     backgroundColor: "{colors.nav-selected}"
@@ -201,7 +201,7 @@ components:
     shadow: "0 1px 2px {rgba(16,24,40,.08)} + 0 6px 16px -10px {rgba(16,24,40,.35)}"
     note: 不加主色下划线（试过，用户要求去掉）
   list-column-header:
-    backgroundColor: "{colors.foreground}/[0.05]"
+    backgroundColor: "{colors.card}"
     textColor: "{colors.muted-foreground}"
     fontSize: 11.5px
     height: 28px
@@ -300,13 +300,13 @@ components:
   button-secondary:
     backgroundColor: transparent
     textColor: "{colors.foreground}"
-    border: "上边 1px {colors.border}；左边仅展开时 1px（收起贴窗口不画）；右/下不画（2026-11-27）"
+    border: "1px {colors.border}"
     height: 32px
     rounded: "{rounded.md}"
     hover: "background {colors.accent}"
   dialog:
     backgroundColor: "{colors.popover}"
-    border: "上边 1px {colors.border}；左边仅展开时 1px（收起贴窗口不画）；右/下不画（2026-11-27）"
+    border: "1px {colors.border}"
     rounded: "{rounded.xl}"
     width: "min(560px, 100vw - 48px)"
     maxHeight: "86vh"
@@ -314,6 +314,7 @@ components:
     header: "44–48px 高（账户弹窗 48、其余 44），border-b {colors.table-line}"
     footer: "border-t {colors.table-line}，右对齐按钮"
     overlay: "完全透明，只接「点外部关闭」，不加暗色、不做 blur"
+    note: "按内容分档：设置 720、同步状态 760、选择文件夹 620、邮箱管理 600、存档/账户 560、移动复制/新建本地文件夹 420、确认与删除账户 440、新建文件夹 400（2026-12-03 登记）"
   dropdown-menu:
     backgroundColor: "{colors.popover}"
     border: "上边 1px {colors.border}；左边仅展开时 1px（收起贴窗口不画）；右/下不画（2026-11-27）"
@@ -343,7 +344,7 @@ components:
 
 MailDesk 是一个 Windows 单平台的 IMAP 邮件客户端，设计目标是「自己愿意每天用」，不是对齐 Outlook。
 
-视觉上是**三层明度**：冷中性外壳（`{colors.background}`，标题栏 + 侧栏 + 窗口底色）→ 纯白画布（`{colors.card}`，列表 + 阅读器）→ 纯白浮面（`{colors.popover}`，弹窗 / 菜单，靠软投影和一圈发丝线浮起）。层与层之间以明度差为主；整张画布是一张**1px `{colors.border}` 描边、无阴影、四角 10px 圆角**的卡片：上边贴标题栏（描边与标题栏下沿重合）、右/下各留 7px 露出底色（侧栏收起时左侧也补 7px）。
+视觉上是**三层明度**：冷中性外壳（`{colors.background}`，标题栏 + 侧栏 + 窗口底色）→ 纯白画布（`{colors.card}`，列表 + 阅读器）→ 纯白浮面（`{colors.popover}`，弹窗 / 菜单，靠软投影和一圈发丝线浮起）。层与层之间以明度差为主；整张画布是一张**1px `{colors.border}` 描边、无阴影、左上角 10px 圆角**的卡片：上边贴标题栏（描边与标题栏下沿重合）、四边贴窗口/侧栏/标题栏（margin 0）；侧栏展开时左上角 10px 圆角，收起时贴窗口取直角。
 
 线条只有两档：**结构 `{colors.border}`** 与 **表格 / 行 `{colors.table-line}` = `{colors.row-line}`**（2026-11-27 统一为 `#E9EBEF`）。任何「用 `border-border` 加 `/40` `/60` 透明度」的写法都是错的：档位在浅色下几乎看不出差别，只会让线看起来脏。
 
@@ -373,14 +374,14 @@ MailDesk 是一个 Windows 单平台的 IMAP 邮件客户端，设计目标是�
 ### 交互
 - **Row hover** `{colors.row-hover}` `#F2F4F7`：列表行 hover；同时是全局 `--accent`（菜单项、普通按钮 hover）。
 - **Row selected** `{colors.row-selected}` `#E3ECFA`：列表行选中（浅蓝）。选中行文字仍按已读/未读深浅，不变白。
-- **Nav hover / selected**：与列表同值（`#F2F4F7` / `#E3ECFA`），不再单独维护一套蓝。
+- **Nav hover / selected**：侧栏文件夹项 hover 用中性灰 `{colors.nav-hover}`，选中仍取 `{colors.nav-selected}`（= row-selected）；不再单独维护一套蓝。
 - **Titlebar hover**：`{colors.foreground}/10`，只给标题栏里的图标键（账户菜单、折叠、列表视图、下载、窗口三键）。
 
 ### 强调与语义
 - **Primary** `{colors.primary}` `#2B5FD9`：未读圆点、链接、选中分隔线、主按钮、聚焦边框。全应用只有这一个强调色。
 - **Nav count active** `{colors.nav-count-active}` `#2B5FD9`：侧栏选中项的计数角标，只在选中态出现。
 - **Destructive** `{colors.destructive}` `#C0362C`：删除、错误 Toast 描边（`/40`）。
-- **Success** `{colors.success}` `#127A4E`：只给同步状态面板的「已同步」，不当通用成功色到处用。
+- **Success** `{colors.success}` `#127A4E`：只给同步状态面板的「已同步」、附件已保存与账户连接测试的成功态，不当通用成功色到处用。
 - **Close hover** `{colors.close-hover}` `#C42B1C`：窗口关闭键 hover 底色，全应用唯一一处大红块。
 
 ## Typography
@@ -437,7 +438,7 @@ MailDesk 是一个 Windows 单平台的 IMAP 邮件客户端，设计目标是�
 ## Components
 
 ### 标题栏
-- 图标键 28×28、`{rounded.md}`、hover `{colors.foreground}/10`；窗口三键 46×44，关闭键 hover 才出现 `{colors.close-hover}`。
+- 图标键 28×28、`{rounded.md}`、hover `{colors.foreground}/10`；窗口三键 46×36（与标题栏 36px 同高），关闭键 hover 才出现 `{colors.close-hover}`。
 - ☰ 账户菜单把**账户切换 + 管理账户…** 收在一个下拉里（240px 宽，账户是 radio 项，第二行显示邮箱）。
 - 搜索胶囊：高 24px 的全圆角组合控件（范围下拉 + input），居中于中段，`Ctrl+K` / `/` 聚焦、`Esc` 清空。
 
@@ -521,4 +522,4 @@ MailDesk 是一个 Windows 单平台的 IMAP 邮件客户端，设计目标是�
 - **邮件正文不受本文件约束**：正文是 iframe 里的「原版式」，字体、字号、底色都来自源邮件；本文件只约束应用外壳与阅读器容器。
 - **没有深色主题**，也不打算做；本文件不提供 dark 变体。
 - **图标**：应用图标是双色 M（`docs/icon-proposals/generate.py` 生成），托盘图标按 Windows 任务栏深浅切成白/深灰，属于资产而不是设计 token。
-- **空状态插画**：没有插画体系，只有 32–48px 的 Phosphor 图标 + 一句文案 + 一个主按钮。
+- **空状态插画**：没有插画体系，只有 32–48px 的 Phosphor 图标 + 一句文案（无主按钮，引导走文案里的路径）。

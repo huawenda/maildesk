@@ -18,6 +18,7 @@ export function useSettings() {
   const [fontSize, setFontSize] = useState<number>(() => readStored("maildesk.fontSize", 14))
   const [pageSize, setPageSize] = useState<number>(200)
   const [remoteImages, setRemoteImages] = useState<boolean>(true)
+  const [autoRead, setAutoRead] = useState<boolean>(true)
   const [standardThreeLines, setStandardThreeLines] = useState<boolean>(false)
   const [groupHeadersNonCompact, setGroupHeadersNonCompact] = useState<boolean>(true)
   const [stickyGroupHeaders, setStickyGroupHeaders] = useState<boolean>(true)
@@ -44,6 +45,7 @@ export function useSettings() {
         setFontSize(settings.fontSize)
         setPageSize(settings.pageSize)
         setRemoteImages(settings.remoteImages)
+        setAutoRead(settings.autoRead)
         setStandardThreeLines(settings.standardThreeLines)
         setGroupHeadersNonCompact(settings.groupHeadersNonCompact)
         setStickyGroupHeaders(settings.stickyGroupHeaders)
@@ -99,6 +101,11 @@ export function useSettings() {
     if (!ready.current) return
     persist({ remoteImages })
   }, [remoteImages, persist])
+
+  useEffect(() => {
+    if (!ready.current) return
+    persist({ autoRead })
+  }, [autoRead, persist])
 
   useEffect(() => {
     if (!ready.current) return
@@ -161,6 +168,8 @@ export function useSettings() {
     setFontSize,
     remoteImages,
     setRemoteImages,
+    autoRead,
+    setAutoRead,
     standardThreeLines,
     setStandardThreeLines,
     groupHeadersNonCompact,

@@ -1,4 +1,4 @@
-import { List, PencilSimple, Plus, Trash } from "@phosphor-icons/react"
+import { Archive, EnvelopeSimple, List, PencilSimple, Plus, Trash } from "@phosphor-icons/react"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -20,6 +20,9 @@ interface AccountMenuProps {
   onAdd: () => void
   onEdit: (id: string) => void
   onDelete: (id: string) => void
+  /** 当前账户的邮箱管理 / 自动存档：不必再记「右键账户标题」 */
+  onManageMailbox?: () => void
+  onOpenArchive?: () => void
   triggerClassName?: string
   /** 浮层开合：标题栏据此在浮层打开期间退出拖动区，好让点标题栏能收起它 */
   onOpenChange?: (open: boolean) => void
@@ -37,6 +40,8 @@ export function AccountMenu({
   onAdd,
   onEdit,
   onDelete,
+  onManageMailbox,
+  onOpenArchive,
   triggerClassName,
   onOpenChange
 }: AccountMenuProps) {
@@ -93,6 +98,23 @@ export function AccountMenu({
             ))}
           </DropdownMenuRadioGroup>
         )}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          onSelect={() => active && onManageMailbox?.()}
+          disabled={!active || !onManageMailbox}
+          className="text-[13px]"
+        >
+          <EnvelopeSimple className="mr-2 size-3.5" />
+          邮箱管理…
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={() => active && onOpenArchive?.()}
+          disabled={!active || !onOpenArchive}
+          className="text-[13px]"
+        >
+          <Archive className="mr-2 size-3.5" />
+          自动存档…
+        </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={onAdd} className="text-[13px]">
           <Plus className="mr-2 size-3.5" />

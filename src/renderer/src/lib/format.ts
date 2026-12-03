@@ -60,13 +60,13 @@ export function formatSize(bytes: number): string {
 
 const AVATAR_COLORS = [
   "#6D5AE6",
-  "#2F9E6E",
-  "#E08A3C",
-  "#2E6BFF",
-  "#C0567F",
-  "#23879B",
-  "#A855C7",
-  "#B08A3E"
+  "#2B7A56",
+  "#A85A12",
+  "#2560E6",
+  "#A63F66",
+  "#1C6F80",
+  "#8E3FAE",
+  "#8A6A24"
 ]
 
 /** 由名字稳定地映射到一个头像底色，同一个人永远同色。 */

@@ -252,14 +252,14 @@ export function MailboxManageDialog({
             type="button"
             onClick={onClose}
             disabled={busy}
-            className="h-8 shrink-0 rounded-lg bg-primary px-3.5 text-[12.5px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-40"
+            className="h-8 shrink-0 rounded-lg border border-border px-3 text-[12.5px] text-foreground transition-colors hover:bg-accent disabled:opacity-40"
           >
-            完成
+            关闭
           </button>
         </div>
 
         {pending ? (
-          <div className="absolute inset-0 z-10 flex flex-col bg-popover">
+          <div role="alertdialog" aria-modal="true" aria-label="永久删除全部邮件" className="absolute inset-0 z-10 flex flex-col bg-popover">
             <div className="flex h-12 shrink-0 items-center border-b border-table-line px-4">
               <DialogTitle>永久删除全部邮件</DialogTitle>
             </div>

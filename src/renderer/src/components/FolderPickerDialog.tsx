@@ -201,6 +201,9 @@ export function FolderPickerDialog({ open, onOpenChange, accountId, onSaved }: F
                   key={folder.id}
                   type="button"
                   disabled={container}
+                  role={container ? undefined : "checkbox"}
+                  aria-checked={container ? undefined : checked}
+                  aria-label={displayName(folder)}
                   onClick={() => toggle(folder)}
                   style={{ paddingLeft: 8 + depth * 16 }}
                   className={cn(
@@ -212,8 +215,11 @@ export function FolderPickerDialog({ open, onOpenChange, accountId, onSaved }: F
                   <span
                     className={cn(
                       "flex size-4 shrink-0 items-center justify-center rounded-[4px] border transition-colors",
-                      container && "border-transparent",
-                      !container && checked ? "border-primary bg-primary text-white" : "border-border",
+                      container
+                        ? "border-transparent"
+                        : checked
+                          ? "border-primary bg-primary text-white"
+                          : "border-muted-foreground/70",
                       locked && "opacity-60"
                     )}
                   >

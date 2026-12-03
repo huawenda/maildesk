@@ -178,6 +178,7 @@ export function AccountDialog({ open, onOpenChange, accounts, editingId, onChang
                 <Label>邮箱地址</Label>
                 <Input
                   value={email}
+                  aria-label="邮箱地址"
                   onChange={(event) => {
                     const next = event.target.value
                     // 编辑时用户名若还是旧邮箱（或空，等于默认用邮箱），跟着一起改；
@@ -197,6 +198,7 @@ export function AccountDialog({ open, onOpenChange, accounts, editingId, onChang
                 <Label>显示名（可选）</Label>
                 <Input
                   value={displayName}
+                  aria-label="显示名"
                   onChange={(event) => setDisplayName(event.target.value)}
                   placeholder="Personal"
                 />
@@ -209,6 +211,7 @@ export function AccountDialog({ open, onOpenChange, accounts, editingId, onChang
                 <Input
                   type={showPassword ? "text" : "password"}
                   value={password}
+                  aria-label="密码或授权码"
                   onChange={(event) => {
                     setPassword(event.target.value)
                     setTest({ kind: "idle" })
@@ -232,12 +235,13 @@ export function AccountDialog({ open, onOpenChange, accounts, editingId, onChang
             <div className="grid grid-cols-[1fr_105px] gap-3">
               <div>
                 <Label>IMAP 主机</Label>
-                <Input value={host} onChange={(event) => setHost(event.target.value)} />
+                <Input value={host} aria-label="IMAP 主机" onChange={(event) => setHost(event.target.value)} />
               </div>
               <div>
                 <Label>端口</Label>
                 <Input
                   value={port}
+                  aria-label="端口"
                   onChange={(event) => setPort(event.target.value.replace(/\D/g, "").slice(0, 5))}
                   inputMode="numeric"
                   className="tabular-nums"
@@ -253,7 +257,7 @@ export function AccountDialog({ open, onOpenChange, accounts, editingId, onChang
               <div>
                 <Label>加密方式</Label>
                 <Select value={security} onValueChange={(value) => setSecurity(value as Security)}>
-                  <SelectTrigger>
+                  <SelectTrigger aria-label="加密方式">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -269,6 +273,7 @@ export function AccountDialog({ open, onOpenChange, accounts, editingId, onChang
                 <Label>用户名（默认同邮箱）</Label>
                 <Input
                   value={username}
+                  aria-label="用户名"
                   onChange={(event) => setUsername(event.target.value)}
                   placeholder={email || "用户名"}
                 />

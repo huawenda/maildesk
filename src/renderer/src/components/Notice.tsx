@@ -1,5 +1,6 @@
 import { CheckCircle, Warning } from "@phosphor-icons/react"
 import { cn } from "@/lib/utils"
+import { mail } from "@/lib/ipc"
 
 export type NoticeTone = "neutral" | "error"
 
@@ -25,7 +26,21 @@ export function Notice({ message, tone = "error" }: { message: string | null; to
         ) : (
           <CheckCircle className="size-3.5 shrink-0 text-muted-foreground" />
         )}
-        <span className="max-w-[60ch] truncate">{message}</span>
+        <span
+          title={message}
+          className={cn("max-w-[72ch]", error ? "whitespace-normal break-words" : "truncate")}
+        >
+          {message}
+        </span>
+        {error ? (
+          <button
+            type="button"
+            onClick={() => void mail.app.openLogFolder()}
+            className="ml-1 shrink-0 rounded px-1.5 py-0.5 text-[11px] text-destructive transition-colors hover:bg-destructive/10"
+          >
+            日志
+          </button>
+        ) : null}
       </div>
     </div>
   )

@@ -639,7 +639,11 @@ export function MessageList({
 
       {/* 搜索状态条：把「搜索中 / 找到多少 / 范围 / 截断」说清楚（2026-12-03） */}
       {searching ? (
-        <div className="flex h-7 shrink-0 items-center gap-2 border-b border-table-line bg-card px-3 text-[11.5px] text-muted-foreground">
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex h-7 shrink-0 items-center gap-2 border-b border-table-line bg-card px-3 text-[11.5px] text-muted-foreground"
+        >
           {searchBusy ? (
             <span>搜索中…</span>
           ) : (
@@ -702,9 +706,11 @@ export function MessageList({
       <div
         ref={scrollRef}
         role="listbox"
+        aria-multiselectable="true"
+        tabIndex={0}
         aria-label="邮件列表"
         aria-activedescendant={selectedId ? `msg-${selectedId}` : undefined}
-        className={cn("scrollbar-overlay min-h-0 flex-1 overflow-y-auto pb-2", compact ? "px-0" : "px-2")}
+        className={cn("scrollbar-overlay min-h-0 flex-1 overflow-y-auto pb-2 outline-none focus-visible:ring-1 focus-visible:ring-primary/40 focus-visible:ring-inset", compact ? "px-0" : "px-2")}
       >
         {/* 刷新已有数据时不换成骨架屏：骨架会把滚动容器内容清空，滚动位置随之归零 */}
         {loading && messages.length === 0 && !syncing ? (
@@ -1224,7 +1230,7 @@ const MessageRow = memo(function MessageRow({
           >
             <span
               className={cn(
-                "size-[9px] rounded-full transition-colors duration-100",
+                "size-[9px] rounded-full transition-colors duration-[120ms]",
                 message.unread ? "bg-primary" : "bg-dot-read hover:bg-ink-faint"
               )}
             />

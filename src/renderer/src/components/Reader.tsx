@@ -842,6 +842,14 @@ function AttachmentChip({
         <button
           title={`${attachment.name} · ${formatSize(attachment.size)} · ${hint}`}
           onDoubleClick={savable ? onOpen : undefined}
+          onKeyDown={(event) => {
+            // 卡片视觉上是「双击打开」，但键盘必须能用 Enter / Space（2026-12-03）
+            if (!savable) return
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault()
+              onOpen()
+            }
+          }}
           disabled={!savable || status === "saving" || status === "downloading"}
           className={cn(
             // 附件是「文件卡片」而不是灰胶囊：白底 + 1px 结构线 + 主色淡底图标块，
@@ -945,7 +953,7 @@ const contactLabel = (contact: Contact): string => contact.name || contact.addre
 
 /** 折叠态摘要：人少时全列，人多时只给前两位 + 总数，避免几十个地址把头部撑爆。 */
 function summarizeContacts(contacts: Contact[], verb: string): string {
-  if (contacts.length === 0) return `${verb}（无）`
+  if (contacts.length === 0) return `${verb}：无`
   if (contacts.length <= 3) return `${verb} ${contacts.map(contactLabel).join("、")}`
   return `${verb} ${contacts.slice(0, 2).map(contactLabel).join("、")} 等 ${contacts.length} 人`
 }

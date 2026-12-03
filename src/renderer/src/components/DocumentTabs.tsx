@@ -52,12 +52,40 @@ export function DocumentTabs({
   // 激活的页签始终滚进可视区（页签多到手点不到的时候尤其重要）
   useEffect(() => {
     activeRef.current?.scrollIntoView({ inline: "nearest", block: "nearest" })
+    // 键盘左右切换后，把焦点交给新的活动页签
+    if (stripRef.current?.contains(document.activeElement)) {
+      activeRef.current?.querySelector<HTMLButtonElement>('[role="tab"]')?.focus()
+    }
   }, [active])
+
+  const activateRelative = (offset: number) => {
+    const index = tabs.findIndex((tab) => tab.id === active)
+    if (index < 0 || tabs.length === 0) return
+    const next = tabs[(index + offset + tabs.length) % tabs.length]
+    onActivate(next.id)
+  }
 
   return (
     <>
       <div
         ref={stripRef}
+        role="tablist"
+        aria-label="文档标签页"
+        onKeyDown={(event) => {
+          if (event.key === "ArrowRight") {
+            event.preventDefault()
+            activateRelative(1)
+          } else if (event.key === "ArrowLeft") {
+            event.preventDefault()
+            activateRelative(-1)
+          } else if (event.key === "Home") {
+            event.preventDefault()
+            if (tabs[0]) onActivate(tabs[0].id)
+          } else if (event.key === "End") {
+            event.preventDefault()
+            if (tabs.length > 0) onActivate(tabs[tabs.length - 1].id)
+          }
+        }}
         className="scrollbar-overlay flex h-11 shrink-0 items-center gap-1.5 overflow-x-auto border-b border-table-line px-2"
       >
         {tabs.map((tab) => {
@@ -67,6 +95,7 @@ export function DocumentTabs({
             <div
               key={tab.id}
               ref={isActive ? activeRef : undefined}
+              role="presentation"
               className={cn(
                 "group relative flex h-7 w-[200px] shrink-0 items-center rounded-md transition-colors",
                 isActive
@@ -76,6 +105,9 @@ export function DocumentTabs({
             >
               <button
                 type="button"
+                role="tab"
+                aria-selected={isActive}
+                tabIndex={isActive ? 0 : -1}
                 title={tab.title}
                 onClick={() => onActivate(tab.id)}
                 // 中键关闭：和浏览器习惯一致（第一个页签不可关）
@@ -100,6 +132,7 @@ export function DocumentTabs({
                 <button
                   type="button"
                   title="关闭标签页"
+                  aria-label="关闭标签页"
                   onClick={() => onClose(tab.id)}
                   className={cn(
                     "mr-1 flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground transition-opacity hover:bg-foreground/10 hover:text-foreground",

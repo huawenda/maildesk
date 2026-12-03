@@ -114,6 +114,8 @@ export function ArchiveDialog({
     setRunning(true)
     setNote(null)
     try {
+      // 先保存当前草稿，保证「预览的规则」和「实际执行的规则」是同一份（2026-12-03）
+      await mail.archive.saveRule(accountId, draft)
       const result = await mail.archive.run(accountId)
       if (result.archived > 0) onArchived()
       await loadPreview(accountId, rule.months, rule.scope)

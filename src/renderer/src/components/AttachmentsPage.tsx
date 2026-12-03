@@ -423,7 +423,20 @@ function AttachmentRow({
 
   const row = (
     <div
-      className={cn(GRID, "group h-11 cursor-default border-b border-row-line text-[12.5px] hover:bg-row-hover", last && "border-b-0")}
+      tabIndex={0}
+      aria-label={`${item.filename ?? "附件"}，回车打开所属邮件`}
+      onKeyDown={(event) => {
+        if (event.target !== event.currentTarget) return
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault()
+          onOpenMessage(item.messageId)
+        }
+      }}
+      className={cn(
+        GRID,
+        "group h-11 cursor-default border-b border-row-line text-[12.5px] outline-none hover:bg-row-hover focus-visible:ring-1 focus-visible:ring-primary/40 focus-visible:ring-inset",
+        last && "border-b-0"
+      )}
       style={style}
       onDoubleClick={() => onOpenMessage(item.messageId)}
     >

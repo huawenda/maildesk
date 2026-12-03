@@ -57,7 +57,7 @@ export function DownloadsPopover({
   return (
     <Popover onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>
-        <button type="button" title="下载管理" className={cn(triggerClassName, "relative")}>
+        <button type="button" title="下载管理" aria-label="下载管理" className={cn(triggerClassName, "relative")}>
           <DownloadSimple className="size-4" />
           {active.length > 0 ? (
             <span className="absolute right-1 top-1 size-1.5 rounded-full bg-primary" />

@@ -15,6 +15,7 @@ import { TransferDialog } from "@/components/TransferDialog"
 import { NewFolderDialog } from "@/components/NewFolderDialog"
 import { LocalFolderDialog, type LocalFolderAction } from "@/components/LocalFolderDialog"
 import { SyncStatusDialog } from "@/components/SyncStatusDialog"
+import { ShortcutDialog } from "@/components/ShortcutDialog"
 import { DocumentTabs } from "@/components/DocumentTabs"
 import { AttachmentsPage } from "@/components/AttachmentsPage"
 import { Sidebar } from "@/components/Sidebar"
@@ -24,7 +25,7 @@ import { useSidebarPeek } from "@/hooks/use-sidebar-peek"
 import { useListWidth } from "@/hooks/use-list-width"
 import { useSearch } from "@/hooks/use-search"
 import { useSyncFeed } from "@/hooks/use-sync-feed"
-import { useDocumentTabs } from "@/hooks/use-document-tabs"
+import { useDocumentTabs, ATTACHMENTS_TAB_ID } from "@/hooks/use-document-tabs"
 import { useSettings } from "@/hooks/use-settings"
 import { setDragging } from "@/lib/drag-pause"
 import { describeIpcError, mail } from "@/lib/ipc"
@@ -115,6 +116,8 @@ export default function App() {
     setPageSize,
     remoteImages,
     setRemoteImages,
+    autoRead,
+    setAutoRead,
     standardThreeLines,
     setStandardThreeLines,
     groupHeadersNonCompact,
@@ -155,6 +158,7 @@ export default function App() {
   const [localFolderAction, setLocalFolderAction] = useState<LocalFolderAction | null>(null)
   const [transfer, setTransfer] = useState<{ mode: "move" | "copy"; ids: string[] } | null>(null)
   const [syncStatusOpen, setSyncStatusOpen] = useState(false)
+  const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const [refreshTick, setRefreshTick] = useState(0)
 
@@ -462,7 +466,7 @@ export default function App() {
   const showNotice = useCallback((message: string, tone: "neutral" | "error" = "error") => {
     setNotice({ message, tone })
     if (noticeTimer.current) window.clearTimeout(noticeTimer.current)
-    noticeTimer.current = window.setTimeout(() => setNotice(null), 3500)
+    noticeTimer.current = window.setTimeout(() => setNotice(null), tone === "error" ? 6000 : 3500)
   }, [])
   useEffect(() => () => {
     if (noticeTimer.current) window.clearTimeout(noticeTimer.current)
@@ -944,7 +948,7 @@ export default function App() {
     // 这一次选中只处理一次：选中时是已读（哪怕之后右键标为未读）都不再排自动已读，
     // 否则「标为未读」会被 1.5s 后的定时器立刻改回已读
     autoReadRef.current = selectedId
-    if (selectedIds.length > 1 || selected?.unread !== true) return
+    if (!autoRead || selectedIds.length > 1 || selected?.unread !== true) return
     autoReadTimer.current = window.setTimeout(() => {
       autoReadTimer.current = null
       markRead(selectedId)
@@ -955,7 +959,7 @@ export default function App() {
         autoReadTimer.current = null
       }
     }
-  }, [selectedId, selectedIds.length, selected?.unread, markRead])
+  }, [selectedId, selectedIds.length, selected?.unread, markRead, autoRead])
 
   const moveSelection = useCallback(
     (delta: number) => {
@@ -992,6 +996,7 @@ export default function App() {
     localFolderAction !== null ||
     transfer !== null ||
     syncStatusOpen ||
+    shortcutsOpen ||
     folderPickerOpen ||
     emptyTarget !== null ||
     purgeTarget !== null ||
@@ -1000,6 +1005,17 @@ export default function App() {
   // 列表类快捷键只在文件夹页签生效；Ctrl+K / Ctrl+R / Ctrl+, 等全局命令不受影响（2026-12-03）
   const ifList = (action: () => void) => () => {
     if (tabs.activeId === "folder") action()
+  }
+
+  // Ctrl+Tab / Ctrl+W 管页签：顺序是「当前文件夹 → 各邮件页签 / 附件页签」
+  const cycleTab = (offset: number) => {
+    const ids = [
+      "folder",
+      ...tabs.tabs.map((tab) => (tab.kind === "mail" ? tab.message.id : ATTACHMENTS_TAB_ID))
+    ]
+    const index = ids.indexOf(tabs.activeId)
+    const next = ids[(index + offset + ids.length) % ids.length]
+    if (next) tabs.activate(next)
   }
 
   useHotkeys(
@@ -1016,9 +1032,16 @@ export default function App() {
       // Ctrl+A 只在已有选中时全选整箱（没有选中时什么也不做，但要吃掉浏览器的「全选文本」）
       "ctrl+a": ifList(() => selectAll()),
       "/": () => search.focus(),
+      "?": () => setShortcutsOpen(true),
+      "shift+?": () => setShortcutsOpen(true),
       "ctrl+k": () => search.focus(),
       "ctrl+r": () => runSync(),
       "ctrl+,": () => setSettingsOpen(true),
+      "ctrl+tab": () => cycleTab(1),
+      "ctrl+shift+tab": () => cycleTab(-1),
+      "ctrl+w": () => {
+        if (tabs.activeId !== "folder") tabs.close(tabs.activeId)
+      },
       // 垃圾箱里 Delete 是永久删除，其余是移到垃圾箱；没有确认弹窗，靠回收站兜底
       backspace: ifList(() => deleteSelected()),
       escape: () => {
@@ -1230,6 +1253,8 @@ export default function App() {
           const account = accounts.find((item) => item.id === id)
           if (account) setAccountToDelete(account)
         }}
+        onManageMailbox={() => setMailboxOpen(true)}
+        onOpenArchive={() => setArchiveOpen(true)}
         collapsed={collapsed}
         onToggleCollapsed={toggleSidebar}
         onHoverCollapsed={(hovering) => (hovering ? peek.open() : peek.closeSoon())}
@@ -1481,6 +1506,8 @@ export default function App() {
         onBodyPrefetchDaysChange={setBodyPrefetchDays}
         remoteImages={remoteImages}
         onRemoteImagesChange={setRemoteImages}
+        autoRead={autoRead}
+        onAutoReadChange={setAutoRead}
         accounts={accounts}
         activeAccountId={activeAccountId}
         version={version}
@@ -1495,6 +1522,7 @@ export default function App() {
             })
             .catch(() => showNotice("打开日志文件夹失败"))
         }}
+        onOpenShortcuts={() => openFromSettings(() => setShortcutsOpen(true))}
       />
 
       <EmptyFolderDialog
@@ -1600,6 +1628,8 @@ export default function App() {
         events={syncEventLog}
         folderLabel={folderLabelOfPath}
       />
+
+      <ShortcutDialog open={shortcutsOpen} onOpenChange={closeChildDialog(setShortcutsOpen)} />
 
       <FolderPickerDialog
         open={folderPickerOpen}

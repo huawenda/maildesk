@@ -23,7 +23,7 @@ const densityOptions: { id: Density; label: string }[] = [
 ]
 
 const CONTROL =
-  "flex items-center justify-center text-muted-foreground transition-colors duration-100 " +
+  "flex items-center justify-center text-muted-foreground transition-colors duration-[120ms] " +
   "hover:bg-foreground/10 hover:text-foreground [-webkit-app-region:no-drag] " +
   // Radix 触发器自带 data-state：浮层打开期间保持和 hover 一样的选中态（2026-11-29 用户要求，参考 OpenCode）
   "data-[state=open]:bg-foreground/10 data-[state=open]:text-foreground"
@@ -32,7 +32,7 @@ const ICON_BUTTON = cn(CONTROL, "size-7 rounded-md")
 const WINDOW_BUTTON = cn(CONTROL, "h-9 w-[46px]")
 // 关闭键单独写，不能复用带 hover:bg 的基类，否则两个 hover 背景会按 CSS 顺序打架。
 const CLOSE_BUTTON = cn(
-  "flex h-9 w-[46px] items-center justify-center text-muted-foreground transition-colors duration-100",
+  "flex h-9 w-[46px] items-center justify-center text-muted-foreground transition-colors duration-[120ms]",
   "hover:bg-close-hover hover:text-white [-webkit-app-region:no-drag]"
 )
 
@@ -75,6 +75,8 @@ interface TitleBarProps {
   onAddAccount: () => void
   onEditAccount: (id: string) => void
   onDeleteAccount: (id: string) => void
+  onManageMailbox?: () => void
+  onOpenArchive?: () => void
   collapsed: boolean
   onToggleCollapsed: () => void
   /** 鼠标移入/移出折叠按钮：收起状态下据此临时弹出侧栏抽屉（传 true/false） */
@@ -95,6 +97,8 @@ export function TitleBar({
   onAddAccount,
   onEditAccount,
   onDeleteAccount,
+  onManageMailbox,
+  onOpenArchive,
   collapsed,
   onToggleCollapsed,
   onHoverCollapsed,
@@ -131,6 +135,8 @@ export function TitleBar({
           onAdd={onAddAccount}
           onEdit={onEditAccount}
           onDelete={onDeleteAccount}
+          onManageMailbox={onManageMailbox}
+          onOpenArchive={onOpenArchive}
           triggerClassName={ICON_BUTTON}
           onOpenChange={layerOnOpenChange("accounts")}
         />
@@ -141,6 +147,7 @@ export function TitleBar({
           onMouseEnter={() => onHoverCollapsed?.(true)}
           onMouseLeave={() => onHoverCollapsed?.(false)}
           title={collapsed ? "展开侧栏" : "收起侧栏"}
+          aria-label={collapsed ? "展开侧栏" : "收起侧栏"}
           className={ICON_BUTTON}
         >
           <SidebarSimple className="size-4" />
@@ -148,7 +155,7 @@ export function TitleBar({
 
         <DropdownMenu open={openLayer === "density"} onOpenChange={layerOnOpenChange("density")}>
           <DropdownMenuTrigger asChild>
-            <button type="button" title="列表视图" className={ICON_BUTTON}>
+            <button type="button" title="列表视图" aria-label="列表视图" className={ICON_BUTTON}>
               <Rows className="size-4" />
             </button>
           </DropdownMenuTrigger>

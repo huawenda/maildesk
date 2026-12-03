@@ -70,7 +70,7 @@ typography:
   list-subject:
     fontSize: 12.5px
     fontWeight: 600
-    use: 紧凑/标准视图的主题（已读降为 400 并整体压暗）
+    use: 紧凑视图主题；标准视图主题 14/500
   list-text:
     fontSize: 12.5px
     fontWeight: 400
@@ -115,7 +115,6 @@ spacing:
   list-min: 320px
   row-compact: 26px
   row-standard: 60px
-  row-comfortable: 88px
   group-header: 24px
 
 components:
@@ -148,7 +147,7 @@ components:
     backgroundColor: "{colors.background}"
     width: "{spacing.sidebar}"
     padding: "10px"
-    note: 收起时不保留图标栏，整块宽度收成 0（200ms），画布吃掉空间；默认（系统）文件夹与自建文件夹之间有一道 1px `{colors.border}` 分隔线（左右内缩 8px，无自建文件夹时不画）
+    note: 收起时不保留图标栏，整块宽度收成 0（200ms），画布吃掉空间；真实账户与 MailDesk 本地账户是同级分组，组内不再画系统/自建文件夹之间的分割线（2026-12-02 移除）
   sidebar-item:
     backgroundColor: transparent
     textColor: "{colors.foreground}"
@@ -186,6 +185,12 @@ components:
     rounded: "{rounded.md}"
     padding: "0 10px"
     active: "background {colors.row-hover}, text {colors.foreground}"
+  document-tab-strip:
+    height: 44px
+    borderBottom: "1px {colors.table-line}"
+    padding: "0 8px"
+    gap: 6px
+    note: 第一个页签固定是当前文件夹；未选中是 background 底 chip，选中是白色卡片（2026-12-03 登记）
   document-tab:
     backgroundColor: "{colors.background}"        # 未选中：与标题栏同色
     textColor: "{colors.muted-foreground}"
@@ -220,9 +225,6 @@ components:
     hover: "inset-x-4px / {rounded.lg} / {colors.row-hover}"
     selected: "inset-x-4px / {rounded.lg} / {colors.row-selected}"
     note: 无行分割线，靠 6px 行间距与底色区分
-  list-row-comfortable:
-    height: "{spacing.row-comfortable}"
-    note: 三行（发件人 / 主题 / 摘要），其余同 standard
   list-group-header-compact:
     backgroundColor: "{colors.card}"
     typography: "{typography.dialog-title}"
@@ -239,7 +241,7 @@ components:
     backgroundColor: "{colors.primary}"
     size: 9px
     rounded: "{rounded.full}"
-    readColor: "{colors.muted-foreground}/35"
+    readColor: "{colors.dot-read}"
   avatar:
     rounded: "{rounded.full}"
     sizes: "24 / 28 / 32px"
@@ -483,7 +485,7 @@ MailDesk 是一个 Windows 单平台的 IMAP 邮件客户端，设计目标是�
 - 不要给弹窗加暗色遮罩或 blur（例外：首次无账户的强制添加流程用 `dimmed`）。
 - 不要把选中行文字改成白色，也不要给已读行加新的颜色（只调深浅：`ink-read` / `ink-faint` 两个 token）。
 - 不要用透明度做已读压暗或线条分档（`foreground/65`、`border-border/60` 这类）——叠在 hover / 选中底色上会二次合成。
-- 不要用 `transform: scale()` 或 `zoom` 去「适配」邮件正文。
+- 不要用 `transform: scale()` 或 `zoom` 去「适配」邮件正文（唯一例外：正文工具条显式打开的 `fitWidth`，用 iframe `transform: scale` 等比缩小）。
 - 不要在标题栏放列表标题、未读数、设置齿轮；设置入口只在侧栏底部。
 - 不要给 `td/th` 加 padding、不要全局 `* { max-width: 100% }` 压窄邮件表格。
 - 不要恢复 50px 折叠图标栏：侧栏收起就是整块隐藏。

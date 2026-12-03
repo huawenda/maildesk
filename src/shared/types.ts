@@ -220,6 +220,8 @@ export interface Settings {
   pageSize: number
   /** 是否默认放行邮件里的远程图片 */
   remoteImages: boolean
+  /** 选中邮件停留 1.5 秒后是否自动标为已读（默认开启） */
+  autoRead: boolean
   /** 标准视图是否显示第三行摘要（默认两行） */
   standardThreeLines: boolean
   /** 标准视图是否显示日期分组组头（紧凑始终分组） */

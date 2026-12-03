@@ -79,6 +79,8 @@ interface SettingsDialogProps {
   onBodyPrefetchDaysChange: (value: number) => void
   remoteImages: boolean
   onRemoteImagesChange: (value: boolean) => void
+  autoRead: boolean
+  onAutoReadChange: (value: boolean) => void
   accounts: Account[]
   activeAccountId: string | null
   version?: string
@@ -86,6 +88,7 @@ interface SettingsDialogProps {
   onOpenSyncStatus: () => void
   onOpenFolderPicker: () => void
   onOpenLogs: () => void
+  onOpenShortcuts: () => void
 }
 
 /** 设置里的行：左标签 + 说明，右控件。行本身不再画分隔线，交给外层卡片。 */
@@ -144,13 +147,16 @@ export function SettingsDialog({
   onBodyPrefetchDaysChange,
   remoteImages,
   onRemoteImagesChange,
+  autoRead,
+  onAutoReadChange,
   accounts,
   activeAccountId,
   version,
   onAddAccount,
   onOpenSyncStatus,
   onOpenFolderPicker,
-  onOpenLogs
+  onOpenLogs,
+  onOpenShortcuts
 }: SettingsDialogProps) {
   const bodyRef = useRef<HTMLDivElement>(null)
   const [section, setSection] = useState<Section>("appearance")
@@ -195,7 +201,7 @@ export function SettingsDialog({
     <Dialog open={open} onOpenChange={(next) => (!next ? onClose() : undefined)}>
       <DialogContent
         aria-describedby={undefined}
-        className="h-[540px] w-[720px] max-w-full overflow-hidden p-0"
+        className="h-[min(540px,calc(100vh-120px))] w-[720px] max-w-full overflow-hidden p-0"
       >
         <div className="flex min-h-0 flex-1">
         <nav
@@ -210,7 +216,7 @@ export function SettingsDialog({
               aria-current={section === item.id ? "page" : undefined}
               onClick={() => setSection(item.id)}
               className={cn(
-                "flex h-8 items-center rounded-md px-2.5 text-left text-[13px] transition-colors duration-100",
+                "flex h-8 items-center rounded-md px-2.5 text-left text-[13px] transition-colors duration-[120ms]",
                 section === item.id
                   ? "bg-nav-selected font-medium text-foreground"
                   : "text-muted-foreground hover:bg-row-hover hover:text-foreground"
@@ -351,6 +357,9 @@ export function SettingsDialog({
                       checked={remoteImages}
                       onChange={onRemoteImagesChange}
                     />
+                  </Row>
+                  <Row label="停留自动已读" hint="选中邮件 1.5 秒后自动标为已读；关闭后只在你按 Enter 或手动操作时改变">
+                    <Switch label="停留自动已读" checked={autoRead} onChange={onAutoReadChange} />
                   </Row>
                 </Section>
                 <Section label="系统">
@@ -553,13 +562,22 @@ export function SettingsDialog({
                 <div className="mt-1 text-[12.5px] text-muted-foreground">
                   版本 {version ?? "—"} · huawenda
                 </div>
-                <button
-                  type="button"
-                  onClick={onOpenLogs}
-                  className="mt-4 h-8 rounded-md bg-foreground/[0.05] px-3 text-[12.5px] text-foreground transition-colors hover:bg-foreground/[0.08]"
-                >
-                  打开日志文件夹
-                </button>
+                <div className="mt-4 flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={onOpenLogs}
+                    className="h-8 rounded-md bg-foreground/[0.05] px-3 text-[12.5px] text-foreground transition-colors hover:bg-foreground/[0.08]"
+                  >
+                    打开日志文件夹
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onOpenShortcuts}
+                    className="h-8 rounded-md bg-foreground/[0.05] px-3 text-[12.5px] text-foreground transition-colors hover:bg-foreground/[0.08]"
+                  >
+                    键盘快捷键…
+                  </button>
+                </div>
               </div>
             ) : null}
           </div>

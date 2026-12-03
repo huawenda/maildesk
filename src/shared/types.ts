@@ -222,6 +222,10 @@ export interface Settings {
   remoteImages: boolean
   /** 选中邮件停留 1.5 秒后是否自动标为已读（默认开启） */
   autoRead: boolean
+  /** 界面主题：default = 冷灰浅色；graphite = 深色外壳 + 白色阅读纸面 */
+  theme: "default" | "graphite"
+  /** 深色主题下是否对白底 HTML 邮件套深色滤镜（默认关闭，实验性） */
+  darkHtmlBody: boolean
   /** 标准视图是否显示第三行摘要（默认两行） */
   standardThreeLines: boolean
   /** 标准视图是否显示日期分组组头（紧凑始终分组） */

@@ -87,12 +87,32 @@ for (const file of PATH_DOCS) {
 }
 
 // 2. DESIGN token ↔ globals.css --------------------------------------------
+// 只读默认主题的 :root 块；[data-theme="graphite"] 是同一批 token 的覆盖，不参与镜像比对。
+const cssText = read("src/renderer/src/styles/globals.css")
+function extractBlock(text, marker) {
+  const start = text.indexOf(marker)
+  if (start < 0) return ""
+  let depth = 0
+  for (let index = text.indexOf("{", start); index < text.length; index += 1) {
+    if (text[index] === "{") depth += 1
+    else if (text[index] === "}") {
+      depth -= 1
+      if (depth === 0) return text.slice(start, index + 1)
+    }
+  }
+  return text.slice(start)
+}
+const rootBlock = extractBlock(cssText, ":root {")
 const cssTokens = new Map()
-for (const match of read("src/renderer/src/styles/globals.css").matchAll(
-  /--([a-z0-9-]+):\s*(#[0-9a-fA-F]{6})\s*;/g
-)) {
+for (const match of rootBlock.matchAll(/--([a-z0-9-]+):\s*(#[0-9a-fA-F]{6})\s*;/g)) {
   cssTokens.set(match[1], match[2].toLowerCase())
 }
+// 正文色值例外清单按整个文件收集（两套主题的取值都算合法）
+const allCssHexValues = new Set(
+  [...cssText.matchAll(/--[a-z0-9-]+:\s*(#[0-9a-fA-F]{6})\s*;/g)].map((match) =>
+    match[1].toLowerCase()
+  )
+)
 
 const designTokens = new Map()
 let inColors = false
@@ -175,7 +195,7 @@ const HEX_ALLOW = new Map([
   ["#dbebfd", "已废弃：旧交互蓝（只作历史说明）"],
   ["#cdcdcd", "已废弃：旧结构线（只作历史说明）"]
 ])
-const cssHexValues = new Set(cssTokens.values())
+const cssHexValues = allCssHexValues
 let hexRefs = 0
 for (const file of DOC_FILES) {
   let inColorsBlock = false

@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils"
 export type SearchScope = "all" | "from" | "to" | "subject" | "body"
 
 const SCOPES: { id: SearchScope; label: string; placeholder: string }[] = [
-  { id: "all", label: "全部", placeholder: "搜索邮件…" },
+  { id: "all", label: "全部字段", placeholder: "搜索邮件…" },
   { id: "from", label: "发件人", placeholder: "搜索发件人…" },
   { id: "to", label: "收件人", placeholder: "搜索收件人或抄送…" },
   { id: "subject", label: "标题", placeholder: "搜索邮件标题…" },

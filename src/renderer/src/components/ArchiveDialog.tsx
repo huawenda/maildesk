@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Archive, CircleNotch } from "@phosphor-icons/react"
 import type { ArchivePreview, ArchiveRule } from "@shared/types"
 import { ARCHIVE_DEFAULTS } from "@shared/types"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
+import { useFocusTrap } from "@/hooks/use-focus-trap"
 import { Switch } from "@/components/ui/switch"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { formatSize } from "@/lib/format"
@@ -45,6 +46,10 @@ export function ArchiveDialog({
   const [note, setNote] = useState<string | null>(null)
   /** 规则有未保存修改：关闭时自动保存，避免「开了自动存档但其实没生效」 */
   const [dirty, setDirty] = useState(false)
+  const confirmRef = useRef<HTMLDivElement>(null)
+  useFocusTrap(confirmRef, confirming, () => {
+    if (!running) setConfirming(false)
+  })
 
   const draft = useMemo(
     () => ({ enabled: rule.enabled, months: rule.months, scope: rule.scope, batchSize: rule.batchSize }),
@@ -170,9 +175,9 @@ export function ArchiveDialog({
       <DialogContent
         className="w-[min(560px,calc(100vw-48px))]"
         showCloseButton
-        blockOutsideClose={running}
+        blockOutsideClose={running || confirming}
         onEscapeKeyDown={(event) => {
-          if (running) event.preventDefault()
+          if (running || confirming) event.preventDefault()
         }}
       >
         <div className="flex h-12 shrink-0 flex-col justify-center border-b border-table-line px-4 pr-10">
@@ -291,7 +296,7 @@ export function ArchiveDialog({
           </div>
 
           {confirming ? (
-            <div className="absolute inset-0 z-10 flex flex-col bg-popover">
+            <div ref={confirmRef} role="alertdialog" aria-modal="true" aria-label="开始归档" className="absolute inset-0 z-10 flex flex-col bg-popover">
               <div className="flex h-12 shrink-0 items-center border-b border-table-line px-4">
                 <DialogTitle>开始归档</DialogTitle>
               </div>

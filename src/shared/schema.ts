@@ -27,6 +27,8 @@ export const settingsSchema = z.object({
   pageSize: z.number().int().min(20).max(5000),
   remoteImages: z.boolean(),
   autoRead: z.boolean(),
+  theme: z.enum(["default", "graphite"]),
+  darkHtmlBody: z.boolean(),
   standardThreeLines: z.boolean(),
   groupHeadersNonCompact: z.boolean(),
   stickyGroupHeaders: z.boolean(),

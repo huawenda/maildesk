@@ -249,7 +249,7 @@ export function OverlayScrollbar({
   }, [target, offsetTop])
 
   const baseClass =
-    "pointer-events-none fixed z-[60] rounded-full bg-foreground/25 opacity-0 transition-opacity duration-150 hover:bg-foreground/40 data-[dragging=true]:bg-foreground/40"
+    "pointer-events-none fixed z-40 rounded-full bg-foreground/25 opacity-0 transition-opacity duration-150 hover:bg-foreground/40 data-[dragging=true]:bg-foreground/40"
 
   return createPortal(
     <>

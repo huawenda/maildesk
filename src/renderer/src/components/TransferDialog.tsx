@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { CircleNotch, Folder, Tray, PaperPlaneTilt, Archive } from "@phosphor-icons/react"
+import { CircleNotch, Folder, Tray, PaperPlaneTilt, Archive, MagnifyingGlass, X } from "@phosphor-icons/react"
 import type { Folder as FolderRow } from "@shared/types"
 import type { NavFolder } from "@/lib/live"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
@@ -30,6 +30,7 @@ export function TransferDialog({
   const [selected, setSelected] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<string | null>(null)
+  const [filter, setFilter] = useState("")
   const mode = request?.mode ?? "move"
 
   useEffect(() => {
@@ -37,6 +38,7 @@ export function TransferDialog({
     setSelected(null)
     setBusy(false)
     setNote(null)
+    setFilter("")
   }, [request])
 
   if (!request) {
@@ -46,6 +48,14 @@ export function TransferDialog({
   const disabled = (id: string) => mode === "move" && id === currentFolderId
   const canConfirm = Boolean(selected) && !busy
   const targetIsLocal = Boolean(selected && localFolders.some((folder) => folder.id === selected))
+  const keyword = filter.trim().toLowerCase()
+  const serverMatches = serverFolders.filter(
+    (folder) => folder.selectable && (!keyword || folder.label.toLowerCase().includes(keyword))
+  )
+  const localMatches = localFolders.filter(
+    (folder) => !keyword || folder.name.toLowerCase().includes(keyword)
+  )
+  const noMatches = serverMatches.length === 0 && localMatches.length === 0
 
   const submit = async () => {
     if (!selected || busy) return
@@ -95,26 +105,56 @@ export function TransferDialog({
           </span>
         </div>
 
-        <div className="scrollbar-overlay flex max-h-[55vh] min-h-[220px] flex-col gap-0.5 overflow-y-auto px-2 py-2">
-          <div className="mb-1 flex items-center gap-1.5 px-3 py-1 text-[11px] font-medium text-muted-foreground">
-            <Archive className="size-3.5" />
-            <span className="truncate">{accountEmail ?? "服务端账户"}</span>
+        <div className="shrink-0 px-4 pb-2 pt-2">
+          <div className="flex h-8 items-center gap-1.5 rounded-lg border border-border bg-muted px-2">
+            <MagnifyingGlass className="size-3.5 shrink-0 text-muted-foreground" />
+            <input
+              value={filter}
+              onChange={(event) => setFilter(event.target.value)}
+              placeholder="筛选文件夹…"
+              aria-label="筛选目标文件夹"
+              className="min-w-0 flex-1 bg-transparent text-[12.5px] text-foreground outline-none placeholder:text-muted-foreground"
+            />
+            {filter ? (
+              <button
+                type="button"
+                aria-label="清空筛选"
+                onClick={() => setFilter("")}
+                className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:text-foreground"
+              >
+                <X className="size-3" />
+              </button>
+            ) : null}
           </div>
-          {serverFolders
-            .filter((folder) => folder.selectable)
-            .map((folder) => folderRow(folder.id, folder.label, folder.depth, "folder"))}
+        </div>
 
-          <div className="mx-2 my-2 h-px bg-border" aria-hidden />
-          <div className="mb-1 flex items-center gap-1.5 px-3 py-1 text-[11px] font-medium text-muted-foreground">
-            <Archive className="size-3.5" />
-            <span>MailDesk</span>
-          </div>
-          {mode === "move" ? (
+        <div className="scrollbar-overlay flex max-h-[55vh] min-h-[220px] flex-col gap-0.5 overflow-y-auto px-2 py-2">
+          {noMatches ? (
+            <div className="px-3 py-8 text-center text-[12px] text-muted-foreground">没有匹配的文件夹</div>
+          ) : null}
+          {serverMatches.length > 0 ? (
+            <div className="mb-1 flex items-center gap-1.5 px-3 py-1 text-[11px] font-medium text-muted-foreground">
+              <Archive className="size-3.5" />
+              <span className="truncate">{accountEmail ?? "服务端账户"}</span>
+            </div>
+          ) : null}
+          {serverMatches.map((folder) => folderRow(folder.id, folder.label, keyword ? 0 : folder.depth, "folder"))}
+
+          {serverMatches.length > 0 && localMatches.length > 0 ? (
+            <div className="mx-2 my-2 h-px bg-border" aria-hidden />
+          ) : null}
+          {localMatches.length > 0 ? (
+            <div className="mb-1 flex items-center gap-1.5 px-3 py-1 text-[11px] font-medium text-muted-foreground">
+              <Archive className="size-3.5" />
+              <span>MailDesk</span>
+            </div>
+          ) : null}
+          {mode === "move" && localMatches.length > 0 ? (
             <p className="px-3 pb-1 text-[12px] leading-relaxed text-muted-foreground">
               移到 MailDesk 会先下载正文与附件，然后删除服务器副本。
             </p>
           ) : null}
-          {localFolders.map((folder) =>
+          {localMatches.map((folder) =>
             folderRow(
               folder.id,
               folder.name,

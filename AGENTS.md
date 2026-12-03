@@ -74,7 +74,7 @@ docs/                PRD、sync、rendering、data-model、testing、design-rule
 
 改 UI 之前先读 `docs/design-rules.md`。这里只留最容易被无意破坏的几条：
 
-- **只有浅色主题**；颜色只能引用 `globals.css` 的 `:root` 语义 token，组件里不写 hex。
+- **两套主题**：浅色（默认冷灰浅色）/ 深色（深灰外壳）；颜色只能引用语义 token，组件里不写 hex。**深色下阅读器页头与画布跟随主题，但邮件正文 iframe 保持源版式、不反色**。
 - **三栏固定**：侧栏 220（整块收起为 0）/ 列表 380（可拖 320 ~ 半窗）/ 正文满宽；无 Rail、无 Ribbon。
 - **画布**：四边距 0，只保留上边框；左边框仅侧栏展开时画，右/下不画；侧栏展开时左上圆角。
 - **侧栏 = gap + 绝对定位面板**：peek 只动 transform（画布一帧不动），停靠动 gap；浮层描边用绝对定位线，不能用 border（会挤 1px）。

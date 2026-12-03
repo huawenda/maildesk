@@ -1251,13 +1251,14 @@ const MessageRow = memo(function MessageRow({
         <span className={cn("flex shrink-0 items-center justify-center", COL_STATUS)}>
           <button
             type="button"
-            tabIndex={-1}
+            tabIndex={selected ? 0 : -1}
             title={message.unread ? "标为已读" : "标为未读"}
+            aria-label={message.unread ? "标为已读" : "标为未读"}
             onClick={(event) => {
               event.stopPropagation()
               onSetRead?.(message.id, message.unread)
             }}
-            className="flex size-full items-center justify-center outline-none"
+            className="flex size-full items-center justify-center rounded-sm outline-none focus-visible:ring-1 focus-visible:ring-primary focus-visible:ring-inset"
           >
             <span
               className={cn(

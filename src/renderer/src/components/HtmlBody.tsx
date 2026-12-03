@@ -1,6 +1,6 @@
 import DOMPurify from "dompurify"
 import { ImageBroken } from "@phosphor-icons/react"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState, useCallback } from "react"
 import { mail } from "@/lib/ipc"
 import { isDragging, onDragEnd } from "@/lib/drag-pause"
 
@@ -245,6 +245,8 @@ interface HtmlBodyProps {
   onContextMenu?: (x: number, y: number) => void
   /** 适配宽度：按阅读区宽度把整封邮件等比缩放；关闭时保持原版式 1:1（2026-11-29） */
   fitWidth?: boolean
+  /** 石墨主题下对白底 HTML 邮件套深色滤镜（默认关闭，实验性） */
+  darkBody?: boolean
 }
 
 export function HtmlBody({
@@ -252,7 +254,8 @@ export function HtmlBody({
   fontSize = 14,
   remoteImages,
   onContextMenu,
-  fitWidth = false
+  fitWidth = false,
+  darkBody = false
 }: HtmlBodyProps) {
   // 测量回调里要用最新值，不走闭包（handleLoad 只跑一次）
   const fitWidthRef = useRef(fitWidth)
@@ -263,6 +266,8 @@ export function HtmlBody({
   const contextMenuRef = useRef(onContextMenu)
   contextMenuRef.current = onContextMenu
   const [allowed, setAllowed] = useState(remoteImages ?? true)
+  const darkBodyRef = useRef(darkBody)
+  darkBodyRef.current = darkBody
   // iframe 按邮件自己的宽度排版，**不缩放、不压宽**；
   // 超出阅读区的部分由阅读区横向滚动条接手（不裁剪、不改版式）
   const [natural, setNatural] = useState<{ width: number; height: number; scale: number } | null>(null)
@@ -309,6 +314,74 @@ export function HtmlBody({
     measureRef.current = null
   }, [document_])
 
+  /**
+   * 石墨「深色邮件正文」：只压暗浅色背景、边框与文字，图片原样不动。
+   * 不做整页反色，所以照片/插画不会偏色；白色背景图保持白色，叠在上面的文字仍用深色。
+   */
+  const applyDarkBody = useCallback(() => {
+    const doc = frameRef.current?.contentDocument
+    if (!doc || !darkBodyRef.current) return
+    // 和阅读器画布用同一个 --card，避免邮件深底与阅读区浅一档/深一档的拼接缝
+    const card =
+      getComputedStyle(document.documentElement).getPropertyValue("--card").trim() || "#1c1e22"
+    // iframe 的默认画布是白色；先铺成画布色，透明区域和未设底色的表格才会跟着变暗。
+    // 邮件自己写了白底/浅底时，下面第一遍会继续覆盖；背景图保持原样。
+    doc.documentElement.style.setProperty("background-color", card, "important")
+    const inMedia = (el: HTMLElement) =>
+      Boolean(el.closest("img, picture, video, canvas, svg"))
+    const effectiveBg = (el: HTMLElement): Rgba => {
+      let node: HTMLElement | null = el
+      while (node) {
+        const style = getComputedStyle(node)
+        // 背景图不压暗：图片按原样显示，文字按图片的亮度取色
+        if (style.backgroundImage && style.backgroundImage !== "none") return [255, 255, 255, 1]
+        const color = parseColor(style.backgroundColor)
+        if (color[3] > 0.5) return color
+        node = node.parentElement
+      }
+      return [255, 255, 255, 1]
+    }
+
+    const nodes = Array.from(doc.querySelectorAll<HTMLElement>("body, body *"))
+    for (const el of nodes) {
+      if (inMedia(el)) continue
+      const style = getComputedStyle(el)
+      const hasImage = Boolean(style.backgroundImage && style.backgroundImage !== "none")
+      const background = parseColor(style.backgroundColor)
+      if (!hasImage && background[3] > 0.5 && luminance(background) > 0.55) {
+        el.style.setProperty("background-color", card, "important")
+      }
+      for (const side of ["top", "right", "bottom", "left"] as const) {
+        if (Number.parseFloat(style.getPropertyValue(`border-${side}-width`)) <= 0) continue
+        const border = parseColor(style.getPropertyValue(`border-${side}-color`))
+        if (border[3] > 0.5 && luminance(border) > 0.6) {
+          el.style.setProperty(`border-${side}-color`, "#3a3d42", "important")
+        }
+      }
+    }
+
+    const hasDirectText = (el: HTMLElement) =>
+      Array.from(el.childNodes).some(
+        (node) => node.nodeType === Node.TEXT_NODE && (node.textContent ?? "").trim().length > 0
+      )
+    for (const el of nodes) {
+      if (inMedia(el) || el.tagName === "A" || !hasDirectText(el)) continue
+      const background = effectiveBg(el)
+      el.style.setProperty(
+        "color",
+        luminance(background) < 0.45 ? "#e6e6e6" : "#242424",
+        "important"
+      )
+    }
+    doc.querySelectorAll<HTMLAnchorElement>("a").forEach((anchor) => {
+      anchor.style.setProperty(
+        "color",
+        luminance(effectiveBg(anchor)) < 0.45 ? "#8fb0ff" : "#1a5fd0",
+        "important"
+      )
+    })
+  }, [])
+
   const handleLoad = () => {
     const frame = frameRef.current
     const doc = frame?.contentDocument
@@ -328,9 +401,10 @@ export function HtmlBody({
 
     // 字体与源邮件一致：不改字号、字重、字体族，只处理「深字压深底 / 白字压白底」这种
     // 看不清的极端情况（见下方对比度兜底）
-    const canvas = parseColor(getComputedStyle(document.documentElement).getPropertyValue("--card") || "")
+    // iframe 文档的默认画布是白色（即使 html/body 透明），对比度兜底按白底算；
+    // 邮件自己写了底色时，下面会沿祖先链取到真实底色。
     const fallbackCanvas: Rgba = [255, 255, 255, 1]
-    const page: Rgba = canvas[3] > 0 ? canvas : fallbackCanvas
+    const page: Rgba = fallbackCanvas
 
     const normalize = () => {
       const nodes = doc.querySelectorAll<HTMLElement>("body, body *")
@@ -367,6 +441,7 @@ export function HtmlBody({
       }
     }
     normalize()
+    applyDarkBody()
 
     /**
      * 邮件自己塞的「固定高度 + overflow」小窗：正文明明有空间却要在一个 250px 的框里滚。
@@ -603,6 +678,7 @@ export function HtmlBody({
         }
       >
         <iframe
+          key={darkBody ? "dark-body" : "body"}
           ref={frameRef}
           title="邮件正文"
           sandbox="allow-same-origin"

@@ -81,6 +81,10 @@ interface SettingsDialogProps {
   onRemoteImagesChange: (value: boolean) => void
   autoRead: boolean
   onAutoReadChange: (value: boolean) => void
+  theme: "default" | "graphite"
+  onThemeChange: (value: "default" | "graphite") => void
+  darkHtmlBody: boolean
+  onDarkHtmlBodyChange: (value: boolean) => void
   accounts: Account[]
   activeAccountId: string | null
   version?: string
@@ -149,6 +153,10 @@ export function SettingsDialog({
   onRemoteImagesChange,
   autoRead,
   onAutoReadChange,
+  theme,
+  onThemeChange,
+  darkHtmlBody,
+  onDarkHtmlBodyChange,
   accounts,
   activeAccountId,
   version,
@@ -247,6 +255,24 @@ export function SettingsDialog({
           <div ref={bodyRef} className="scrollbar-overlay min-h-0 flex-1 overflow-y-auto px-6 pb-5">
             {section === "appearance" ? (
               <>
+                <Section label="主题">
+                  <Row
+                    label="界面主题"
+                    hint="浅色是冷灰外壳；深色是深色外壳，列表与阅读器一起变深"
+                  >
+                    <ToggleGroup
+                      type="single"
+                      value={theme}
+                      onValueChange={(value) => value && onThemeChange(value as "default" | "graphite")}
+                      aria-label="界面主题"
+                      size="sm"
+                      className="gap-0.5 rounded-md bg-foreground/[0.05] p-0.5"
+                    >
+                      <ToggleGroupItem value="default">浅色</ToggleGroupItem>
+                      <ToggleGroupItem value="graphite">深色</ToggleGroupItem>
+                    </ToggleGroup>
+                  </Row>
+                </Section>
                 <Section label="列表与正文">
                   <Row label="列表视图">
                     <ToggleGroup
@@ -361,6 +387,17 @@ export function SettingsDialog({
                   </Row>
                   <Row label="停留自动已读" hint="选中邮件 1.5 秒后自动标为已读；关闭后只在你按 Enter 或手动操作时改变">
                     <Switch label="停留自动已读" checked={autoRead} onChange={onAutoReadChange} />
+                  </Row>
+                  <Row
+                    label="深色邮件正文"
+                    hint="仅深色主题生效；对白底 HTML 邮件反色，彩色版式可能失真"
+                  >
+                    <Switch
+                      label="深色邮件正文"
+                      checked={darkHtmlBody}
+                      disabled={theme !== "graphite"}
+                      onChange={onDarkHtmlBodyChange}
+                    />
                   </Row>
                 </Section>
                 <Section label="系统">

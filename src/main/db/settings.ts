@@ -8,6 +8,8 @@ export const DEFAULT_SETTINGS: Settings = {
   pageSize: 200,
   remoteImages: true,
   autoRead: true,
+  theme: "default",
+  darkHtmlBody: false,
   standardThreeLines: false,
   groupHeadersNonCompact: true,
   stickyGroupHeaders: true,

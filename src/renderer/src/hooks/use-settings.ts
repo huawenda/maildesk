@@ -19,6 +19,10 @@ export function useSettings() {
   const [pageSize, setPageSize] = useState<number>(200)
   const [remoteImages, setRemoteImages] = useState<boolean>(true)
   const [autoRead, setAutoRead] = useState<boolean>(true)
+  const [theme, setTheme] = useState<"default" | "graphite">(() =>
+    readStored<"default" | "graphite">("maildesk.theme", "default")
+  )
+  const [darkHtmlBody, setDarkHtmlBody] = useState<boolean>(false)
   const [standardThreeLines, setStandardThreeLines] = useState<boolean>(false)
   const [groupHeadersNonCompact, setGroupHeadersNonCompact] = useState<boolean>(true)
   const [stickyGroupHeaders, setStickyGroupHeaders] = useState<boolean>(true)
@@ -46,6 +50,8 @@ export function useSettings() {
         setPageSize(settings.pageSize)
         setRemoteImages(settings.remoteImages)
         setAutoRead(settings.autoRead)
+        setTheme(settings.theme)
+        setDarkHtmlBody(settings.darkHtmlBody)
         setStandardThreeLines(settings.standardThreeLines)
         setGroupHeadersNonCompact(settings.groupHeadersNonCompact)
         setStickyGroupHeaders(settings.stickyGroupHeaders)
@@ -106,6 +112,17 @@ export function useSettings() {
     if (!ready.current) return
     persist({ autoRead })
   }, [autoRead, persist])
+
+  useEffect(() => {
+    store("maildesk.theme", theme)
+    if (!ready.current) return
+    persist({ theme })
+  }, [theme, persist])
+
+  useEffect(() => {
+    if (!ready.current) return
+    persist({ darkHtmlBody })
+  }, [darkHtmlBody, persist])
 
   useEffect(() => {
     if (!ready.current) return
@@ -170,6 +187,10 @@ export function useSettings() {
     setRemoteImages,
     autoRead,
     setAutoRead,
+    theme,
+    setTheme,
+    darkHtmlBody,
+    setDarkHtmlBody,
     standardThreeLines,
     setStandardThreeLines,
     groupHeadersNonCompact,

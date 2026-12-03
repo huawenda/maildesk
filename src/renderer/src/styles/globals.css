@@ -1,7 +1,5 @@
 @import "tailwindcss";
 
-@custom-variant dark (&:is(.dark *));
-
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -122,6 +120,46 @@
 
   --radius: 10px;
 }
+
+/* 石墨主题：深色外壳 + 深色列表，阅读器由 .reader-paper 强制回到浅色纸面。
+   只覆盖语义 token，组件不感知主题。 */
+:root[data-theme="graphite"] {
+  color-scheme: dark;
+  --background: #17181b;
+  --foreground: #e6e7e9;
+  --card: #1c1e22;
+  --card-foreground: #e6e7e9;
+  --popover: #232529;
+  --popover-foreground: #e6e7e9;
+  --primary: #6e97f5;
+  --primary-foreground: #101215;
+  --secondary: #2a2d33;
+  --secondary-foreground: #e6e7e9;
+  --muted: #26292f;
+  --muted-foreground: #9ba0a7;
+  --accent: #2a2d33;
+  --accent-foreground: #e6e7e9;
+  --destructive: #e06a5f;
+  --destructive-foreground: #1a1211;
+  --success: #4fbf8f;
+  --warning: #d6a94a;
+  --border: #34373d;
+  --table-line: #2b2e34;
+  --row-line: #2b2e34;
+  --ink-read: #a8adb4;
+  --ink-faint: #8f949c;
+  --dot-read: #565b63;
+  --row-hover: #272a30;
+  --row-selected: #2d3a55;
+  --nav-hover: #25272c;
+  --nav-selected: #2d3a55;
+  --nav-count-active: #8fb0ff;
+  --input: #3a3e45;
+  --ring: #6e97f5;
+}
+
+/* 石墨下阅读器跟随主题：页头/画布/文字用深色 token；
+   邮件正文 iframe 仍按源邮件版式渲染，不做反色或滤镜。 */
 
 
 

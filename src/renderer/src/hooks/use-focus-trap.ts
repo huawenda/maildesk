@@ -1,0 +1,53 @@
+import { useEffect, type RefObject } from "react"
+
+const FOCUSABLE =
+  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+
+/**
+ * 嵌套确认层（绝对定位在 Dialog 里的第二层）专用焦点陷阱：
+ * 打开时把焦点移进面板，Tab/Shift+Tab 在面板内循环，Esc 只关这一层。
+ */
+export function useFocusTrap(
+  ref: RefObject<HTMLElement | null>,
+  active: boolean,
+  onEscape?: () => void
+) {
+  useEffect(() => {
+    if (!active) return
+    const element = ref.current
+    if (!element) return
+    const previous = document.activeElement as HTMLElement | null
+    const items = () =>
+      Array.from(element.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+        (item) => item.offsetParent !== null
+      )
+    items()[0]?.focus()
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault()
+        event.stopPropagation()
+        onEscape?.()
+        return
+      }
+      if (event.key !== "Tab") return
+      const list = items()
+      if (list.length === 0) return
+      const first = list[0]
+      const last = list[list.length - 1]
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault()
+        last.focus()
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault()
+        first.focus()
+      }
+    }
+
+    element.addEventListener("keydown", onKeyDown)
+    return () => {
+      element.removeEventListener("keydown", onKeyDown)
+      previous?.focus()
+    }
+  }, [ref, active, onEscape])
+}

@@ -59,6 +59,8 @@ interface SidebarProps {
   showLabels: boolean
   syncing: boolean
   syncLabel: string
+  /** 同步处于 error：侧栏那行用危险色，且 title 给完整错误 */
+  syncFailed?: boolean
   onSync: () => void
   /** 打开「同步状态」详情面板 */
   onOpenSyncStatus: () => void
@@ -95,6 +97,7 @@ export function Sidebar({
   showLabels,
   syncing,
   syncLabel,
+  syncFailed = false,
   onSync,
   onOpenSyncStatus,
   trashFolderId,
@@ -206,7 +209,7 @@ export function Sidebar({
               >
                 <Icon className={cn("size-[15px] shrink-0", active ? "text-primary" : "text-muted-foreground")} />
                 <span className="truncate">{folder.label}</span>
-                {count ? (
+                {count || active ? (
                   <span
                     className={cn(
                       "ml-auto text-[11px] tabular-nums",
@@ -383,11 +386,11 @@ export function Sidebar({
         <div className="flex h-7 items-center rounded-md text-[11.5px] text-muted-foreground transition-colors hover:bg-nav-hover">
           <button
             onClick={onSync}
-            title="手动同步 (Ctrl R)"
+            title={syncLabel}
             className="flex h-7 min-w-0 flex-1 items-center gap-1.5 px-2"
           >
             <ArrowsClockwise className={cn("size-3 shrink-0", syncing && "animate-spin text-primary")} />
-            <span className="truncate">{syncLabel}</span>
+            <span className={cn("truncate", syncFailed && "text-destructive")}>{syncLabel}</span>
           </button>
           <button
             onClick={onOpenSyncStatus}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import type { Account, Folder } from "@shared/types"
 import { AccountDialog } from "@/components/AccountDialog"
 import { MessageList } from "@/components/MessageList"
@@ -65,7 +65,6 @@ export default function App() {
   useEffect(() => {
     applyChrome()
   }, [])
-
   const [accounts, setAccounts] = useState<Account[]>([])
   const [activeAccountId, setActiveAccountId] = useState<string | null>(null)
   const [accountsOpen, setAccountsOpen] = useState(false)
@@ -118,6 +117,10 @@ export default function App() {
     setRemoteImages,
     autoRead,
     setAutoRead,
+    theme,
+    setTheme,
+    darkHtmlBody,
+    setDarkHtmlBody,
     standardThreeLines,
     setStandardThreeLines,
     groupHeadersNonCompact,
@@ -142,6 +145,14 @@ export default function App() {
     setBodyPrefetchDays,
     saveError
   } = useSettings()
+
+  // 主题只切换外壳/列表/弹窗的 token；阅读器用 .reader-paper 保持白纸配色
+  useLayoutEffect(() => {
+    const root = document.documentElement
+    if (theme === "graphite") root.dataset.theme = "graphite"
+    else delete root.dataset.theme
+  }, [theme])
+
   const peek = useSidebarPeek(collapsed)
   const { width: listWidth, paneRef: listPaneRef, startResize, reset: resetListWidth } = useListWidth()
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -519,24 +530,22 @@ export default function App() {
     [accountToDelete, accounts, activeAccountId, showNotice]
   )
 
-  // 「移动到」菜单：复用侧栏命名（收件箱/草稿箱/已发送…），排除 Noselect 容器与当前文件夹
-  // 移动到…菜单的候选：只列可选文件夹（容器 / 草稿箱 / 已发送等照旧排除 Noselect 与当前文件夹）；
-  // 默认（系统）文件夹与自建文件夹之间插一道分隔线（2026-11-27 用户要求）
+  // 「快速移动」子菜单：服务端文件夹直接列；MailDesk 本地文件夹用分组标题 + 纯名称，不再拼 “MailDesk / 名称”
   const moveTargets = useMemo(() => {
     const customIds = new Set(liveFolders.filter((folder) => folder.role === null).map((folder) => folder.id))
-    const targets: { id: string; label: string; dividerBefore?: boolean }[] = navList
+    const targets: { id: string; label: string; dividerBefore?: boolean; local?: boolean }[] = navList
       .filter((item) => item.selectable && item.id !== folderId)
       .map((item) => ({ id: item.id, label: item.label }))
     const boundary = targets.findIndex((item) => customIds.has(item.id))
     if (boundary > 0) targets[boundary] = { ...targets[boundary], dividerBefore: true }
-    // MailDesk 本地文件夹排在最后：服务端邮件移过去 = 先落本地再删服务器副本
     localFolders
       .filter((folder) => folder.id !== folderId)
       .forEach((folder, index) => {
         targets.push({
           id: folder.id,
-          label: `MailDesk / ${folder.name}`,
-          dividerBefore: index === 0
+          label: folder.name,
+          dividerBefore: index === 0,
+          local: true
         })
       })
     return targets
@@ -1224,6 +1233,7 @@ export default function App() {
       bodyState={bodyState}
       bodyError={bodyError}
       onRetryBody={() => setBodyRetry((tick) => tick + 1)}
+      darkBody={theme === "graphite" && darkHtmlBody}
       onToggleStar={() => message && toggleStar(message.id)}
       onToggleUnread={() => message && markRead(message.id, false)}
       onSetRead={markRead}
@@ -1263,6 +1273,10 @@ export default function App() {
         onOpenArchive={() => setArchiveOpen(true)}
         collapsed={collapsed}
         onToggleCollapsed={toggleSidebar}
+        syncing={syncing}
+        syncError={syncState === "error"}
+        syncHint={syncLabel}
+        onOpenSyncStatus={() => setSyncStatusOpen(true)}
         onHoverCollapsed={(hovering) => (hovering ? peek.open() : peek.closeSoon())}
         searchQuery={search.query}
         onSearchQueryChange={search.setQuery}
@@ -1350,6 +1364,7 @@ export default function App() {
             onEmptyTrash={requestEmptyTrash}
             syncing={syncing}
             syncLabel={syncLabel}
+            syncFailed={syncState === "error"}
             onSync={runSync}
             onOpenSyncStatus={() => setSyncStatusOpen(true)}
             showScrollbar={!collapsed}
@@ -1481,7 +1496,7 @@ export default function App() {
         </div>
       </div>
 
-      <Notice message={notice?.message ?? null} tone={notice?.tone} />
+      <Notice message={notice?.message ?? null} tone={notice?.tone} raised={anyDialogOpen} />
 
       <SettingsDialog
         open={settingsOpen}
@@ -1516,6 +1531,10 @@ export default function App() {
         onRemoteImagesChange={setRemoteImages}
         autoRead={autoRead}
         onAutoReadChange={setAutoRead}
+        theme={theme}
+        onThemeChange={setTheme}
+        darkHtmlBody={darkHtmlBody}
+        onDarkHtmlBodyChange={setDarkHtmlBody}
         accounts={accounts}
         activeAccountId={activeAccountId}
         version={version}

@@ -6,6 +6,7 @@ import {
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuSub,
   DropdownMenuSubContent,
@@ -70,8 +71,8 @@ interface ReaderProps {
   onRestore?: (id: string) => void
   /** 抽屉里点某封邮件时跳过去（App 负责切文件夹、选中、标已读） */
   onNavigate: (message: Message) => void
-  /** 「移动到」菜单里的目标文件夹（已排除容器与当前文件夹）；dividerBefore 用来在系统/自建文件夹之间画分隔线 */
-  moveTargets: { id: string; label: string; dividerBefore?: boolean }[]
+  /** 「快速移动」子菜单：服务端与本地文件夹；local 用来分组显示 */
+  moveTargets: { id: string; label: string; dividerBefore?: boolean; local?: boolean }[]
   onMove: (folderId: string) => void
   /** 右键「移动到… / 复制到…」：打开目标文件夹弹窗 */
   onRequestTransfer?: (mode: "move" | "copy") => void
@@ -87,6 +88,8 @@ interface ReaderProps {
   bodyState?: "idle" | "loading" | "ready" | "error"
   bodyError?: string | null
   onRetryBody?: () => void
+  /** 石墨主题下对白底 HTML 邮件套深色滤镜 */
+  darkBody?: boolean
 }
 
 type SaveState = "saving" | "saved" | "error"
@@ -114,7 +117,8 @@ export function Reader({
   onToggleFitWidth,
   bodyState = "idle",
   bodyError,
-  onRetryBody
+  onRetryBody,
+  darkBody = false
 }: ReaderProps) {
   const bodyRef = useRef<HTMLDivElement>(null)
   // 正文纵向滚动条：静止时隐藏，滚动后 700ms 内显示（样式见 globals.css 的 scrollbar-native）
@@ -490,16 +494,33 @@ export function Reader({
                             <DropdownMenuSubContent className="max-h-[60vh] w-56 overflow-y-auto">
                               {moveTargets.length === 0 ? (
                                 <DropdownMenuItem disabled>没有其他文件夹</DropdownMenuItem>
-                              ) : (
-                                moveTargets.map((folder) => (
+                              ) : null}
+                              {moveTargets
+                                .filter((folder) => !folder.local)
+                                .map((folder) => (
                                   <Fragment key={folder.id}>
                                     {folder.dividerBefore ? <DropdownMenuSeparator /> : null}
                                     <DropdownMenuItem onSelect={() => onMove(folder.id)}>
                                       {folder.label}
                                     </DropdownMenuItem>
                                   </Fragment>
-                                ))
-                              )}
+                                ))}
+                              {moveTargets.some((folder) => folder.local) ? (
+                                <>
+                                  <DropdownMenuSeparator />
+                                  <DropdownMenuLabel className="flex items-center justify-between px-2 py-1 text-[11px] font-medium text-muted-foreground">
+                                    <span>MailDesk</span>
+                                    <span className="text-[10.5px] font-normal">会删服务器副本</span>
+                                  </DropdownMenuLabel>
+                                  {moveTargets
+                                    .filter((folder) => folder.local)
+                                    .map((folder) => (
+                                      <DropdownMenuItem key={folder.id} onSelect={() => onMove(folder.id)}>
+                                        {folder.label}
+                                      </DropdownMenuItem>
+                                    ))}
+                                </>
+                              ) : null}
                             </DropdownMenuSubContent>
                           </DropdownMenuSub>
                           <DropdownMenuSeparator />
@@ -599,6 +620,7 @@ export function Reader({
                     fontSize={fontSize}
                     remoteImages={remoteImages}
                     fitWidth={fitWidth}
+                    darkBody={darkBody}
                     onContextMenu={(x, y) => {
                       // 转成合成事件打到 trigger 上，让 Radix 在鼠标位置打开同一套菜单
                       bodyRef.current?.dispatchEvent(

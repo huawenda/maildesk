@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { SidebarSimple, Rows } from "@phosphor-icons/react"
+import { SidebarSimple, Rows, ArrowsClockwise, Warning } from "@phosphor-icons/react"
 import type { Density } from "@/App"
 import type { Account } from "@shared/types"
 import {
@@ -88,6 +88,11 @@ interface TitleBarProps {
   searchFocusToken: number
   density: Density
   onDensityChange: (density: Density) => void
+  /** 侧栏收起时，把同步/错误状态放到标题栏，避免进度完全不可见 */
+  syncing?: boolean
+  syncError?: boolean
+  syncHint?: string
+  onOpenSyncStatus?: () => void
 }
 
 export function TitleBar({
@@ -108,7 +113,11 @@ export function TitleBar({
   onSearchScopeChange,
   searchFocusToken,
   density,
-  onDensityChange
+  onDensityChange,
+  syncing = false,
+  syncError = false,
+  syncHint,
+  onOpenSyncStatus
 }: TitleBarProps) {
   const [maximized, setMaximized] = useState(false)
   // 标题栏里任何浮层（☰ 账户、搜索范围、视图、下载）开着时，整条标题栏临时退出拖动区：
@@ -182,6 +191,22 @@ export function TitleBar({
           focusToken={searchFocusToken}
           onOpenChange={layerOnOpenChange("search-scope")}
         />
+
+        {collapsed && (syncing || syncError) ? (
+          <button
+            type="button"
+            onClick={onOpenSyncStatus}
+            title={syncHint ?? (syncError ? "同步出错，点击查看详情" : "正在同步…")}
+            aria-label={syncError ? "同步出错，查看详情" : "正在同步，查看详情"}
+            className={ICON_BUTTON}
+          >
+            {syncError ? (
+              <Warning className="size-4 text-destructive" />
+            ) : (
+              <ArrowsClockwise className="size-4 animate-spin text-primary" />
+            )}
+          </button>
+        ) : null}
 
         <DownloadsPopover triggerClassName={ICON_BUTTON} onOpenChange={layerOnOpenChange("downloads")} />
 

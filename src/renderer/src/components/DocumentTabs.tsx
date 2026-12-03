@@ -133,6 +133,7 @@ export function DocumentTabs({
                   type="button"
                   title="关闭标签页"
                   aria-label="关闭标签页"
+                  tabIndex={isActive ? 0 : -1}
                   onClick={() => onClose(tab.id)}
                   className={cn(
                     "mr-1 flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground transition-opacity hover:bg-foreground/10 hover:text-foreground",

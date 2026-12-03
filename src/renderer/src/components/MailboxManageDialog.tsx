@@ -3,6 +3,7 @@ import { CircleNotch, Folder, Trash } from "@phosphor-icons/react"
 import type { Folder as FolderRow, FolderUsage } from "@shared/types"
 import { OverlayScrollbar } from "@/components/OverlayScrollbar"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
+import { useFocusTrap } from "@/hooks/use-focus-trap"
 import { formatSize } from "@/lib/format"
 import { ipcErrorMessage, mail } from "@/lib/ipc"
 import { cn } from "@/lib/utils"
@@ -118,6 +119,10 @@ export function MailboxManageDialog({
 
   const totalCount = usage.reduce((sum, item) => sum + item.count, 0)
   const totalBytes = usage.reduce((sum, item) => sum + item.bytes, 0)
+  const confirmRef = useRef<HTMLDivElement>(null)
+  useFocusTrap(confirmRef, Boolean(pending), () => {
+    if (!busy) setPending(null)
+  })
 
   const confirmDelete = async () => {
     if (!pending) return
@@ -143,9 +148,9 @@ export function MailboxManageDialog({
       <DialogContent
         className="w-[min(600px,calc(100vw-48px))]"
         showCloseButton
-        blockOutsideClose={busy}
+        blockOutsideClose={busy || Boolean(pending)}
         onEscapeKeyDown={(event) => {
-          if (busy) event.preventDefault()
+          if (busy || pending) event.preventDefault()
         }}
       >
         <div className="flex h-12 shrink-0 flex-col justify-center border-b border-table-line px-4 pr-10">
@@ -259,7 +264,7 @@ export function MailboxManageDialog({
         </div>
 
         {pending ? (
-          <div role="alertdialog" aria-modal="true" aria-label="永久删除全部邮件" className="absolute inset-0 z-10 flex flex-col bg-popover">
+          <div ref={confirmRef} role="alertdialog" aria-modal="true" aria-label="永久删除全部邮件" className="absolute inset-0 z-10 flex flex-col bg-popover">
             <div className="flex h-12 shrink-0 items-center border-b border-table-line px-4">
               <DialogTitle>永久删除全部邮件</DialogTitle>
             </div>

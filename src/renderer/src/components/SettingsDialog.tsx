@@ -83,7 +83,6 @@ interface SettingsDialogProps {
   version?: string
   onAddAccount: () => void
   onOpenSyncStatus: () => void
-  onOpenDiagnostics: () => void
   onOpenFolderPicker: () => void
   onOpenLogs: () => void
 }
@@ -184,7 +183,6 @@ export function SettingsDialog({
   version,
   onAddAccount,
   onOpenSyncStatus,
-  onOpenDiagnostics,
   onOpenFolderPicker,
   onOpenLogs
 }: SettingsDialogProps) {
@@ -576,14 +574,6 @@ export function SettingsDialog({
                         打开同步状态
                       </button>
                     </div>
-                  </Row>
-                  <Row
-                    label="服务器健康诊断"
-                    hint="逐项检测 DNS / TLS / 登录 / 能力 / 延迟 / 传输 / 并发会话"
-                  >
-                    <button type="button" onClick={onOpenDiagnostics} className={SECONDARY_BUTTON}>
-                      开始诊断…
-                    </button>
                   </Row>
                 </Section>
               </>

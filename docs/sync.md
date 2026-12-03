@@ -532,8 +532,7 @@ FTS5 的触发器挂在 `message` 的 INSERT/DELETE/UPDATE 上；删文件夹必
 - `MAILDESK_SELFTEST` 跑的是 `out/main`，**先 `npm run build` 再跑**，否则测的是旧包。
 - 主进程有单实例锁：跑自检/截图前先停 dev，否则新实例静默退出。
 - 自检会往库里写测试账户，跑完记得清理（或用 `MAILDESK_DATA_DIR`）。
-- **服务器健康诊断**（设置 → 同步）不是自检：它走标准 IMAP、只读、不写库，结果写 `logs/diagnostics-*.log|json`；
-  具体检查项与报告字段见 `docs/diagnostics.md`。
+- ~~**服务器健康诊断**（设置 → 同步）~~：2026-12-03 已从源码下线（入口、IPC、`net/diagnostics.ts`、`ServerDiagnosticsDialog` 全部移除）；设计与检查项只保留在 `docs/diagnostics.md` 作历史记录。
 - 正文并发数不是环境变量，而是设置项 `bodyConcurrency`（设置 → 同步）；`MAILDESK_BODY_CONCURRENCY` 已移除。
 
 ## 19. 已知坑与未做
@@ -609,3 +608,4 @@ FTS5 的触发器挂在 `message` 的 INSERT/DELETE/UPDATE 上；删文件夹必
 | 2026-12-02 | 跨账户移动：服务端→本地走 `moveToLocalFolder`（先缓存正文与附件再删服务器副本），本地→服务端用 `sync/eml.ts` 重建 MIME 后 `APPEND`，本地→本地直接改行；`moveMessages` 按来源/目标 local 分组；本地账户删除直接清库 + 附件缓存 |
 | 2026-12-02 | 侧栏「清空文件夹」改为移到已删除：新增 `trashAllFolder`（整箱 `moveMessages` 到垃圾箱，可恢复）与 `folders:trash-all`；`folders:empty` 保留为邮箱管理页的永久删除 |
 | 2026-12-02 | 新增复制：`messages:copy` / `manager.copyMessages`，本地复制行 + 附件缓存、服务端 COPY、本地→服务端 APPEND 后建镜像；右键「移动到…」改为 移动/复制 两项 + 目标文件夹弹窗 |
+| 2026-12-03 | 服务器健康诊断下线：删除 `net/diagnostics.ts`、`ServerDiagnosticsDialog`、`diagnostics:run / cancel / progress / copy` 通道与 `Diagnostic*` 类型，设置 → 同步不再有入口；`docs/diagnostics.md` 仅作历史记录保留 |

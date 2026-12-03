@@ -7,13 +7,13 @@ import { Reader } from "@/components/Reader"
 import { FolderPickerDialog } from "@/components/FolderPickerDialog"
 import { SettingsDialog } from "@/components/SettingsDialog"
 import { EmptyFolderDialog, type EmptyFolderTarget } from "@/components/EmptyFolderDialog"
+import { PurgeDialog, type PurgeTarget } from "@/components/PurgeDialog"
 import { MailboxManageDialog } from "@/components/MailboxManageDialog"
 import { ArchiveDialog } from "@/components/ArchiveDialog"
 import { TransferDialog } from "@/components/TransferDialog"
 import { NewFolderDialog } from "@/components/NewFolderDialog"
 import { LocalFolderDialog, type LocalFolderAction } from "@/components/LocalFolderDialog"
 import { SyncStatusDialog } from "@/components/SyncStatusDialog"
-import { ServerDiagnosticsDialog } from "@/components/ServerDiagnosticsDialog"
 import { DocumentTabs } from "@/components/DocumentTabs"
 import { AttachmentsPage } from "@/components/AttachmentsPage"
 import { Sidebar } from "@/components/Sidebar"
@@ -139,13 +139,15 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [emptyTarget, setEmptyTarget] = useState<EmptyFolderTarget | null>(null)
   const [emptying, setEmptying] = useState(false)
+  // 永久删除确认：ids = null 表示清空整个回收站；有 ids 表示永久删除某个分组
+  const [purgeTarget, setPurgeTarget] = useState<(PurgeTarget & { ids: string[] | null }) | null>(null)
+  const [purging, setPurging] = useState(false)
   const [mailboxOpen, setMailboxOpen] = useState(false)
   const [archiveOpen, setArchiveOpen] = useState(false)
   const [newLocalFolderOpen, setNewLocalFolderOpen] = useState(false)
   const [localFolderAction, setLocalFolderAction] = useState<LocalFolderAction | null>(null)
   const [transfer, setTransfer] = useState<{ mode: "move" | "copy"; ids: string[] } | null>(null)
   const [syncStatusOpen, setSyncStatusOpen] = useState(false)
-  const [diagnosticsOpen, setDiagnosticsOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const [refreshTick, setRefreshTick] = useState(0)
 
@@ -619,27 +621,27 @@ export default function App() {
   )
 
   const deleteIds = useCallback(
-    (ids: string[]) => {
+    async (ids: string[]): Promise<void> => {
       if (!live || ids.length === 0) return
       // 垃圾箱里的「删除」= 永久删除（服务端 EXPUNGE），其余先移到垃圾箱
       const idSet = new Set(ids)
-      void mail.messages
-        .remove(ids, inTrash)
-        .then((result) => {
-          if (result.failed > 0) showNotice("删除失败 · 服务器拒绝了其中 " + result.failed + " 封")
-          if (result.deleted === 0) return
-          setItems((current) => current.filter((message) => !idSet.has(message.id)))
-          search.setResults((current) => current.filter((message) => !idSet.has(message.id)))
-          setSelectedId((current) => (current && idSet.has(current) ? null : current))
-          setSelectedIds([])
-          // 删掉的邮件如果开着标签页，一起关掉（否则会留下一个打开就报错的空标签）
-          tabs.remove(idSet)
-          // 同 moveMessage：全成功就不再重取，只有部分失败才回库对齐
-          if (result.failed > 0) setRefreshTick((tick) => tick + 1)
-          setFolderTick((tick) => tick + 1)
-          setUnreadTick((tick) => tick + 1)
-        })
-        .catch((error) => showNotice("删除失败 · " + describeIpcError(error)))
+      try {
+        const result = await mail.messages.remove(ids, inTrash)
+        if (result.failed > 0) showNotice("删除失败 · 服务器拒绝了其中 " + result.failed + " 封")
+        if (result.deleted === 0) return
+        setItems((current) => current.filter((message) => !idSet.has(message.id)))
+        search.setResults((current) => current.filter((message) => !idSet.has(message.id)))
+        setSelectedId((current) => (current && idSet.has(current) ? null : current))
+        setSelectedIds([])
+        // 删掉的邮件如果开着标签页，一起关掉（否则会留下一个打开就报错的空标签）
+        tabs.remove(idSet)
+        // 同 moveMessage：全成功就不再重取，只有部分失败才回库对齐
+        if (result.failed > 0) setRefreshTick((tick) => tick + 1)
+        setFolderTick((tick) => tick + 1)
+        setUnreadTick((tick) => tick + 1)
+      } catch (error) {
+        showNotice("删除失败 · " + describeIpcError(error))
+      }
     },
     [live, inTrash, showNotice, tabs]
   )
@@ -658,42 +660,67 @@ export default function App() {
     deleteIds(ids)
   }, [deleteIds, selectedId, selectedIds])
 
-  /** 侧栏「已删除」右键：清空回收站（永久删除，不弹确认，和垃圾箱里按 Delete 同口径） */
-  const emptyTrash = useCallback(() => {
+  /** 侧栏「已删除」右键：先确认，再永久删除服务器与本地副本 */
+  const requestEmptyTrash = useCallback(() => {
+    const trash = liveFolders.find((folder) => folder.role === "trash")
+    if (!trash) return
+    setPurgeTarget({ label: "已删除", count: trash.totalCount, ids: null })
+  }, [liveFolders])
+
+  const emptyTrashNow = useCallback(async () => {
     if (!live) return
     const trash = liveFolders.find((folder) => folder.role === "trash")
     if (!trash) return
-    void (async () => {
-      try {
-        const list = await mail.messages.list(trash.id)
-        if (list.length === 0) {
-          showNotice("已删除是空的")
-          return
-        }
-        const ids = list.map((item) => item.id)
-        const result = await mail.messages.remove(ids, true)
-        const idSet = new Set(ids)
-        // 开着标签页的邮件一起关掉，避免留下点开就报错的白标签
-        tabs.remove(idSet)
-        folderCacheRef.current.delete(`${activeAccountId ?? ""}|${trash.id}`)
-        if (folderId === trash.id) {
-          setItems([])
-          setSelectedId(null)
-          setSelectedIds([])
-        }
-        setRefreshTick((tick) => tick + 1)
-        setFolderTick((tick) => tick + 1)
-        setUnreadTick((tick) => tick + 1)
-        showNotice(
-          result.failed > 0
-            ? `已清空 ${result.deleted} 封，${result.failed} 封被服务器拒绝`
-            : `已清空已删除（${result.deleted} 封）`
-        )
-      } catch (error) {
-        showNotice("清空失败 · " + describeIpcError(error))
+    try {
+      const list = await mail.messages.list(trash.id)
+      if (list.length === 0) {
+        showNotice("已删除是空的")
+        return
       }
-    })()
+      const ids = list.map((item) => item.id)
+      const result = await mail.messages.remove(ids, true)
+      const idSet = new Set(ids)
+      // 开着标签页的邮件一起关掉，避免留下点开就报错的白标签
+      tabs.remove(idSet)
+      folderCacheRef.current.delete(`${activeAccountId ?? ""}|${trash.id}`)
+      if (folderId === trash.id) {
+        setItems([])
+        setSelectedId(null)
+        setSelectedIds([])
+      }
+      setRefreshTick((tick) => tick + 1)
+      setFolderTick((tick) => tick + 1)
+      setUnreadTick((tick) => tick + 1)
+      showNotice(
+        result.failed > 0
+          ? `已清空 ${result.deleted} 封，${result.failed} 封被服务器拒绝`
+          : `已清空已删除（${result.deleted} 封）`
+      )
+    } catch (error) {
+      showNotice("清空失败 · " + describeIpcError(error))
+    }
   }, [live, liveFolders, folderId, activeAccountId, tabs, showNotice])
+
+  /** 分组右键「永久删除组内全部邮件」：先确认，再走同一条永久删除 */
+  const requestPurgeMany = useCallback(
+    (ids: string[], label: string) => {
+      if (!live || ids.length === 0) return
+      setPurgeTarget({ label, count: ids.length, ids })
+    },
+    [live]
+  )
+
+  const performPurge = useCallback(async () => {
+    if (!purgeTarget) return
+    setPurging(true)
+    try {
+      if (purgeTarget.ids) await deleteIds(purgeTarget.ids)
+      else await emptyTrashNow()
+    } finally {
+      setPurging(false)
+      setPurgeTarget(null)
+    }
+  }, [purgeTarget, deleteIds, emptyTrashNow])
 
   /** 侧栏文件夹右键：整箱标为已读（服务端一次 STORE + 本地一次 SQL） */
   const markFolderRead = useCallback(
@@ -924,6 +951,21 @@ export default function App() {
     void mail.sync.now(activeAccountId ?? undefined).catch(() => undefined)
   }, [live, activeAccountId])
 
+  // 任何弹窗打开时都暂停全局快捷键：否则在设置/确认框里按 Delete 会删到背后的邮件
+  const anyDialogOpen =
+    accountsOpen ||
+    onboarding ||
+    settingsOpen ||
+    mailboxOpen ||
+    archiveOpen ||
+    newLocalFolderOpen ||
+    localFolderAction !== null ||
+    transfer !== null ||
+    syncStatusOpen ||
+    folderPickerOpen ||
+    emptyTarget !== null ||
+    purgeTarget !== null
+
   useHotkeys(
     {
       j: () => moveSelection(1),
@@ -947,7 +989,8 @@ export default function App() {
         search.setQuery("")
         setSettingsOpen(false)
       }
-    }
+    },
+    !anyDialogOpen
   )
 
   // clock 每 30s 自增一次，触发重渲染让相对时间跟着走
@@ -1226,7 +1269,7 @@ export default function App() {
             trashCount={
               liveFolders.find((folder) => folder.role === "trash")?.totalCount ?? 0
             }
-            onEmptyTrash={emptyTrash}
+            onEmptyTrash={requestEmptyTrash}
             syncing={syncing}
             syncLabel={syncLabel}
             onSync={runSync}
@@ -1312,6 +1355,7 @@ export default function App() {
                 onSetReadMany={setReadMany}
                 onRequestTransfer={openTransfer}
                 onDeleteMany={deleteIds}
+                onRequestPurge={requestPurgeMany}
                 onMove={moveMessage}
                 onDelete={deleteMessage}
                 permanentDelete={inTrash === true}
@@ -1392,7 +1436,6 @@ export default function App() {
         version={version}
         onAddAccount={() => openFromSettings(openAddAccount)}
         onOpenSyncStatus={() => openFromSettings(() => setSyncStatusOpen(true))}
-        onOpenDiagnostics={() => openFromSettings(() => setDiagnosticsOpen(true))}
         onOpenFolderPicker={() => openFromSettings(() => setFolderPickerOpen(true))}
         onOpenLogs={() => {
           void mail.app
@@ -1409,6 +1452,13 @@ export default function App() {
         busy={emptying}
         onCancel={() => setEmptyTarget(null)}
         onConfirm={() => void performEmptyFolder()}
+      />
+
+      <PurgeDialog
+        target={purgeTarget}
+        busy={purging}
+        onCancel={() => setPurgeTarget(null)}
+        onConfirm={() => void performPurge()}
       />
 
       <MailboxManageDialog
@@ -1492,13 +1542,6 @@ export default function App() {
         onOpenChange={closeChildDialog(setSyncStatusOpen)}
         events={syncEventLog}
         folderLabel={folderLabelOfPath}
-      />
-
-      <ServerDiagnosticsDialog
-        open={diagnosticsOpen}
-        onOpenChange={closeChildDialog(setDiagnosticsOpen)}
-        accounts={accounts}
-        activeAccountId={activeAccountId}
       />
 
       <FolderPickerDialog

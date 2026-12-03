@@ -152,102 +152,6 @@ export interface AttachmentStateEvent {
   error?: string
 }
 
-/** 服务器健康诊断（通用 IMAP 体检，不绑定具体服务商） */
-export type DiagnosticStatus = "ok" | "warn" | "fail" | "skip"
-
-export interface DiagnosticDetail {
-  label: string
-  value: string
-}
-
-export interface DiagnosticCheck {
-  id: string
-  /** 结果卡片分组：连接链路 / IMAP 服务 / 文件夹 / 性能 / 并发 */
-  group: string
-  label: string
-  status: DiagnosticStatus
-  ms?: number
-  summary: string
-  details?: DiagnosticDetail[]
-}
-
-export interface DiagnosticFeature {
-  id: string
-  label: string
-  supported: boolean
-  /** 扩展的取值（AUTH 机制、APPENDLIMIT、THREAD 算法等） */
-  value?: string
-}
-
-export interface DiagnosticLatency {
-  samples: number[]
-  min: number | null
-  avg: number | null
-  max: number | null
-  /** 相邻样本差值的平均值，越小越稳 */
-  jitter: number | null
-  failures: number
-}
-
-export interface DiagnosticThroughput {
-  bytes: number
-  ms: number
-  bytesPerSecond: number
-  part: string
-  filename?: string
-}
-
-export interface DiagnosticReport {
-  generatedAt: number
-  durationMs: number
-  canceled?: boolean
-  account: {
-    id: string
-    email: string
-    displayName: string | null
-    host: string
-    port: number
-    security: string
-    username: string
-  }
-  environment: {
-    appVersion: string
-    electron: string
-    node: string
-    chrome: string
-    platform: string
-    arch: string
-    osRelease: string
-    timezone: string
-    locale: string
-    /** 与同步链路相关的连接参数快照，方便对照日志 */
-    connection: {
-      connectionTimeout: number
-      greetingTimeout: number
-      socketTimeout: number
-      bodySocketTimeout: number
-      bodyConcurrency: number
-    }
-  }
-  checks: DiagnosticCheck[]
-  capabilities: string[]
-  features: DiagnosticFeature[]
-  latency: DiagnosticLatency | null
-  throughput: DiagnosticThroughput | null
-  summary: { ok: number; warn: number; fail: number; skip: number }
-  logPath: string
-  jsonPath: string
-}
-
-/** 诊断进度（主进程 → 渲染层）：阶段开始/结束，附带刚完成的检查 */
-export interface DiagnosticProgress {
-  stage: string
-  label: string
-  index: number
-  total: number
-  check?: DiagnosticCheck
-}
-
 export interface Attachment {
   id: string
   messageId: string
@@ -586,16 +490,6 @@ export interface MailApi {
     ): Promise<{ ok: boolean; path?: string }>
     /** 附件状态（预取/下载开始与结束）；返回取消订阅函数。 */
     onState(cb: (event: AttachmentStateEvent) => void): () => void
-  }
-  diagnostics: {
-    /** 对指定账户跑一次完整服务器健康诊断（会写入日志目录，返回结构化报告） */
-    run(accountId: string): Promise<DiagnosticReport>
-    /** 取消正在跑的诊断；返回是否真的有任务被取消 */
-    cancel(): Promise<boolean>
-    /** 诊断进度；返回取消订阅函数 */
-    onProgress(cb: (progress: DiagnosticProgress) => void): () => void
-    /** 复制文本到系统剪贴板（诊断报告用） */
-    copyText(text: string): Promise<boolean>
   }
   search: {
     query(q: string, opts?: SearchOptions): Promise<MessageSummary[]>

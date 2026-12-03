@@ -1,7 +1,9 @@
 # 服务器健康诊断（Server Diagnostics）
 
+> **已下线（2026-12-03）**：功能已从源码移除——设置 → 同步不再有入口，`diagnostics:*` IPC、`ServerDiagnosticsDialog` 与 `src/main/net/diagnostics.ts` 均已删除。本文仅保留设计、检查项与报告格式，作为历史记录；恢复前请先确认需求。
+>
 > 通用 IMAP 体检：不绑定任何服务商，只用标准命令；只读，不修改邮箱。
-> 入口：设置 → 同步 → 「服务器健康诊断」→「开始诊断…」。报告同时写 `.log` 与 `.json` 到日志目录。
+> 原入口：设置 → 同步 → 「服务器健康诊断」→「开始诊断…」。报告同时写 `.log` 与 `.json` 到日志目录。
 
 ## 1. 为什么做
 
@@ -54,12 +56,13 @@ TLS 证书自签名、只允许少量会话、NOOP 抖动大、大附件限速�
   测试时后台同步可能已占用会话，结果是最小值。
 - **QUOTA**：服务端未声明或当前邮箱不可读时显示跳过/注意，不影响其它检查。
 
-## 5. 实现位置
+## 5. 实现位置（已删除）
 
-- 主进程：`src/main/net/diagnostics.ts`（探测、计时、写日志）；IPC：`diagnostics:run / cancel / progress / copy`；
-- 渲染层：`src/renderer/src/components/ServerDiagnosticsDialog.tsx`（阶段列表、结果卡片、能力矩阵、延迟柱状图）；
-- 入口：`SettingsDialog` 的同步分区，关闭后回到设置（`openFromSettings`）。
-- 连接参数与真实同步共用 `src/main/sync/connection.ts`，避免「诊断能连、同步连不上」的口径差。
+- 主进程：`src/main/net/diagnostics.ts`（探测、计时、写日志），已删除；
+- IPC：`diagnostics:run / cancel / progress / copy`，已从 `channels.ts` 与 `ipc/index.ts` 移除；
+- 渲染层：`src/renderer/src/components/ServerDiagnosticsDialog.tsx`，已删除；
+- 入口：`SettingsDialog` 的同步分区，已删除（`openFromSettings` 仅剩同步状态与日志）。
+- 连接参数曾与真实同步共用 `src/main/sync/connection.ts`，避免「诊断能连、同步连不上」的口径差。
 
 ## 6. 边界与注意
 
@@ -76,3 +79,4 @@ TLS 证书自签名、只允许少量会话、NOOP 抖动大、大附件限速�
 | --- | --- |
 | 2026-11-30 | 建立：15 阶段通用 IMAP 体检、结构化报告 + `.log`/`.json`、并发会话首次失败即停、传输上限 512KB |
 | 2026-12-01 | 传输测试的 part/类型/文件名归一化：正文块用 `TextPart.id`（以前直接取 `pick.part` 得到 undefined，报告里显示 `—`、JSON 里字段消失）；`environment.connection.bodyConcurrency` 改为读取设置项 |
+| 2026-12-03 | 功能从源码下线：删除 `net/diagnostics.ts`、`ServerDiagnosticsDialog`、`diagnostics:*` 通道与 `Diagnostic*` 类型；本文保留为历史设计记录 |

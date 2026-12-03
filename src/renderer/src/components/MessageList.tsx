@@ -134,6 +134,8 @@ interface MessageListProps {
   /** 右键菜单：打开「移动 / 复制到文件夹」弹窗 */
   onRequestTransfer?: (mode: "move" | "copy", ids: string[]) => void
   onDeleteMany?: (ids: string[]) => void
+  /** 垃圾箱里：组头「永久删除组内全部邮件」先走确认 */
+  onRequestPurge?: (ids: string[], label: string) => void
   /** 组 key → 成员 id（VirtualRow 里渲染组头用） */
   groupIds?: Map<string, string[]>
   onToggleAll?: () => void
@@ -194,6 +196,7 @@ export function MessageList({
   onSetReadMany,
   onRequestTransfer,
   onDeleteMany,
+  onRequestPurge,
   onMove,
   onDelete,
   permanentDelete,
@@ -653,7 +656,8 @@ export function MessageList({
                       ids={groupIds.get(stickyGroup.key) ?? []}
                       onToggleAll={toggleAllGroups}
                       onSetReadMany={onSetReadMany}
-                                            onDeleteMany={onDeleteMany}
+                      onDeleteMany={onDeleteMany}
+                      onRequestPurge={onRequestPurge}
                       onRequestTransfer={onRequestTransfer}
                       permanentDelete={permanentDelete}
                     />
@@ -692,7 +696,8 @@ export function MessageList({
                   onSetRead={onSetRead}
                   onMarkAllRead={onMarkAllRead}
                   onSetReadMany={onSetReadMany}
-                                    onDeleteMany={onDeleteMany}
+                  onDeleteMany={onDeleteMany}
+                  onRequestPurge={onRequestPurge}
                   groupIds={groupIds}
                   onToggleAll={toggleAllGroups}
                   onMove={onMove}
@@ -744,6 +749,7 @@ const VirtualRow = memo(function VirtualRow({
   onSetReadMany,
   onRequestTransfer,
   onDeleteMany,
+  onRequestPurge,
   groupIds,
   onToggleAll,
   onMove,
@@ -778,6 +784,8 @@ const VirtualRow = memo(function VirtualRow({
   /** 右键菜单：打开「移动 / 复制到文件夹」弹窗 */
   onRequestTransfer?: (mode: "move" | "copy", ids: string[]) => void
   onDeleteMany?: (ids: string[]) => void
+  /** 垃圾箱里：组头「永久删除组内全部邮件」先走确认 */
+  onRequestPurge?: (ids: string[], label: string) => void
   /** 组 key → 成员 id（VirtualRow 里渲染组头用） */
   groupIds?: Map<string, string[]>
   onToggleAll?: () => void
@@ -810,7 +818,8 @@ const VirtualRow = memo(function VirtualRow({
           ids={groupIds?.get(item.key) ?? []}
           onToggleAll={onToggleAll}
           onSetReadMany={onSetReadMany}
-                    onDeleteMany={onDeleteMany}
+          onDeleteMany={onDeleteMany}
+          onRequestPurge={onRequestPurge}
           onRequestTransfer={onRequestTransfer}
           permanentDelete={permanentDelete}
         />
@@ -871,6 +880,7 @@ function GroupHeader({
   onSetReadMany,
   onRequestTransfer,
   onDeleteMany,
+  onRequestPurge,
   permanentDelete
 }: {
   label: string
@@ -886,6 +896,7 @@ function GroupHeader({
   onSetReadMany?: (ids: string[], read: boolean) => void
   onRequestTransfer?: (mode: "move" | "copy", ids: string[]) => void
   onDeleteMany?: (ids: string[]) => void
+  onRequestPurge?: (ids: string[], label: string) => void
   permanentDelete?: boolean
 }) {
   const menu =
@@ -911,7 +922,11 @@ function GroupHeader({
         ) : null}
         {onDeleteMany ? (
           <ContextMenuItem
-            onSelect={() => onDeleteMany(ids)}
+            onSelect={() =>
+              permanentDelete && onRequestPurge
+                ? onRequestPurge(ids, label)
+                : onDeleteMany(ids)
+            }
             className={permanentDelete ? "text-destructive" : undefined}
           >
             {permanentDelete ? "永久删除组内全部邮件" : "删除组内全部邮件"}

@@ -69,10 +69,5 @@ export const CH = {
   notifyOpen: "notify:open",
 
   settingsGet: "settings:get",
-  settingsSet: "settings:set",
-
-  diagnosticsRun: "diagnostics:run",
-  diagnosticsCancel: "diagnostics:cancel",
-  diagnosticsProgress: "diagnostics:progress",
-  diagnosticsCopy: "diagnostics:copy"
+  settingsSet: "settings:set"
 } as const

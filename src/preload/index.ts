@@ -3,7 +3,6 @@ import { CH } from "@shared/channels"
 import type {
   AttachmentProgress,
   AttachmentStateEvent,
-  DiagnosticProgress,
   DownloadTask,
   MailApi,
   SyncEvent
@@ -116,18 +115,6 @@ const api: MailApi = {
   settings: {
     get: () => ipcRenderer.invoke(CH.settingsGet),
     set: (patch) => ipcRenderer.invoke(CH.settingsSet, patch)
-  },
-  diagnostics: {
-    run: (accountId) => ipcRenderer.invoke(CH.diagnosticsRun, accountId),
-    cancel: () => ipcRenderer.invoke(CH.diagnosticsCancel),
-    onProgress: (cb) => {
-      const listener = (_event: unknown, payload: DiagnosticProgress) => cb(payload)
-      ipcRenderer.on(CH.diagnosticsProgress, listener)
-      return () => {
-        ipcRenderer.removeListener(CH.diagnosticsProgress, listener)
-      }
-    },
-    copyText: (text) => ipcRenderer.invoke(CH.diagnosticsCopy, text)
   },
   app: {
     getInfo: () => ipcRenderer.invoke(CH.appInfo),

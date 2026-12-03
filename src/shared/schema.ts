@@ -87,5 +87,3 @@ export const attachmentListQuerySchema = z.object({
 export const attachmentLocateSchema = attachmentRefSchema.extend({
   action: z.enum(["reveal", "copy"])
 })
-
-export const diagnosticsCopySchema = z.string().max(2_000_000)

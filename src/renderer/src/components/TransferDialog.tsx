@@ -45,6 +45,7 @@ export function TransferDialog({
 
   const disabled = (id: string) => mode === "move" && id === currentFolderId
   const canConfirm = Boolean(selected) && !busy
+  const targetIsLocal = Boolean(selected && localFolders.some((folder) => folder.id === selected))
 
   const submit = async () => {
     if (!selected || busy) return
@@ -108,6 +109,11 @@ export function TransferDialog({
             <Archive className="size-3.5" />
             <span>MailDesk</span>
           </div>
+          {mode === "move" ? (
+            <p className="px-3 pb-1 text-[11px] leading-relaxed text-muted-foreground">
+              移到 MailDesk 会先下载正文与附件，然后删除服务器副本。
+            </p>
+          ) : null}
           {localFolders.map((folder) =>
             folderRow(
               folder.id,
@@ -136,7 +142,7 @@ export function TransferDialog({
               className="flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-[12.5px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-40"
             >
               {busy ? <CircleNotch className="size-3.5 animate-spin" /> : null}
-              {mode === "move" ? "移动到这里" : "复制到这里"}
+              {mode === "copy" ? "复制到这里" : targetIsLocal ? "归档到这里" : "移动到这里"}
             </button>
           </div>
         </div>

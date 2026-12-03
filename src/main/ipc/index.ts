@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, ipcMain, shell } from "electron"
+import { app, BrowserWindow, ipcMain, shell } from "electron"
 import { z, type ZodType } from "zod"
 import { CH } from "@shared/channels"
 import { ipcError } from "@shared/errors"
@@ -10,7 +10,6 @@ import {
   attachmentListQuerySchema,
   attachmentLocateSchema,
   attachmentRefSchema,
-  diagnosticsCopySchema,
   idSchema,
   listQuerySchema,
   localFolderNameSchema,
@@ -51,7 +50,6 @@ import {
 } from "../db/messages"
 import { getSettings, setSettings } from "../db/settings"
 import { probeImap } from "../net/probe"
-import { cancelDiagnostics, runDiagnostics } from "../net/diagnostics"
 import {
   cancelAttachmentDownload,
   clearAttachmentDownloads,
@@ -364,18 +362,4 @@ export function registerIpc(): void {
 
   ipcMain.handle(CH.settingsGet, () => getSettings())
   ipcMain.handle(CH.settingsSet, (_event, raw: unknown) => setSettings(parse(settingsPatchSchema, raw)))
-
-  ipcMain.handle(CH.diagnosticsRun, (_event, raw: unknown) => {
-    const accountId = parse(idSchema, raw)
-    return runDiagnostics(accountId, (progress) => {
-      for (const win of BrowserWindow.getAllWindows()) {
-        if (!win.isDestroyed()) win.webContents.send(CH.diagnosticsProgress, progress)
-      }
-    })
-  })
-  ipcMain.handle(CH.diagnosticsCancel, () => cancelDiagnostics())
-  ipcMain.handle(CH.diagnosticsCopy, (_event, raw: unknown) => {
-    clipboard.writeText(parse(diagnosticsCopySchema, raw))
-    return true
-  })
 }

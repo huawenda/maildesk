@@ -11,6 +11,12 @@ const isTypingTarget = (target: EventTarget | null) => {
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || element.isContentEditable
 }
 
+/** 阅读器正文允许选中复制：有非空选区时不要把 Delete/Backspace 当成删信（2026-12-03） */
+const hasTextSelection = () => {
+  const selection = window.getSelection()
+  return Boolean(selection && !selection.isCollapsed && selection.toString().trim())
+}
+
 function normalize(event: KeyboardEvent): string {
   const parts: string[] = []
   if (event.ctrlKey || event.metaKey) parts.push("ctrl")
@@ -35,7 +41,7 @@ export function useHotkeys(handlers: HotkeyHandlers, enabled = true): void {
       const combo = normalize(event)
       const handler = ref.current[combo]
       if (!handler) return
-      const typing = isTypingTarget(event.target)
+      const typing = isTypingTarget(event.target) || hasTextSelection()
       const modifier = event.ctrlKey || event.metaKey
       // 输入框里的 Ctrl+A 是「全选文本」，不能被邮件列表的全选抢走
       if (typing && combo === "ctrl+a") return

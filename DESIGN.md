@@ -35,7 +35,7 @@ colors:
   row-hover: "#f2f4f7"         # 列表行 hover 底
   row-selected: "#e3ecfa"      # 列表行选中底（浅蓝）
   ink-read: "#5f656d"          # 已读行的发件人 / 主题 / 日期 / 大小（实色）
-  ink-faint: "#8b9199"         # 已读行的摘要 / 时间
+  ink-faint: "#63696f"         # 已读行的摘要 / 时间（2026-12-03 从 #8b9199 压深到白底/选中底都 ≥4.5:1）
   dot-read: "#c3c8cf"          # 已读行的状态圆点（hover 提到 ink-faint）
   nav-hover: "#e9e9e9"         # 侧栏文件夹项 hover（中性灰，不用 row-hover）
   nav-selected: "#e3ecfa"      # 侧栏文件夹项选中（= row-selected）
@@ -330,8 +330,9 @@ components:
   notice-toast:
     placement: "底部居中，3.5s 自动消失"
     backgroundColor: "{colors.popover}"
-    ring: "1px {colors.destructive}/40"
+    ring: "1px {colors.destructive}/40（仅失败）"
     fontSize: 12.5px
+    note: "成功/信息用中性样式：无 ring、CheckCircle + {colors.muted-foreground}；失败才用 Warning + 红 ring（2026-12-03）"
   scrollbar:
     thickness: 6px
     thumb: "{colors.foreground}/25，圆角，hover 时 40%"
@@ -507,7 +508,7 @@ MailDesk 是一个 Windows 单平台的 IMAP 邮件客户端，设计目标是�
 颜色：背景 #F3F3F3（标题栏/侧栏，Win11 标题栏色）、画布 #FFFFFF、浮面 #FFFFFF（靠 elevation-menu 投影浮起）
 线：结构 #DADEE4、表格与行 #E9EBEF —— 两档，不要用透明度分档
 交互：列表/菜单 #F2F4F7 / #E3ECFA；侧栏 hover 用中性灰 #E9E9E9（选中同 #E3ECFA）；标题栏图标 hover foreground/10
-主色：#2B5FD9；危险 #C0362C；已读墨阶 #5F656D / #8B9199 / #C3C8CF
+主色：#2B5FD9；危险 #C0362C；已读墨阶 #5F656D / #63696F / #C3C8CF
 圆角：6 / 8 / 10 / 16 / full；画布四角 10、上边贴标题栏
 字号：主题 22/30·600，列表 12.5，元信息 11.5，侧栏 12，弹窗标题 13.5
 行高：紧凑 26 / 标准 60（三行 72）；侧栏项 28；标题栏 36

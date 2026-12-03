@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type Ref } from "react"
 import { useVirtualizer } from "@tanstack/react-virtual"
-import { CaretDown, CaretUp, CaretRight, Tray, CircleNotch, Paperclip, Archive } from "@phosphor-icons/react"
+import { CaretDown, CaretUp, CaretRight, Tray, CircleNotch, Paperclip, Archive, X } from "@phosphor-icons/react"
 import { avatarColor, formatCompactTime, formatListTime, initials } from "@/lib/format"
 import type { Message } from "@/lib/message"
 import { groupByDay, groupBySize, type ListRow } from "@/lib/grouping"
@@ -118,6 +118,8 @@ interface MessageListProps {
   selectedId: string | null
   /** 多选集合（Ctrl+点击 / Ctrl+A）；selectedId 是其中的「活动行」，决定阅读器与滚动定位 */
   selectedIds?: string[]
+  /** 清空多选（选择条的 ✕ 与 Esc） */
+  onClearSelection?: () => void
   onSelect: (id: string, additive: boolean, range?: boolean) => void
   /** 星标列直接切换（紧凑视图每行都显示星标） */
   onToggleStar?: (id: string) => void
@@ -187,6 +189,7 @@ export function MessageList({
   folderId,
   selectedId,
   selectedIds,
+  onClearSelection,
   onSelect,
   onToggleStar,
   onContextSelect,
@@ -627,6 +630,52 @@ export function MessageList({
       {/* 标准视图：列表顶部留 6px，避免第一个组头贴住上方横线（2026-11-27）。
           放在滚动容器外面，不动虚拟滚动的坐标系与吸顶锚点。 */}
       {compact ? null : <div className="h-1.5 shrink-0" aria-hidden />}
+
+      {/* 多选条：把「选了几封、能做什么、怎么退出」放在列表顶部，避免盲删（2026-12-03） */}
+      {selectedIds && selectedIds.length > 1 ? (
+        <div className="flex h-8 shrink-0 items-center gap-2 border-b border-table-line bg-card px-2 text-[11.5px]">
+          <span className="font-medium tabular-nums">已选择 {selectedIds.length} 封</span>
+          <div className="ml-auto flex items-center gap-1">
+            {onSetReadMany ? (
+              <button
+                type="button"
+                onClick={() => onSetReadMany(selectedIds, true)}
+                className="h-6 rounded-md px-2 text-muted-foreground transition-colors hover:bg-row-hover hover:text-foreground"
+              >
+                标为已读
+              </button>
+            ) : null}
+            {onRequestTransfer ? (
+              <button
+                type="button"
+                onClick={() => onRequestTransfer("move", selectedIds)}
+                className="h-6 rounded-md px-2 text-muted-foreground transition-colors hover:bg-row-hover hover:text-foreground"
+              >
+                移动到…
+              </button>
+            ) : null}
+            {onDeleteMany ? (
+              <button
+                type="button"
+                onClick={() => onDeleteMany(selectedIds)}
+                className="h-6 rounded-md px-2 text-destructive transition-colors hover:bg-destructive/10"
+              >
+                删除
+              </button>
+            ) : null}
+            <button
+              type="button"
+              aria-label="取消选择"
+              title="取消选择 (Esc)"
+              onClick={onClearSelection}
+              className="flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-row-hover hover:text-foreground"
+            >
+              <X className="size-3.5" />
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       <div
         ref={scrollRef}
         role="listbox"
@@ -956,7 +1005,7 @@ function GroupHeader({
               <CaretDown className="size-3 shrink-0 opacity-70" />
             )}
             <span>{label}</span>
-            <span className="tabular-nums text-muted-foreground/80">({count} 封)</span>
+            <span className="tabular-nums text-muted-foreground">({count} 封)</span>
           </button>
         </ContextMenuTrigger>
         {menu}
@@ -982,7 +1031,7 @@ function GroupHeader({
           <CaretDown className="size-3 shrink-0 opacity-70" />
         )}
         <span>{label}</span>
-        <span className="tabular-nums text-muted-foreground/80">({count} 封)</span>
+        <span className="tabular-nums text-muted-foreground">({count} 封)</span>
       </button>
     )
   }
@@ -1007,7 +1056,7 @@ function GroupHeader({
           {collapsed ? <CaretRight className="size-3 shrink-0 opacity-70" /> : <CaretDown className="size-3 shrink-0 opacity-70" />}
           <span>
             {label}
-            <span className="tabular-nums text-muted-foreground/80">（{count} 封）</span>
+            <span className="tabular-nums text-muted-foreground">（{count} 封）</span>
           </span>
         </button>
       </ContextMenuTrigger>

@@ -436,11 +436,11 @@ export default function App() {
     ? liveFolders.find((folder) => folder.id === (search.active ? selected?.folderId : folderId))?.role === "trash"
     : false
 
-  // 一次性操作失败提示（PRD 6.6）：3.5s 后自动消失，不打断阅读
-  const [notice, setNotice] = useState<string | null>(null)
+  // 一次性操作反馈（PRD 6.6）：成功用中性样式，只有失败才红色警告；3.5s 后自动消失
+  const [notice, setNotice] = useState<{ message: string; tone: "neutral" | "error" } | null>(null)
   const noticeTimer = useRef<number | null>(null)
-  const showNotice = useCallback((message: string) => {
-    setNotice(message)
+  const showNotice = useCallback((message: string, tone: "neutral" | "error" = "error") => {
+    setNotice({ message, tone })
     if (noticeTimer.current) window.clearTimeout(noticeTimer.current)
     noticeTimer.current = window.setTimeout(() => setNotice(null), 3500)
   }, [])
@@ -479,7 +479,7 @@ export default function App() {
           setSelectedId(null)
           setSelectedIds([])
         }
-        showNotice("账户已删除")
+        showNotice("账户已删除", "neutral")
       } catch (cause) {
         showNotice(describeIpcError(cause))
       }
@@ -531,7 +531,7 @@ export default function App() {
       if (!live || ids.length === 0) return
       const idSet = new Set(ids)
       const toLocal = localFolders.some((folder) => folder.id === targetFolderId)
-      if (toLocal) showNotice("正在移动到 MailDesk · 先把正文和附件下载到本机…")
+      if (toLocal) showNotice("正在移动到 MailDesk · 先把正文和附件下载到本机…", "neutral")
       void mail.messages
         .move(ids, targetFolderId)
         .then((result) => {
@@ -586,7 +586,8 @@ export default function App() {
           showNotice(
             result.failed > 0
               ? `已移动 ${result.moved} 封，${result.failed} 封失败`
-              : `已移动 ${result.moved} 封`
+              : `已移动 ${result.moved} 封`,
+            result.failed > 0 ? "error" : "neutral"
           )
         } else {
           const result = await mail.messages.copy(transfer.ids, targetFolderId)
@@ -594,7 +595,8 @@ export default function App() {
           showNotice(
             result.failed > 0
               ? `已复制 ${result.copied} 封，${result.failed} 封失败`
-              : `已复制 ${result.copied} 封`
+              : `已复制 ${result.copied} 封`,
+            result.failed > 0 ? "error" : "neutral"
           )
         }
         setFolderTick((tick) => tick + 1)
@@ -674,7 +676,7 @@ export default function App() {
     try {
       const list = await mail.messages.list(trash.id)
       if (list.length === 0) {
-        showNotice("已删除是空的")
+        showNotice("已删除是空的", "neutral")
         return
       }
       const ids = list.map((item) => item.id)
@@ -694,7 +696,8 @@ export default function App() {
       showNotice(
         result.failed > 0
           ? `已清空 ${result.deleted} 封，${result.failed} 封被服务器拒绝`
-          : `已清空已删除（${result.deleted} 封）`
+          : `已清空已删除（${result.deleted} 封）`,
+        result.failed > 0 ? "error" : "neutral"
       )
     } catch (error) {
       showNotice("清空失败 · " + describeIpcError(error))
@@ -735,7 +738,10 @@ export default function App() {
         setUnreadCounts((current) => ({ ...current, [id]: 0 }))
         setRefreshTick((tick) => tick + 1)
         setUnreadTick((tick) => tick + 1)
-        showNotice(result.updated > 0 ? `已将 ${result.updated} 封标为已读` : "这个文件夹没有未读邮件")
+        showNotice(
+          result.updated > 0 ? `已将 ${result.updated} 封标为已读` : "这个文件夹没有未读邮件",
+          "neutral"
+        )
       } catch (error) {
         showNotice("标记已读失败 · " + describeIpcError(error))
       }
@@ -773,7 +779,8 @@ export default function App() {
       showNotice(
         result.failed > 0
           ? `已移动 ${result.moved} 封到已删除，${result.failed} 封失败`
-          : `已将「${target.label}」中的 ${result.moved} 封移到已删除`
+          : `已将「${target.label}」中的 ${result.moved} 封移到已删除`,
+        result.failed > 0 ? "error" : "neutral"
       )
       return result
     },
@@ -814,7 +821,8 @@ export default function App() {
         showNotice(
           result.failed > 0
             ? `已删除 ${result.deleted} 封，${result.failed} 封被服务器拒绝`
-            : `已清空「${label}」（${result.deleted} 封）`
+            : `已清空「${label}」（${result.deleted} 封）`,
+          result.failed > 0 ? "error" : "neutral"
         )
         return result
       } catch (error) {
@@ -986,6 +994,11 @@ export default function App() {
       // 垃圾箱里 Delete 是永久删除，其余是移到垃圾箱；没有确认弹窗，靠回收站兜底
       backspace: () => deleteSelected(),
       escape: () => {
+        // Esc 先退出多选，再清搜索 / 关设置（避免多选时按 Esc 只清掉搜索看不出来）
+        if (selectedIds.length > 1) {
+          setSelectedIds([])
+          return
+        }
         search.setQuery("")
         setSettingsOpen(false)
       }
@@ -1093,7 +1106,7 @@ export default function App() {
       try {
         const summary = await mail.messages.summary(id)
         if (!summary) {
-          showNotice("邮件已不存在")
+          showNotice("邮件已不存在", "neutral")
           return
         }
         tabs.open(summaryToMessage(summary))
@@ -1343,6 +1356,7 @@ export default function App() {
                 noAccounts={!live}
                 selectedId={selectedId}
                 selectedIds={selectedIds}
+                onClearSelection={() => setSelectedIds([])}
                 onSelect={select}
                 onOpenTab={openMessageTab}
                 onToggleStar={toggleStar}
@@ -1354,7 +1368,7 @@ export default function App() {
                 onMarkAllRead={markAllRead}
                 onSetReadMany={setReadMany}
                 onRequestTransfer={openTransfer}
-                onDeleteMany={deleteIds}
+                onDeleteMany={inTrash ? (ids) => requestPurgeMany(ids, "所选邮件") : deleteIds}
                 onRequestPurge={requestPurgeMany}
                 onMove={moveMessage}
                 onDelete={deleteMessage}
@@ -1398,7 +1412,7 @@ export default function App() {
         </div>
       </div>
 
-      <Notice message={notice} />
+      <Notice message={notice?.message ?? null} tone={notice?.tone} />
 
       <SettingsDialog
         open={settingsOpen}
@@ -1508,7 +1522,7 @@ export default function App() {
             const fallback = localFolders.find((folder) => folder.path.endsWith("/Inbox")) ?? localFolders[0]
             if (fallback) setFolderId(fallback.id)
           }
-          showNotice(`已删除「${done.folder.name}」`)
+          showNotice(`已删除「${done.folder.name}」`, "neutral")
         }}
       />
 

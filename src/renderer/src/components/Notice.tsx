@@ -1,12 +1,15 @@
-import { Warning } from "@phosphor-icons/react"
+import { CheckCircle, Warning } from "@phosphor-icons/react"
 import { cn } from "@/lib/utils"
 
+export type NoticeTone = "neutral" | "error"
+
 /**
- * 轻量提示条：只用于「操作失败」这类一次性反馈（PRD 6.6）。
+ * 轻量提示条：成功/信息用中性样式，只有失败才用红色警告（PRD 6.6）。
  * 自动消失由调用方计时，这里只负责渲染，不加关闭按钮，避免打断阅读。
  */
-export function Notice({ message }: { message: string | null }) {
+export function Notice({ message, tone = "error" }: { message: string | null; tone?: NoticeTone }) {
   if (!message) return null
+  const error = tone === "error"
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-6 z-50 flex justify-center px-4">
       <div
@@ -14,10 +17,14 @@ export function Notice({ message }: { message: string | null }) {
         aria-live="polite"
         className={cn(
           "flex items-center gap-2 rounded-lg bg-popover px-3.5 py-2 text-[13px] text-foreground elevation-menu",
-          "ring-1 ring-destructive/40"
+          error && "ring-1 ring-destructive/40"
         )}
       >
-        <Warning className="size-3.5 shrink-0 text-destructive" />
+        {error ? (
+          <Warning className="size-3.5 shrink-0 text-destructive" />
+        ) : (
+          <CheckCircle className="size-3.5 shrink-0 text-muted-foreground" />
+        )}
         <span className="max-w-[60ch] truncate">{message}</span>
       </div>
     </div>

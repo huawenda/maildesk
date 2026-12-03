@@ -81,7 +81,7 @@ export function TitleBarSearch({
           placeholder={current.placeholder}
           className={cn(
             "h-full min-w-0 flex-1 bg-transparent px-2 text-[12px] text-foreground outline-none",
-            "placeholder:text-muted-foreground/80"
+            "placeholder:text-muted-foreground"
           )}
           onKeyDown={(event) => {
             if (event.key === "Escape") {

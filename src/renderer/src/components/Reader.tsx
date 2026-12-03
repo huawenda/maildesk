@@ -480,8 +480,13 @@ export function Reader({
                               </>
                             )}
                           </DropdownMenuItem>
+                          {onRequestTransfer ? (
+                            <DropdownMenuItem onSelect={() => onRequestTransfer("move")}>
+                              移动到文件夹…
+                            </DropdownMenuItem>
+                          ) : null}
                           <DropdownMenuSub>
-                            <DropdownMenuSubTrigger>移动到…</DropdownMenuSubTrigger>
+                            <DropdownMenuSubTrigger>快速移动</DropdownMenuSubTrigger>
                             <DropdownMenuSubContent className="max-h-[60vh] w-56 overflow-y-auto">
                               {moveTargets.length === 0 ? (
                                 <DropdownMenuItem disabled>没有其他文件夹</DropdownMenuItem>

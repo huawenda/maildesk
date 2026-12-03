@@ -43,6 +43,8 @@ export function ArchiveDialog({
   const [running, setRunning] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const [note, setNote] = useState<string | null>(null)
+  /** 规则有未保存修改：关闭时自动保存，避免「开了自动存档但其实没生效」 */
+  const [dirty, setDirty] = useState(false)
 
   const draft = useMemo(
     () => ({ enabled: rule.enabled, months: rule.months, scope: rule.scope, batchSize: rule.batchSize }),
@@ -69,6 +71,7 @@ export function ArchiveDialog({
     setNote(null)
     setConfirming(false)
     setPreview(null)
+    setDirty(false)
     mail.archive
       .rule(accountId)
       .then((next) => {
@@ -86,11 +89,13 @@ export function ArchiveDialog({
 
   const changeMonths = (months: number) => {
     setRule((current) => ({ ...current, months }))
+    setDirty(true)
     if (accountId) void loadPreview(accountId, months, rule.scope)
   }
 
   const changeScope = (scope: "inbox" | "all") => {
     setRule((current) => ({ ...current, scope }))
+    setDirty(true)
     if (accountId) void loadPreview(accountId, rule.months, scope)
   }
 
@@ -101,6 +106,7 @@ export function ArchiveDialog({
     try {
       const next = await mail.archive.saveRule(accountId, draft)
       setRule(next)
+      setDirty(false)
       setNote(next.enabled ? "已保存：每 6 小时自动运行一次" : "已保存：自动存档已关闭")
     } catch (error) {
       setNote("保存失败 · " + describeIpcError(error))
@@ -116,6 +122,7 @@ export function ArchiveDialog({
     try {
       // 先保存当前草稿，保证「预览的规则」和「实际执行的规则」是同一份（2026-12-03）
       await mail.archive.saveRule(accountId, draft)
+      setDirty(false)
       const result = await mail.archive.run(accountId)
       if (result.archived > 0) onArchived()
       await loadPreview(accountId, rule.months, rule.scope)
@@ -147,7 +154,17 @@ export function ArchiveDialog({
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (!next && !running) onClose()
+        if (!next && !running) {
+          if (!dirty || !accountId) {
+            onClose()
+            return
+          }
+          // 有未保存修改：先落库再关闭，避免「以为开了自动存档，其实没保存」
+          void mail.archive
+            .saveRule(accountId, draft)
+            .then(() => onClose())
+            .catch((error) => setNote("保存失败 · " + describeIpcError(error)))
+        }
       }}
     >
       <DialogContent
@@ -175,7 +192,10 @@ export function ArchiveDialog({
               <Switch
                 label="启用自动存档"
                 checked={rule.enabled}
-                onChange={(enabled) => setRule((current) => ({ ...current, enabled }))}
+                onChange={(enabled) => {
+                  setRule((current) => ({ ...current, enabled }))
+                  setDirty(true)
+                }}
               />
             </div>
 

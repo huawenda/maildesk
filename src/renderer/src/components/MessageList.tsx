@@ -796,6 +796,7 @@ export function MessageList({
                   onSetReadMany={onSetReadMany}
                   onDeleteMany={onDeleteMany}
                   onRequestPurge={onRequestPurge}
+                  selectedIds={selectedIds}
                   groupIds={groupIds}
                   onToggleAll={toggleAllGroups}
                   onMove={onMove}
@@ -848,6 +849,7 @@ const VirtualRow = memo(function VirtualRow({
   onRequestTransfer,
   onDeleteMany,
   onRequestPurge,
+  selectedIds,
   groupIds,
   onToggleAll,
   onMove,
@@ -884,6 +886,8 @@ const VirtualRow = memo(function VirtualRow({
   onDeleteMany?: (ids: string[]) => void
   /** 垃圾箱里：组头「永久删除组内全部邮件」先走确认 */
   onRequestPurge?: (ids: string[], label: string) => void
+  /** 右键转移要带上整个多选集合，而不是只带被点的那封 */
+  selectedIds?: string[]
   /** 组 key → 成员 id（VirtualRow 里渲染组头用） */
   groupIds?: Map<string, string[]>
   onToggleAll?: () => void
@@ -951,7 +955,14 @@ const VirtualRow = memo(function VirtualRow({
       </ContextMenuTrigger>
       <MessageContextMenu
         message={item.message}
-        onRequestTransfer={(mode) => onRequestTransfer?.(mode, [item.message.id])}
+        onRequestTransfer={(mode) =>
+          onRequestTransfer?.(
+            mode,
+            selectedIds && selectedIds.length > 1 && selectedIds.includes(item.message.id)
+              ? selectedIds
+              : [item.message.id]
+          )
+        }
         junkFolderId={junkFolderId}
         permanentDelete={permanentDelete}
         onSetRead={onSetRead}

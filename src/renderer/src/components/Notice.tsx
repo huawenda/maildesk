@@ -17,7 +17,7 @@ export function Notice({ message, tone = "error" }: { message: string | null; to
         role="status"
         aria-live="polite"
         className={cn(
-          "flex items-center gap-2 rounded-lg bg-popover px-3.5 py-2 text-[13px] text-foreground elevation-menu",
+          "pointer-events-auto flex items-center gap-2 rounded-lg bg-popover px-3.5 py-2 text-[13px] text-foreground elevation-menu",
           error && "ring-1 ring-destructive/40"
         )}
       >

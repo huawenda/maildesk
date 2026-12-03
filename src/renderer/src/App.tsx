@@ -347,9 +347,15 @@ export default function App() {
   const folderLabelOf = useCallback(
     (id: string) => {
       if (!live) return DEMO_NAV.find((folder) => folder.id === id)?.label ?? ""
-      return liveFolders.find((folder) => folder.id === id)?.name ?? localFolders.find((folder) => folder.id === id)?.name ?? ""
+      // 先走侧栏的本地化名称（INBOX → 收件箱），再退回服务器原名与本地文件夹名
+      return (
+        navList.find((folder) => folder.id === id)?.label ??
+        liveFolders.find((folder) => folder.id === id)?.name ??
+        localFolders.find((folder) => folder.id === id)?.name ??
+        ""
+      )
     },
-    [live, liveFolders, localFolders]
+    [live, navList, liveFolders, localFolders]
   )
 
   // 演示模式在内存里分文件夹；真实模式 items 已经是当前文件夹的一页

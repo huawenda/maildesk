@@ -445,13 +445,15 @@ export function SettingsDialog({
                     <button
                       type="button"
                       onClick={() => setAdvancedOpen((open) => !open)}
+                      aria-expanded={advancedOpen}
+                      aria-controls="advanced-sync-params"
                       className={SECONDARY_BUTTON}
                     >
                       {advancedOpen ? "收起" : "展开"}
                     </button>
                   </Row>
                   {advancedOpen ? (
-                    <>
+                    <div id="advanced-sync-params">
                       <Row
                         label="首屏封数"
                     hint="首次连接时收件箱先拉多少封，剩余历史后台补齐"
@@ -509,7 +511,7 @@ export function SettingsDialog({
                       ))}
                     </ToggleGroup>
                   </Row>
-                    </>
+                    </div>
                   ) : null}
                 </Section>
                 <Section label="附件">

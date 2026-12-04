@@ -1,8 +1,29 @@
 import DOMPurify from "dompurify"
-import { ImageBroken } from "@phosphor-icons/react"
+import { Button, makeStyles, tokens } from "@fluentui/react-components"
+import { ImageRegular } from "@fluentui/react-icons"
 import { useEffect, useMemo, useRef, useState, useCallback } from "react"
 import { mail } from "@/lib/ipc"
 import { isDragging, onDragEnd } from "@/lib/drag-pause"
+
+const useStyles = makeStyles({
+  banner: {
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.spacingHorizontalS,
+    padding: `${tokens.spacingVerticalXS} ${tokens.spacingHorizontalM}`,
+    borderBottom: `1px solid ${tokens.colorNeutralStroke2}`,
+    backgroundColor: tokens.colorNeutralBackground2,
+    color: tokens.colorNeutralForeground2,
+    fontSize: tokens.fontSizeBase200
+  },
+  bannerIcon: {
+    flexShrink: 0,
+    color: tokens.colorNeutralForeground3
+  },
+  bannerAction: {
+    marginLeft: "auto"
+  }
+})
 
 /** 1×1 透明 GIF：拦截远程图片后占位，保留原尺寸以免版式跳动 */
 const TRANSPARENT =
@@ -263,6 +284,7 @@ export function HtmlBody({
   darkBody = false,
   onToggleFitWidth
 }: HtmlBodyProps) {
+  const styles = useStyles()
   // 测量回调里要用最新值，不走闭包（handleLoad 只跑一次）
   const fitWidthRef = useRef(fitWidth)
   fitWidthRef.current = fitWidth
@@ -674,15 +696,17 @@ export function HtmlBody({
   return (
     <div>
       {prepared.blocked > 0 && !allowed ? (
-        <div className="flex items-center gap-2 border-b border-border bg-muted px-3 py-1.5 text-[12px] text-muted-foreground">
-          <ImageBroken className="size-3.5 shrink-0" />
+        <div className={styles.banner}>
+          <ImageRegular fontSize={16} className={styles.bannerIcon} />
           <span>已拦截 {prepared.blocked} 张远程图片</span>
-          <button
+          <Button
+            className={styles.bannerAction}
+            appearance="transparent"
+            size="small"
             onClick={() => setAllowed(true)}
-            className="ml-auto rounded px-1.5 py-0.5 text-[12px] font-medium text-primary transition-colors hover:bg-primary/10"
           >
             显示图片
-          </button>
+          </Button>
         </div>
       ) : null}
       {/* 原版式：iframe 按邮件自己的宽度排版，不缩放、不压宽；超宽部分交给阅读区横滚（不裁剪） */}
@@ -691,7 +715,8 @@ export function HtmlBody({
           natural
             ? {
                 width: Math.round(natural.width * natural.scale),
-                height: Math.ceil(natural.height * natural.scale)
+                height: Math.ceil(natural.height * natural.scale),
+                overflow: "hidden"
               }
             : undefined
         }
@@ -704,13 +729,15 @@ export function HtmlBody({
           scrolling="no"
           srcDoc={document_}
           onLoad={handleLoad}
-          className="block border-0 bg-transparent"
           style={{
             width: natural?.width ?? "100%",
             height: natural?.height ?? 160,
             // 适配宽度：整封邮件等比缩小（transform 不影响布局，外面包一层按缩放后的尺寸占位）
             transform: natural && natural.scale !== 1 ? "scale(" + natural.scale + ")" : undefined,
-            transformOrigin: "top left"
+            transformOrigin: "top left",
+            display: "block",
+            border: "none",
+            background: "transparent"
           }}
         />
       </div>

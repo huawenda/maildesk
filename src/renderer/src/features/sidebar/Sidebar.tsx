@@ -1,3 +1,4 @@
+import type { Ref } from "react"
 import {
   AlertRegular,
   ArchiveRegular,
@@ -141,11 +142,15 @@ const useStyles = makeStyles({
 export function Sidebar({
   folders,
   selectedFolderId,
-  onSelectFolder
+  onSelectFolder,
+  onOpenSettings,
+  settingsButtonRef
 }: {
   folders: MockFolder[]
   selectedFolderId: string
   onSelectFolder: (id: string) => void
+  onOpenSettings: () => void
+  settingsButtonRef?: Ref<HTMLButtonElement>
 }) {
   const styles = useStyles()
   const server = folders.filter((folder) => folder.account === "server")
@@ -203,7 +208,12 @@ export function Sidebar({
           <ArrowSyncRegular fontSize={16} />
           <Text size={100}>已同步 · 刚刚</Text>
         </button>
-        <button type="button" className={styles.bottomRow}>
+        <button
+          type="button"
+          className={styles.bottomRow}
+          onClick={onOpenSettings}
+          ref={settingsButtonRef}
+        >
           <SettingsRegular fontSize={16} />
           <span>设置</span>
         </button>

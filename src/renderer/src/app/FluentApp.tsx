@@ -1,11 +1,23 @@
-import { useEffect, useMemo, useState } from "react"
-import { FluentProvider, makeStyles, tokens } from "@fluentui/react-components"
+import { useEffect, useMemo, useRef, useState } from "react"
+import {
+  FluentProvider,
+  Toast,
+  ToastBody,
+  ToastTitle,
+  Toaster,
+  makeStyles,
+  tokens,
+  useToastController
+} from "@fluentui/react-components"
 import { Sidebar } from "../features/sidebar/Sidebar"
 import { MessageList } from "../features/messages/MessageList"
 import { Reader } from "../features/reader/Reader"
+import { SettingsDialog } from "../features/settings/SettingsDialog"
+import { MoveCopyDialog, type TransferMode } from "../features/transfer/MoveCopyDialog"
 import { TitleBar } from "../layout/TitleBar"
 import { DocumentTabs, type ExperimentTab } from "../layout/DocumentTabs"
 import { mockFolders, mockMessages } from "../data/mock"
+import type { MockMessage } from "../data/types"
 import { LIST_WIDTH, SIDEBAR_WIDTH } from "../layout"
 import {
   EXPERIMENT_THEME_KEY,
@@ -13,6 +25,14 @@ import {
   readThemeMode,
   type ExperimentThemeMode
 } from "../theme/experiment-theme"
+import {
+  EXPERIMENT_FIT_WIDTH_KEY,
+  EXPERIMENT_SIDEBAR_COLLAPSED_KEY,
+  readBoolean,
+  writeBoolean
+} from "../theme/experiment-preferences"
+
+const TOASTER_ID = "maildesk-experiment-toaster"
 
 const useStyles = makeStyles({
   root: {
@@ -45,9 +65,18 @@ const useStyles = makeStyles({
 
 export function FluentApp() {
   const styles = useStyles()
+  const { dispatchToast } = useToastController(TOASTER_ID)
+  const settingsButtonRef = useRef<HTMLButtonElement>(null)
+  const readerMoreButtonRef = useRef<HTMLButtonElement>(null)
   const [themeMode, setThemeMode] = useState<ExperimentThemeMode>(readThemeMode)
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() =>
+    readBoolean(EXPERIMENT_SIDEBAR_COLLAPSED_KEY)
+  )
+  const [fitWidth, setFitWidth] = useState(() => readBoolean(EXPERIMENT_FIT_WIDTH_KEY))
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [transferMode, setTransferMode] = useState<TransferMode | null>(null)
   const [folderId, setFolderId] = useState("inbox")
+  const [messages, setMessages] = useState<MockMessage[]>(mockMessages)
   const [selectedId, setSelectedId] = useState<string | null>("m-1")
   const [selectedIds, setSelectedIds] = useState<string[]>(["m-1"])
   const [openMailIds, setOpenMailIds] = useState<string[]>([])
@@ -57,22 +86,30 @@ export function FluentApp() {
     window.localStorage.setItem(EXPERIMENT_THEME_KEY, themeMode)
   }, [themeMode])
 
-  const messages = useMemo(
-    () => mockMessages.filter((message) => message.folderId === folderId),
-    [folderId]
+  useEffect(() => {
+    writeBoolean(EXPERIMENT_SIDEBAR_COLLAPSED_KEY, sidebarCollapsed)
+  }, [sidebarCollapsed])
+
+  useEffect(() => {
+    writeBoolean(EXPERIMENT_FIT_WIDTH_KEY, fitWidth)
+  }, [fitWidth])
+
+  const folderMessages = useMemo(
+    () => messages.filter((message) => message.folderId === folderId),
+    [messages, folderId]
   )
-  const selected = mockMessages.find((message) => message.id === selectedId) ?? null
+  const selected = messages.find((message) => message.id === selectedId) ?? null
   const activeMessage =
     activeTab === "folder"
       ? selected
-      : (mockMessages.find((message) => message.id === activeTab) ?? null)
+      : (messages.find((message) => message.id === activeTab) ?? null)
   const folderLabel = mockFolders.find((folder) => folder.id === folderId)?.label ?? "邮件"
 
   const tabs: ExperimentTab[] = [
     { id: "folder", label: folderLabel, kind: "folder", closable: false },
     ...openMailIds.map((id) => ({
       id,
-      label: mockMessages.find((message) => message.id === id)?.subject || "(无主题)",
+      label: messages.find((message) => message.id === id)?.subject || "(无主题)",
       kind: "mail" as const,
       closable: true
     }))
@@ -87,11 +124,11 @@ export function FluentApp() {
 
   const selectMessage = (id: string, additive: boolean, range: boolean) => {
     if (range && selectedId) {
-      const from = messages.findIndex((message) => message.id === selectedId)
-      const to = messages.findIndex((message) => message.id === id)
+      const from = folderMessages.findIndex((message) => message.id === selectedId)
+      const to = folderMessages.findIndex((message) => message.id === id)
       if (from !== -1 && to !== -1) {
         const [start, end] = from < to ? [from, to] : [to, from]
-        const ids = messages.slice(start, end + 1).map((message) => message.id)
+        const ids = folderMessages.slice(start, end + 1).map((message) => message.id)
         setSelectedIds(ids)
         setSelectedId(id)
         return
@@ -120,11 +157,11 @@ export function FluentApp() {
       const target = event.target as HTMLElement | null
       if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return
       event.preventDefault()
-      setSelectedIds(messages.map((message) => message.id))
+      setSelectedIds(folderMessages.map((message) => message.id))
     }
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
-  }, [activeTab, messages])
+  }, [activeTab, folderMessages])
 
   const closeMailTab = (id: string) => {
     const index = openMailIds.indexOf(id)
@@ -146,6 +183,46 @@ export function FluentApp() {
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
   }, [activeTab, openMailIds])
+
+  const transferIds =
+    activeTab !== "folder"
+      ? [activeTab]
+      : selectedIds.length
+        ? selectedIds
+        : selectedId
+          ? [selectedId]
+          : []
+
+  const handleTransfer = (targetId: string) => {
+    if (!transferMode || transferIds.length === 0) return
+    const target = mockFolders.find((folder) => folder.id === targetId)
+    const targetLabel = target
+      ? target.depth > 0
+        ? `其他文件夹 / ${target.label}`
+        : target.label
+      : targetId
+
+    if (transferMode === "move") {
+      setMessages((current) =>
+        current.map((message) =>
+          transferIds.includes(message.id) ? { ...message, folderId: targetId } : message
+        )
+      )
+      const remaining = folderMessages.find((message) => !transferIds.includes(message.id)) ?? null
+      setSelectedId(remaining?.id ?? null)
+      setSelectedIds(remaining ? [remaining.id] : [])
+      setOpenMailIds((current) => current.filter((id) => !transferIds.includes(id)))
+      if (transferIds.includes(activeTab)) setActiveTab("folder")
+    }
+
+    dispatchToast(
+      <Toast>
+        <ToastTitle>{transferMode === "move" ? "已移动" : "已复制"}</ToastTitle>
+        <ToastBody>{`${transferIds.length} 封邮件 → ${targetLabel}`}</ToastBody>
+      </Toast>,
+      { intent: "success", timeout: 3000 }
+    )
+  }
 
   return (
     <FluentProvider theme={experimentThemes[themeMode]} style={{ height: "100%" }}>
@@ -171,11 +248,13 @@ export function FluentApp() {
                 selectedFolderId={folderId}
                 onSelectFolder={(id) => {
                   setFolderId(id)
-                  const first = mockMessages.find((message) => message.folderId === id)?.id ?? null
+                  const first = messages.find((message) => message.folderId === id)?.id ?? null
                   setSelectedId(first)
                   setSelectedIds(first ? [first] : [])
                   setActiveTab("folder")
                 }}
+                onOpenSettings={() => setSettingsOpen(true)}
+                settingsButtonRef={settingsButtonRef}
               />
             </div>
           )}
@@ -199,7 +278,7 @@ export function FluentApp() {
               {activeTab === "folder" ? (
                 <div style={{ display: "flex", minWidth: 0, minHeight: 0 }}>
                   <MessageList
-                    messages={messages}
+                    messages={folderMessages}
                     selectedId={selectedId}
                     selectedIds={selectedIds}
                     onSelect={selectMessage}
@@ -207,11 +286,45 @@ export function FluentApp() {
                   />
                 </div>
               ) : null}
-              <Reader message={activeMessage} />
+              <Reader
+                message={activeMessage}
+                fitWidth={fitWidth}
+                onToggleFitWidth={setFitWidth}
+                onRequestTransfer={setTransferMode}
+                moreButtonRef={readerMoreButtonRef}
+              />
             </div>
           </div>
         </div>
       </div>
+      <SettingsDialog
+        open={settingsOpen}
+        onOpenChange={(open) => {
+          setSettingsOpen(open)
+          if (!open) window.setTimeout(() => settingsButtonRef.current?.focus(), 0)
+        }}
+        themeMode={themeMode}
+        onThemeModeChange={setThemeMode}
+        sidebarCollapsed={sidebarCollapsed}
+        onSidebarCollapsedChange={setSidebarCollapsed}
+        fitWidth={fitWidth}
+        onFitWidthChange={setFitWidth}
+      />
+      <MoveCopyDialog
+        open={transferMode !== null}
+        mode={transferMode ?? "move"}
+        count={transferIds.length}
+        subject={transferIds.length === 1 ? activeMessage?.subject : undefined}
+        folders={mockFolders}
+        currentFolderId={folderId}
+        onOpenChange={(open) => {
+          if (open) return
+          setTransferMode(null)
+          window.setTimeout(() => readerMoreButtonRef.current?.focus(), 0)
+        }}
+        onConfirm={handleTransfer}
+      />
+      <Toaster toasterId={TOASTER_ID} position="bottom-end" />
     </FluentProvider>
   )
 }

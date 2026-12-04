@@ -173,7 +173,7 @@ export function TitleBar({
           <DialogBody>
             <DialogTitle>关于 MailDesk</DialogTitle>
             <DialogContent>
-              Fluent 前端实验 M0。数据为假数据，不连接账户与同步。
+              Fluent 前端实验 M4。数据为假数据，不连接账户与同步。
             </DialogContent>
             <DialogActions>
               <DialogTrigger disableButtonEnhancement>

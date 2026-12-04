@@ -18,6 +18,13 @@ export interface MockFolder {
   account: "server" | "local"
 }
 
+export interface MockAttachment {
+  id: string
+  name: string
+  size: string
+  kind: "pdf" | "image" | "file"
+}
+
 export interface MockMessage {
   id: string
   folderId: string
@@ -30,5 +37,7 @@ export interface MockMessage {
   size: string
   unread: boolean
   starred: boolean
-  attachments: number
+  attachments: MockAttachment[]
+  /** 假正文；M3 用 iframe 渲染 */
+  bodyHtml?: string
 }

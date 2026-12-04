@@ -1,4 +1,4 @@
-import { useRef } from "react"
+import { useRef, type KeyboardEvent as ReactKeyboardEvent } from "react"
 import { useVirtualizer } from "@tanstack/react-virtual"
 import { makeStyles, mergeClasses, tokens } from "@fluentui/react-components"
 import { StarFilled, AttachRegular } from "@fluentui/react-icons"
@@ -163,6 +163,52 @@ export function MessageList({
     overscan: 12
   })
   const selectedSet = new Set(selectedIds)
+  // 漫游 tabIndex：列表整体只占一个 Tab 停靠点，进入后用方向键 / J/K 移动
+  const activeRowId = messages.some((message) => message.id === selectedId)
+    ? selectedId
+    : (messages[0]?.id ?? null)
+
+  const focusRow = (index: number) => {
+    const target = messages[index]
+    if (!target) return
+    virtualizer.scrollToIndex(index, { align: "auto" })
+    // 虚拟列表下一帧才会渲染目标行，等两帧再聚焦
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        scrollRef.current
+          ?.querySelector<HTMLButtonElement>(`[data-message-id="${target.id}"]`)
+          ?.focus()
+      })
+    })
+  }
+
+  const moveSelection = (index: number) => {
+    const target = messages[index]
+    if (!target) return
+    onSelect(target.id, false, false)
+    focusRow(index)
+  }
+
+  const onRowKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>, index: number) => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return
+    let next: number | null = null
+    if (event.key === "ArrowDown" || event.key === "j" || event.key === "J") {
+      next = Math.min(messages.length - 1, index + 1)
+    } else if (event.key === "ArrowUp" || event.key === "k" || event.key === "K") {
+      next = Math.max(0, index - 1)
+    } else if (event.key === "Home") {
+      next = 0
+    } else if (event.key === "End") {
+      next = messages.length - 1
+    } else if (event.key === "Enter") {
+      event.preventDefault()
+      onOpenTab(messages[index].id)
+      return
+    }
+    if (next === null) return
+    event.preventDefault()
+    moveSelection(next)
+  }
 
   return (
     <section className={styles.root}>
@@ -172,7 +218,12 @@ export function MessageList({
         <span style={{ textAlign: "right" }}>时间</span>
         <span style={{ textAlign: "right" }}>大小</span>
       </div>
-      <div ref={scrollRef} className={styles.list} role="listbox" aria-label="邮件列表">
+      <div
+        ref={scrollRef}
+        className={styles.list}
+        role="listbox"
+        aria-label={`邮件列表，共 ${messages.length} 封`}
+      >
         {messages.length === 0 ? (
           <div className={styles.empty}>这个文件夹还没有邮件</div>
         ) : (
@@ -192,9 +243,12 @@ export function MessageList({
                     role="option"
                     aria-selected={selected}
                     aria-current={message.id === selectedId ? "true" : undefined}
+                    data-message-id={message.id}
+                    tabIndex={message.id === activeRowId ? 0 : -1}
                     className={mergeClasses(styles.row, selected && styles.selected)}
                     onClick={(event) => onSelect(message.id, event.ctrlKey || event.metaKey, event.shiftKey)}
                     onDoubleClick={() => onOpenTab(message.id)}
+                    onKeyDown={(event) => onRowKeyDown(event, virtualRow.index)}
                   >
                     {message.unread ? (
                       <span className={styles.unreadDot} />
@@ -207,7 +261,7 @@ export function MessageList({
                           {message.from}
                         </span>
                         {message.starred ? <StarFilled fontSize={14} className={styles.star} /> : null}
-                        {message.attachments > 0 ? (
+                        {message.attachments.length > 0 ? (
                           <AttachRegular fontSize={14} className={styles.attachment} />
                         ) : null}
                       </span>

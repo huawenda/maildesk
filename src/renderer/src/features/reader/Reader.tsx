@@ -1,6 +1,28 @@
-import { Avatar, Button, makeStyles, Text, tokens } from "@fluentui/react-components"
-import { MailReadRegular, StarRegular, MoreHorizontalRegular, AttachRegular } from "@fluentui/react-icons"
+import type { Ref } from "react"
+import {
+  Avatar,
+  Button,
+  Menu,
+  MenuItem,
+  MenuList,
+  MenuPopover,
+  MenuTrigger,
+  Text,
+  makeStyles,
+  tokens
+} from "@fluentui/react-components"
+import {
+  ArrowFitRegular,
+  AttachRegular,
+  CopyRegular,
+  FolderArrowRightRegular,
+  MailReadRegular,
+  MoreHorizontalRegular,
+  StarRegular
+} from "@fluentui/react-icons"
+import { HtmlBody } from "../../components/HtmlBody"
 import type { MockMessage } from "../../data/types"
+import type { TransferMode } from "../transfer/MoveCopyDialog"
 
 const useStyles = makeStyles({
   root: {
@@ -50,37 +72,40 @@ const useStyles = makeStyles({
     alignItems: "center",
     gap: tokens.spacingHorizontalXXS
   },
-  body: {
-    flex: 1,
-    minHeight: 0,
-    overflowY: "auto",
-    padding: `${tokens.spacingVerticalL} ${tokens.spacingHorizontalXL}`,
-    display: "flex",
-    flexDirection: "column",
-    gap: tokens.spacingVerticalS
-  },
-  bodyText: {
-    color: tokens.colorNeutralForeground2,
-    lineHeight: tokens.lineHeightBase400,
-    maxWidth: "760px"
-  },
-  placeholder: {
-    border: `1px dashed ${tokens.colorNeutralStroke2}`,
-    borderRadius: tokens.borderRadiusLarge,
-    padding: tokens.spacingVerticalL,
-    color: tokens.colorNeutralForeground3,
-    fontSize: tokens.fontSizeBase200
-  },
   meta: {
     display: "flex",
     alignItems: "center",
     gap: tokens.spacingHorizontalS,
     color: tokens.colorNeutralForeground3,
     fontSize: tokens.fontSizeBase100
+  },
+  attachments: {
+    display: "flex",
+    flexWrap: "wrap",
+    gap: tokens.spacingHorizontalS
+  },
+  body: {
+    flex: 1,
+    minHeight: 0,
+    overflow: "auto",
+    padding: `${tokens.spacingVerticalL} ${tokens.spacingHorizontalXL}`,
+    backgroundColor: tokens.colorNeutralBackground1
   }
 })
 
-export function Reader({ message }: { message: MockMessage | null }) {
+export function Reader({
+  message,
+  fitWidth,
+  onToggleFitWidth,
+  onRequestTransfer,
+  moreButtonRef
+}: {
+  message: MockMessage | null
+  fitWidth: boolean
+  onToggleFitWidth: (value: boolean) => void
+  onRequestTransfer: (mode: TransferMode) => void
+  moreButtonRef?: Ref<HTMLButtonElement>
+}) {
   const styles = useStyles()
 
   if (!message) {
@@ -108,15 +133,63 @@ export function Reader({ message }: { message: MockMessage | null }) {
             <Button appearance="subtle" icon={<StarRegular />} aria-label="置顶" />
             <Button appearance="subtle" icon={<MailReadRegular />} aria-label="标为已读" />
             <Button appearance="subtle" icon={<AttachRegular />} aria-label="附件" />
-            <Button appearance="subtle" icon={<MoreHorizontalRegular />} aria-label="更多" />
+            <Button
+              appearance={fitWidth ? "primary" : "subtle"}
+              icon={<ArrowFitRegular />}
+              aria-label="适配宽度"
+              aria-pressed={fitWidth}
+              title="适配宽度"
+              onClick={() => onToggleFitWidth(!fitWidth)}
+            />
+            <Menu>
+              <MenuTrigger disableButtonEnhancement>
+                <Button
+                  appearance="subtle"
+                  icon={<MoreHorizontalRegular />}
+                  aria-label="更多"
+                  ref={moreButtonRef}
+                />
+              </MenuTrigger>
+              <MenuPopover>
+                <MenuList>
+                  <MenuItem
+                    icon={<FolderArrowRightRegular />}
+                    onClick={() => onRequestTransfer("move")}
+                  >
+                    移动到文件夹…
+                  </MenuItem>
+                  <MenuItem icon={<CopyRegular />} onClick={() => onRequestTransfer("copy")}>
+                    复制到文件夹…
+                  </MenuItem>
+                </MenuList>
+              </MenuPopover>
+            </Menu>
           </div>
         </div>
+        {message.attachments.length > 0 ? (
+          <div className={styles.attachments}>
+            {message.attachments.map((attachment) => (
+              <Button
+                key={attachment.id}
+                appearance="outline"
+                size="small"
+                icon={<AttachRegular />}
+                title={`${attachment.name} · ${attachment.size}`}
+              >
+                {attachment.name}
+              </Button>
+            ))}
+          </div>
+        ) : null}
       </header>
       <div className={styles.body}>
-        <p className={styles.bodyText}>{message.snippet}</p>
-        <div className={styles.placeholder}>
-          M0 静态壳：邮件正文将在 M3 接入现有 iframe 渲染（保留源版式，不套 Fluent 字体）。
-        </div>
+        <HtmlBody
+          key={message.id}
+          html={message.bodyHtml ?? ""}
+          remoteImages={false}
+          fitWidth={fitWidth}
+          fontSize={14}
+        />
       </div>
     </section>
   )

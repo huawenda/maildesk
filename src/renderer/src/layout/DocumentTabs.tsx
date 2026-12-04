@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react"
 import { Button, makeStyles, Tab, TabList, tokens } from "@fluentui/react-components"
 import { DismissRegular, FolderRegular, MailRegular } from "@fluentui/react-icons"
 import { TABBAR_HEIGHT } from "../layout"
@@ -61,8 +62,24 @@ export function DocumentTabs({
   onClose: (id: string) => void
 }) {
   const styles = useStyles()
+  const barRef = useRef<HTMLDivElement>(null)
+  const previousActive = useRef(active)
+
+  // 从列表按 Enter 打开邮件页签时列表会卸载，焦点掉到 body：
+  // 把焦点接到新激活的页签上，键盘流不中断。切换页签时焦点本来就在页签上，不抢。
+  useEffect(() => {
+    if (previousActive.current === active) return
+    previousActive.current = active
+    if (document.activeElement !== document.body) return
+    requestAnimationFrame(() => {
+      barRef.current
+        ?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
+        ?.focus()
+    })
+  }, [active])
+
   return (
-    <div className={styles.bar}>
+    <div className={styles.bar} ref={barRef}>
       <TabList
         className={styles.tabList}
         size="small"
@@ -96,7 +113,6 @@ export function DocumentTabs({
                 icon={<DismissRegular fontSize={12} />}
                 aria-label={`关闭 ${tab.label}`}
                 title={`关闭页签（Ctrl+W）`}
-                tabIndex={-1}
                 onClick={(event) => {
                   event.stopPropagation()
                   onClose(tab.id)

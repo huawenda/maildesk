@@ -28,7 +28,15 @@ const baseMessages: MockMessage[] = [
     size: "6.1 KB",
     unread: true,
     starred: false,
-    attachments: 2
+    attachments: [
+      {
+        id: "a-1",
+        name: "招商银行股份有限公司信用卡中心重要提示函.pdf",
+        size: "57 KB",
+        kind: "pdf"
+      },
+      { id: "a-2", name: "账单明细.xlsx", size: "18 KB", kind: "file" }
+    ]
   },
   {
     id: "m-2",
@@ -41,7 +49,7 @@ const baseMessages: MockMessage[] = [
     size: "105 KB",
     unread: false,
     starred: false,
-    attachments: 0
+    attachments: []
   },
   {
     id: "m-3",
@@ -54,7 +62,7 @@ const baseMessages: MockMessage[] = [
     size: "46 KB",
     unread: true,
     starred: true,
-    attachments: 0
+    attachments: []
   },
   {
     id: "m-4",
@@ -67,7 +75,7 @@ const baseMessages: MockMessage[] = [
     size: "51 KB",
     unread: false,
     starred: false,
-    attachments: 1
+    attachments: [{ id: "a-4", name: "本期账单.pdf", size: "51 KB", kind: "pdf" }]
   },
   {
     id: "m-5",
@@ -80,7 +88,7 @@ const baseMessages: MockMessage[] = [
     size: "59 KB",
     unread: false,
     starred: false,
-    attachments: 0
+    attachments: []
   },
   {
     id: "m-6",
@@ -93,7 +101,7 @@ const baseMessages: MockMessage[] = [
     size: "28 KB",
     unread: false,
     starred: false,
-    attachments: 0
+    attachments: []
   },
   {
     id: "m-7",
@@ -106,7 +114,7 @@ const baseMessages: MockMessage[] = [
     size: "7 KB",
     unread: false,
     starred: false,
-    attachments: 0
+    attachments: []
   },
   {
     id: "m-8",
@@ -119,7 +127,7 @@ const baseMessages: MockMessage[] = [
     size: "17 KB",
     unread: false,
     starred: false,
-    attachments: 0
+    attachments: []
   }
 ]
 
@@ -159,8 +167,31 @@ const generated: MockMessage[] = Array.from({ length: 192 }, (_, index) => {
     size: `${12 + (index % 80)} KB`,
     unread: index % 7 === 0,
     starred: index % 11 === 0,
-    attachments: index % 5 === 0 ? 1 : 0
+    attachments:
+      index % 5 === 0
+        ? [{ id: `a-${index + 9}`, name: `示例附件-${index + 1}.pdf`, size: "12 KB", kind: "pdf" as const }]
+        : []
   }
 })
 
-export const mockMessages: MockMessage[] = [...baseMessages, ...generated]
+export const mockMessages: MockMessage[] = [...baseMessages, ...generated].map((message) => ({
+  ...message,
+  bodyHtml:
+    message.bodyHtml ??
+    `<div style="font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif; font-size: 14px; line-height: 1.7; color: #242424;">
+       <p style="margin: 0 0 12px;">${message.snippet}</p>
+       <p style="margin: 0 0 12px;">这是一封用于 Fluent 实验的假邮件，正文通过 iframe 渲染，保留源邮件的版式与字体。</p>
+       ${
+         message.id === "m-3"
+           ? `<table style="border-collapse: collapse; width: 920px; margin: 16px 0;">
+                <thead><tr><th style="border: 1px solid #ddd; padding: 8px; text-align: left;">项目</th><th style="border: 1px solid #ddd; padding: 8px; text-align: left;">说明</th><th style="border: 1px solid #ddd; padding: 8px; text-align: left;">金额</th></tr></thead>
+                <tbody>
+                  <tr><td style="border: 1px solid #ddd; padding: 8px;">宽表格测试</td><td style="border: 1px solid #ddd; padding: 8px;">用于检查默认横向溢出时阅读区是否出现滚动条，而不是压缩版式。</td><td style="border: 1px solid #ddd; padding: 8px;">1,280.00</td></tr>
+                  <tr><td style="border: 1px solid #ddd; padding: 8px;">第二行</td><td style="border: 1px solid #ddd; padding: 8px;">Fluent 不参与邮件正文排版。</td><td style="border: 1px solid #ddd; padding: 8px;">42.00</td></tr>
+                </tbody>
+              </table>`
+           : ""
+       }
+       <p style="margin: 16px 0 0; color: #666;">MailDesk · Fluent 前端实验 · M3</p>
+     </div>`
+}))

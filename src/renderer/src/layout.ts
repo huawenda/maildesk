@@ -6,3 +6,5 @@ export const LIST_WIDTH = 380
 export const LIST_HEADER_HEIGHT = 28
 export const ROW_HEIGHT_COMPACT = 32
 export const ROW_HEIGHT_STANDARD = 56
+export const SETTINGS_DIALOG_WIDTH = 560
+export const TRANSFER_DIALOG_WIDTH = 440

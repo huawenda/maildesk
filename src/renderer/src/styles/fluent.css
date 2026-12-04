@@ -24,3 +24,15 @@ textarea,
 button {
   font: inherit;
 }
+
+/* Fluent 的弹窗 / 菜单动画在系统「减少动态效果」下直接跳到终态 */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

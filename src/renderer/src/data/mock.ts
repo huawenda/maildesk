@@ -1,4 +1,9 @@
-import type { MockFolder, MockMessage } from "./types"
+import type {
+  MockAttachmentRecord,
+  MockAttachmentRowKind,
+  MockFolder,
+  MockMessage
+} from "./types"
 
 export const accountEmail = "1036902640@qq.com"
 
@@ -195,3 +200,38 @@ export const mockMessages: MockMessage[] = [...baseMessages, ...generated].map((
        <p style="margin: 16px 0 0; color: #666;">MailDesk · Fluent 前端实验 · M3</p>
      </div>`
 }))
+
+const attachmentTemplates: Array<{ name: string; kind: MockAttachmentRowKind }> = [
+  { name: "招商银行股份有限公司信用卡中心重要提示函.pdf", kind: "pdf" },
+  { name: "本期账单.pdf", kind: "pdf" },
+  { name: "账单明细.xlsx", kind: "sheet" },
+  { name: "活动海报.png", kind: "image" },
+  { name: "产品截图.jpg", kind: "image" },
+  { name: "项目报价单.docx", kind: "doc" },
+  { name: "季度汇报.pptx", kind: "doc" },
+  { name: "日志归档.zip", kind: "archive" },
+  { name: "配置备份.7z", kind: "archive" },
+  { name: "邮件原文.eml", kind: "file" }
+]
+
+const attachmentFolders = ["收件箱", "已发送", "已删除", "测试1", "测试2"]
+
+export const mockAttachments: MockAttachmentRecord[] = Array.from({ length: 64 }, (_, index) => {
+  const message = mockMessages[index % mockMessages.length]
+  const template = attachmentTemplates[index % attachmentTemplates.length]
+  const status =
+    index % 7 === 0 ? "downloading" : index % 3 === 0 ? "missing" : "cached"
+  return {
+    id: `att-${index + 1}`,
+    messageId: message.id,
+    name: template.name,
+    size: `${8 + ((index * 37) % 900)} KB`,
+    kind: template.kind,
+    subject: message.subject,
+    from: message.from,
+    folderLabel: attachmentFolders[index % attachmentFolders.length],
+    time: `2026/11/${String(28 - (index % 24)).padStart(2, "0")} ${String(8 + (index % 10)).padStart(2, "0")}:${String((index * 7) % 60).padStart(2, "0")}`,
+    status,
+    progress: status === "downloading" ? 15 + ((index * 11) % 80) : undefined
+  }
+})

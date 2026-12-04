@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react"
 import { Button, makeStyles, Tab, TabList, tokens } from "@fluentui/react-components"
-import { DismissRegular, FolderRegular, MailRegular } from "@fluentui/react-icons"
+import { AttachRegular, DismissRegular, FolderRegular, MailRegular } from "@fluentui/react-icons"
 import { TABBAR_HEIGHT } from "../layout"
 
 const useStyles = makeStyles({
@@ -46,7 +46,7 @@ const useStyles = makeStyles({
 export interface ExperimentTab {
   id: string
   label: string
-  kind: "folder" | "mail"
+  kind: "folder" | "mail" | "attachments"
   closable: boolean
 }
 
@@ -90,7 +90,15 @@ export function DocumentTabs({
           <div key={tab.id} className={styles.wrap}>
             <Tab
               value={tab.id}
-              icon={tab.kind === "folder" ? <FolderRegular /> : <MailRegular />}
+              icon={
+                tab.kind === "folder" ? (
+                  <FolderRegular />
+                ) : tab.kind === "mail" ? (
+                  <MailRegular />
+                ) : (
+                  <AttachRegular />
+                )
+              }
               onAuxClick={(event) => {
                 if (event.button !== 1 || !tab.closable) return
                 event.preventDefault()

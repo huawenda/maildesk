@@ -161,6 +161,8 @@ export function Sidebar({
   selectedFolderId,
   onSelectFolder,
   onOpenSettings,
+  onOpenAttachments,
+  attachmentsActive,
   accountEmail,
   onOpenAccount,
   settingsButtonRef,
@@ -170,6 +172,8 @@ export function Sidebar({
   selectedFolderId: string
   onSelectFolder: (id: string) => void
   onOpenSettings: () => void
+  onOpenAttachments: () => void
+  attachmentsActive: boolean
   accountEmail: string
   onOpenAccount: () => void
   settingsButtonRef?: Ref<HTMLButtonElement>
@@ -191,7 +195,7 @@ export function Sidebar({
         </div>
       )
     }
-    const selected = folder.id === selectedFolderId
+    const selected = folder.id === selectedFolderId && !attachmentsActive
     return (
       <button
         key={folder.id}
@@ -230,7 +234,12 @@ export function Sidebar({
         {local.map(renderFolder)}
       </div>
       <div className={styles.bottom}>
-        <button type="button" className={styles.bottomRow}>
+        <button
+          type="button"
+          className={mergeClasses(styles.bottomRow, attachmentsActive && styles.rowSelected)}
+          onClick={onOpenAttachments}
+          aria-current={attachmentsActive ? "page" : undefined}
+        >
           <AttachRegular fontSize={16} />
           <span>附件管理</span>
         </button>

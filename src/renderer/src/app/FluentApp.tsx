@@ -12,12 +12,13 @@ import {
 import { Sidebar } from "../features/sidebar/Sidebar"
 import { MessageList } from "../features/messages/MessageList"
 import { Reader } from "../features/reader/Reader"
+import { AttachmentsPage } from "../features/attachments/AttachmentsPage"
 import { AccountDialog, type ExperimentAccount } from "../features/account/AccountDialog"
 import { SettingsDialog } from "../features/settings/SettingsDialog"
 import { MoveCopyDialog, type TransferMode } from "../features/transfer/MoveCopyDialog"
 import { TitleBar } from "../layout/TitleBar"
 import { DocumentTabs, type ExperimentTab } from "../layout/DocumentTabs"
-import { accountEmail, mockFolders, mockMessages } from "../data/mock"
+import { accountEmail, mockAttachments, mockFolders, mockMessages } from "../data/mock"
 import type { MockMessage } from "../data/types"
 import { LIST_WIDTH, SIDEBAR_WIDTH } from "../layout"
 import {
@@ -90,6 +91,7 @@ export function FluentApp() {
   const [selectedId, setSelectedId] = useState<string | null>("m-1")
   const [selectedIds, setSelectedIds] = useState<string[]>(["m-1"])
   const [openMailIds, setOpenMailIds] = useState<string[]>([])
+  const [attachmentsOpen, setAttachmentsOpen] = useState(false)
   const [activeTab, setActiveTab] = useState("folder")
 
   useEffect(() => {
@@ -117,6 +119,9 @@ export function FluentApp() {
 
   const tabs: ExperimentTab[] = [
     { id: "folder", label: folderLabel, kind: "folder", closable: false },
+    ...(attachmentsOpen
+      ? [{ id: "attachments", label: "附件管理", kind: "attachments" as const, closable: true }]
+      : []),
     ...openMailIds.map((id) => ({
       id,
       label: messages.find((message) => message.id === id)?.subject || "(无主题)",
@@ -174,6 +179,11 @@ export function FluentApp() {
   }, [activeTab, folderMessages])
 
   const closeMailTab = (id: string) => {
+    if (id === "attachments") {
+      setAttachmentsOpen(false)
+      if (activeTab === id) setActiveTab("folder")
+      return
+    }
     const index = openMailIds.indexOf(id)
     if (index === -1) return
     const remaining = openMailIds.filter((item) => item !== id)
@@ -195,7 +205,7 @@ export function FluentApp() {
   }, [activeTab, openMailIds])
 
   const transferIds =
-    activeTab !== "folder"
+    openMailIds.includes(activeTab)
       ? [activeTab]
       : selectedIds.length
         ? selectedIds
@@ -264,6 +274,11 @@ export function FluentApp() {
                   setActiveTab("folder")
                 }}
                 onOpenSettings={() => setSettingsOpen(true)}
+                onOpenAttachments={() => {
+                  setAttachmentsOpen(true)
+                  setActiveTab("attachments")
+                }}
+                attachmentsActive={activeTab === "attachments"}
                 accountEmail={account.email}
                 onOpenAccount={() => setAccountOpen(true)}
                 settingsButtonRef={settingsButtonRef}
@@ -277,7 +292,7 @@ export function FluentApp() {
               active={activeTab}
               onSelect={(id) => {
                 setActiveTab(id)
-                if (id !== "folder") setSelectedId(id)
+                if (openMailIds.includes(id)) setSelectedId(id)
               }}
               onClose={closeMailTab}
             />
@@ -288,24 +303,42 @@ export function FluentApp() {
                   activeTab === "folder" ? `${LIST_WIDTH}px minmax(0, 1fr)` : "minmax(0, 1fr)"
               }}
             >
-              {activeTab === "folder" ? (
-                <div style={{ display: "flex", minWidth: 0, minHeight: 0 }}>
-                  <MessageList
-                    messages={folderMessages}
-                    selectedId={selectedId}
-                    selectedIds={selectedIds}
-                    onSelect={selectMessage}
-                    onOpenTab={openMailTab}
+              {activeTab === "attachments" ? (
+                <AttachmentsPage
+                  attachments={mockAttachments}
+                  onOpenMail={openMailTab}
+                  onNotify={(title, body) =>
+                    dispatchToast(
+                      <Toast>
+                        <ToastTitle>{title}</ToastTitle>
+                        <ToastBody>{body}</ToastBody>
+                      </Toast>,
+                      { intent: "success", timeout: 3000 }
+                    )
+                  }
+                />
+              ) : (
+                <>
+                  {activeTab === "folder" ? (
+                    <div style={{ display: "flex", minWidth: 0, minHeight: 0 }}>
+                      <MessageList
+                        messages={folderMessages}
+                        selectedId={selectedId}
+                        selectedIds={selectedIds}
+                        onSelect={selectMessage}
+                        onOpenTab={openMailTab}
+                      />
+                    </div>
+                  ) : null}
+                  <Reader
+                    message={activeMessage}
+                    fitWidth={fitWidth}
+                    onToggleFitWidth={setFitWidth}
+                    onRequestTransfer={setTransferMode}
+                    moreButtonRef={readerMoreButtonRef}
                   />
-                </div>
-              ) : null}
-              <Reader
-                message={activeMessage}
-                fitWidth={fitWidth}
-                onToggleFitWidth={setFitWidth}
-                onRequestTransfer={setTransferMode}
-                moreButtonRef={readerMoreButtonRef}
-              />
+                </>
+              )}
             </div>
           </div>
         </div>

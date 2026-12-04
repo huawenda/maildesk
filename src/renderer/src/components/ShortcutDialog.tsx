@@ -30,6 +30,7 @@ const GROUPS: { title: string; rows: [string[], string][] }[] = [
   {
     title: "阅读与附件",
     rows: [
+      [["F"], "切换适配宽度"],
       [["双击"], "打开附件 / 在新页签打开邮件"],
       [["Enter"], "焦点在附件卡片时打开"],
       [["Esc"], "收起发件人抽屉或关闭预览"]

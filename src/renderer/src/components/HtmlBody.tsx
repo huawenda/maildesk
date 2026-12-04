@@ -247,6 +247,11 @@ interface HtmlBodyProps {
   fitWidth?: boolean
   /** 石墨主题下对白底 HTML 邮件套深色滤镜（默认关闭，实验性） */
   darkBody?: boolean
+  /**
+   * 正文档（iframe）拿到焦点时，键盘事件不会冒泡到应用窗口：
+   * 「适配宽度」的 F 快捷键需要在这里单独接一次。
+   */
+  onToggleFitWidth?: () => void
 }
 
 export function HtmlBody({
@@ -255,7 +260,8 @@ export function HtmlBody({
   remoteImages,
   onContextMenu,
   fitWidth = false,
-  darkBody = false
+  darkBody = false,
+  onToggleFitWidth
 }: HtmlBodyProps) {
   // 测量回调里要用最新值，不走闭包（handleLoad 只跑一次）
   const fitWidthRef = useRef(fitWidth)
@@ -265,6 +271,8 @@ export function HtmlBody({
   // 用 ref 让 handleLoad 里挂的监听始终拿到最新的回调
   const contextMenuRef = useRef(onContextMenu)
   contextMenuRef.current = onContextMenu
+  const toggleFitWidthRef = useRef(onToggleFitWidth)
+  toggleFitWidthRef.current = onToggleFitWidth
   const [allowed, setAllowed] = useState(remoteImages ?? true)
   const darkBodyRef = useRef(darkBody)
   darkBodyRef.current = darkBody
@@ -397,6 +405,17 @@ export function HtmlBody({
       // 适配宽度时 iframe 被等比缩小，内部坐标要乘回缩放比例
       const scale = scaleRef.current
       handler(rect.left + event.clientX * scale, rect.top + event.clientY * scale)
+    })
+
+    // iframe 里的按键不会冒泡到父窗口：正文获得焦点时，F 在这里单独处理（2026-12-04）
+    doc.addEventListener("keydown", (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return
+      if (event.key.toLowerCase() !== "f") return
+      const target = event.target as HTMLElement | null
+      if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return
+      if (target?.isContentEditable) return
+      event.preventDefault()
+      toggleFitWidthRef.current?.()
     })
 
     // 字体与源邮件一致：不改字号、字重、字体族，只处理「深字压深底 / 白字压白底」这种

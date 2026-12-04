@@ -728,6 +728,7 @@ export function MessageList({
         role="listbox"
         aria-multiselectable="true"
         tabIndex={0}
+        data-maildesk-list
         aria-label="邮件列表"
         aria-activedescendant={selectedId ? `msg-${selectedId}` : undefined}
         className={cn("scrollbar-overlay min-h-0 flex-1 overflow-y-auto pb-2 outline-none focus-visible:ring-1 focus-visible:ring-primary/40 focus-visible:ring-inset", compact ? "px-0" : "px-2")}

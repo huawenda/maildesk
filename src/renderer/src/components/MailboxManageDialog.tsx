@@ -36,7 +36,7 @@ interface MailboxManageDialogProps {
 }
 
 /**
- * 邮箱管理：按文件夹列出本地邮件数与体积（邮件本体 + 附件），并支持一键清空某个文件夹。
+ * 邮箱管理：按文件夹列出本地邮件数与占用（邮件本体 + 附件），并支持一键清空某个文件夹。
  * 本体只统计正文列（有 HTML 取 HTML、否则纯文本），正文未缓存时按「整封 − 附件」估算；
  * 附件按服务器声明的解码尺寸叠加，与本地是否已缓存无关。
  */
@@ -163,14 +163,14 @@ export function MailboxManageDialog({
           <span className="truncate">
             共 {folderCount} 个文件夹 · {totalCount} 封邮件
           </span>
-          <span className="shrink-0 tabular-nums">总体积 {formatSize(totalBytes)}</span>
+          <span className="shrink-0 tabular-nums">总占用 {formatSize(totalBytes)}</span>
         </div>
 
         <div className="relative flex min-h-0 flex-1 flex-col">
-          <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_72px_88px_36px] items-center gap-2 border-b border-table-line py-1.5 pl-[30px] pr-2 text-[11px] font-medium text-muted-foreground">
+          <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_72px_88px_36px] items-center gap-2 border-b border-table-line py-1.5 pl-[38px] pr-4 text-[11px] font-medium text-muted-foreground">
             <span>文件夹</span>
-            <span className="text-right">邮件</span>
-            <span className="text-right">体积</span>
+            <span className="text-right">数量</span>
+            <span className="text-right">占用</span>
             <span />
           </div>
 
@@ -252,7 +252,7 @@ export function MailboxManageDialog({
 
         <div className="flex shrink-0 items-center justify-between gap-3 border-t border-table-line px-4 py-3">
           <span className="min-w-0 flex-1 text-[11px] leading-relaxed text-muted-foreground">
-            {note ?? "体积 = 邮件本体 + 附件大小（附件按服务器声明的解码尺寸计）。"}
+            {note ?? ""}
           </span>
           <button
             type="button"

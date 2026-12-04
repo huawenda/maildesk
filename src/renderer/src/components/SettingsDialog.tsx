@@ -333,7 +333,7 @@ export function SettingsDialog({
                     </Select>
                   </Row>
                 </Section>
-                <Section label="列表与正文">
+                <Section label="列表">
                   <Row label="列表视图">
                     <ToggleGroup
                       type="single"
@@ -348,29 +348,6 @@ export function SettingsDialog({
                         </ToggleGroupItem>
                       ))}
                     </ToggleGroup>
-                  </Row>
-                  <Row label="正文字号">
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        aria-label="减小字号"
-                        disabled={fontIndex === 0}
-                        onClick={() => onFontSizeChange(FONT_SIZES[Math.max(0, fontIndex - 1)])}
-                        className="flex size-7 items-center justify-center rounded-md bg-foreground/[0.05] text-muted-foreground transition-colors hover:text-foreground disabled:opacity-35"
-                      >
-                        <Minus className="size-3.5" />
-                      </button>
-                      <span className="w-8 text-center text-[13px] tabular-nums">{fontSize}px</span>
-                      <button
-                        type="button"
-                        aria-label="增大字号"
-                        disabled={fontIndex === FONT_SIZES.length - 1}
-                        onClick={() => onFontSizeChange(FONT_SIZES[Math.min(FONT_SIZES.length - 1, fontIndex + 1)])}
-                        className="flex size-7 items-center justify-center rounded-md bg-foreground/[0.05] text-muted-foreground transition-colors hover:text-foreground disabled:opacity-35"
-                      >
-                        <Plus className="size-3.5" />
-                      </button>
-                    </div>
                   </Row>
                   <Row
                     label="标准视图显示三行"
@@ -438,6 +415,29 @@ export function SettingsDialog({
                   </Row>
                 </Section>
                 <Section label="阅读">
+                  <Row label="正文字号">
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        aria-label="减小字号"
+                        disabled={fontIndex === 0}
+                        onClick={() => onFontSizeChange(FONT_SIZES[Math.max(0, fontIndex - 1)])}
+                        className="flex size-7 items-center justify-center rounded-md bg-foreground/[0.05] text-muted-foreground transition-colors hover:text-foreground disabled:opacity-35"
+                      >
+                        <Minus className="size-3.5" />
+                      </button>
+                      <span className="w-8 text-center text-[13px] tabular-nums">{fontSize}px</span>
+                      <button
+                        type="button"
+                        aria-label="增大字号"
+                        disabled={fontIndex === FONT_SIZES.length - 1}
+                        onClick={() => onFontSizeChange(FONT_SIZES[Math.min(FONT_SIZES.length - 1, fontIndex + 1)])}
+                        className="flex size-7 items-center justify-center rounded-md bg-foreground/[0.05] text-muted-foreground transition-colors hover:text-foreground disabled:opacity-35"
+                      >
+                        <Plus className="size-3.5" />
+                      </button>
+                    </div>
+                  </Row>
                   <Row label="默认显示远程图片" hint="关闭后，邮件里的外链图片先拦截，阅读时可手动放行">
                     <Switch
                       label="默认显示远程图片"

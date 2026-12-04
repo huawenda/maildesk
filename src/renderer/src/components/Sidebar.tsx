@@ -237,7 +237,7 @@ export function Sidebar({
           )
           const isTrash = trashFolderId !== undefined && folder.id === trashFolderId && onEmptyTrash
           const trashLabel = "永久删除全部" + (trashCount ? "（" + trashCount + " 封）" : "")
-          const emptyLabel = "全部移到已删除…"
+          const emptyLabel = "清空文件夹…"
           return (
             <Fragment key={folder.id}>
               <ContextMenu>

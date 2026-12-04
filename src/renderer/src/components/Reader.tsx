@@ -686,6 +686,7 @@ export function Reader({
                     remoteImages={remoteImages}
                     fitWidth={fitWidth}
                     darkBody={darkBody}
+                    onToggleFitWidth={onToggleFitWidth}
                     onContextMenu={(x, y) => {
                       // 转成合成事件打到 trigger 上，让 Radix 在鼠标位置打开同一套菜单
                       bodyRef.current?.dispatchEvent(

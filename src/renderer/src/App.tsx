@@ -1102,6 +1102,14 @@ export default function App() {
       enter: ifList(() => selectedId && markRead(selectedId)),
       u: ifList(() => selectedId && markRead(selectedId, false)),
       s: ifList(() => selectedId && toggleStar(selectedId)),
+      // 阅读器「适配宽度」：全局开关，阅读器与邮件页签共用（2026-12-04）
+      f: () => {
+        setFitWidth((value) => !value)
+        // 键盘按键会让 Chrome 把当前焦点切到键盘模态，列表容器随即亮出 focus-visible 描边；
+        // 适配宽度是阅读动作，不把焦点留在列表上（2026-12-04）
+        const active = document.activeElement as HTMLElement | null
+        if (active?.closest("[data-maildesk-list]")) active.blur()
+      },
       "shift+u": ifList(() => markAllRead()),
       delete: ifList(() => deleteSelected()),
       // Ctrl+A 只在已有选中时全选整箱（没有选中时什么也不做，但要吃掉浏览器的「全选文本」）

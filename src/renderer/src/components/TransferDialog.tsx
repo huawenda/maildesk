@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { CircleNotch, Folder, Tray, PaperPlaneTilt, Archive } from "@phosphor-icons/react"
+import { CircleNotch, Folder, Tray, PaperPlaneTilt, Archive, HardDrives } from "@phosphor-icons/react"
 import type { Folder as FolderRow } from "@shared/types"
 import type { NavFolder } from "@/lib/live"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
@@ -129,7 +129,7 @@ export function TransferDialog({
           ) : null}
           {serverRows.length > 0 ? (
             <div className="mb-1 flex shrink-0 items-center gap-1.5 px-3 py-1 text-[11px] font-medium text-muted-foreground">
-              <Archive className="size-3.5" />
+              <HardDrives className="size-3.5" />
               <span className="truncate">{accountEmail ?? "服务端账户"}</span>
             </div>
           ) : null}

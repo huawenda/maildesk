@@ -21,6 +21,14 @@ export const mockFolders: MockFolder[] = [
   { id: "local-sent", label: "已发送", icon: "sent", depth: 0, account: "local" }
 ]
 
+const pad2 = (value: number) => String(value).padStart(2, "0")
+/** 固定演示数据里最上面几封跟着系统当天走，保证任何时候打开都有「今天 / 昨天」组。 */
+const daysAgoAt = (daysAgo: number, hour: number, minute: number): string => {
+  const now = new Date()
+  const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysAgo, hour, minute)
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}T${pad2(hour)}:${pad2(minute)}:00`
+}
+
 const baseMessages: MockMessage[] = [
   {
     id: "m-1",
@@ -30,7 +38,7 @@ const baseMessages: MockMessage[] = [
     subject: "【展示样例】收件人 30 + 抄送 30（姓名/职位/部门）",
     snippet: "这封邮件由 MailDesk 通过 IMAP APPEND 放进收件箱，只用于检查人员展示。",
     time: "11:23",
-    sentAt: "2026-12-04T11:23:00",
+    sentAt: daysAgoAt(0, 11, 23),
     size: "6.1 KB",
     unread: true,
     starred: false,
@@ -52,7 +60,7 @@ const baseMessages: MockMessage[] = [
     subject: "Get the news from GTC Washington, D.C.",
     snippet: "Join us for the latest announcements from NVIDIA GTC.",
     time: "凌晨 2:29",
-    sentAt: "2026-12-04T02:29:00",
+    sentAt: daysAgoAt(0, 2, 29),
     size: "105 KB",
     unread: false,
     starred: false,
@@ -66,7 +74,7 @@ const baseMessages: MockMessage[] = [
     subject: "《勇者斗恶龙怪物仙境4 枯木国的碧安卡与芙萝拉》现已在 Steam 上推出",
     snippet: "由 Enix 开发的一款项目刚刚发行！",
     time: "凌晨 1:22",
-    sentAt: "2026-12-04T01:22:00",
+    sentAt: daysAgoAt(0, 1, 22),
     size: "46 KB",
     unread: true,
     starred: true,
@@ -80,7 +88,7 @@ const baseMessages: MockMessage[] = [
     subject: "每日信用管家",
     snippet: "本期账单已出，请留意还款日。",
     time: "下午 4:16",
-    sentAt: "2026-12-03T16:16:00",
+    sentAt: daysAgoAt(1, 16, 16),
     size: "51 KB",
     unread: false,
     starred: false,
@@ -94,7 +102,7 @@ const baseMessages: MockMessage[] = [
     subject: "你的 Microsoft Rewards 积分即将到期",
     snippet: "别忘了在到期前兑换奖励。",
     time: "昨天",
-    sentAt: "2026-12-03T09:10:00",
+    sentAt: daysAgoAt(1, 9, 10),
     size: "59 KB",
     unread: false,
     starred: false,
@@ -122,7 +130,7 @@ const baseMessages: MockMessage[] = [
     subject: "瑶瑶领先-您的账号即将到期",
     snippet: "请及时续费以免服务中断。",
     time: "11:23",
-    sentAt: "2026-12-04T10:05:00",
+    sentAt: daysAgoAt(0, 10, 5),
     size: "7 KB",
     unread: false,
     starred: false,

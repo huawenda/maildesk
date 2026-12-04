@@ -11,6 +11,7 @@
 
 - 列头（28px）：未读点、发件人 · 主题、时间、大小。
 - 日期组头（28px）：左「今天 / 昨天 / M月D日 / YYYY年M月D日」，右「N 封」。
+- 吸顶组头：滚动后当前组头 `position: sticky; top: 0` 固定在列表顶部；真实组头仍在顶部时不显示，避免重复。
 - 邮件行（56px）：未读点、发件人 + 星标 + 附件图标、主题、摘要、时间、大小。
 - 列表整体 `role="listbox"`，行 `role="option"`，组头 `role="presentation"`。
 - 虚拟列表把组头与邮件行扁平化成同一条 `rows`，组头固定 28px，行固定 56px。
@@ -36,6 +37,7 @@
 | Hover | `colorNeutralBackground1Hover` | 自建 |
 | Pressed | 保持 hover 色 | 自建 |
 | Focus-visible | 2px 实线，`outlineOffset: -2px` | 自建 |
+| Scrolled | 当前日期组头吸顶，显示组名与封数 | 自建 |
 | Selected | `colorNeutralBackground1Selected` | 自建 |
 | Disabled | 无 |—|
 | Loading | 无（假数据同步完成） |—|

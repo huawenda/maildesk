@@ -1,4 +1,11 @@
-import { useMemo, useRef, type KeyboardEvent as ReactKeyboardEvent } from "react"
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type UIEvent as ReactUIEvent
+} from "react"
 import { useVirtualizer } from "@tanstack/react-virtual"
 import { makeStyles, mergeClasses, tokens } from "@fluentui/react-components"
 import { StarFilled, AttachRegular } from "@fluentui/react-icons"
@@ -157,6 +164,13 @@ const useStyles = makeStyles({
     color: tokens.colorNeutralForeground3,
     fontWeight: tokens.fontWeightRegular,
     fontVariantNumeric: "tabular-nums"
+  },
+  stickyGroup: {
+    position: "sticky",
+    top: 0,
+    zIndex: 2,
+    // 负 margin 抵消自身高度，出现 / 消失时不会改变滚动内容的总高度
+    marginBottom: `-${LIST_HEADER_HEIGHT}px`
   }
 })
 
@@ -179,6 +193,26 @@ export function MessageList({
 }) {
   const styles = useStyles()
   const scrollRef = useRef<HTMLDivElement>(null)
+  const [scrollTop, setScrollTop] = useState(0)
+  const scrollRaf = useRef(0)
+  const pendingScrollTop = useRef(0)
+
+  useEffect(
+    () => () => {
+      if (scrollRaf.current) cancelAnimationFrame(scrollRaf.current)
+    },
+    []
+  )
+
+  const onScroll = (event: ReactUIEvent<HTMLDivElement>) => {
+    pendingScrollTop.current = event.currentTarget.scrollTop
+    if (scrollRaf.current) return
+    scrollRaf.current = requestAnimationFrame(() => {
+      scrollRaf.current = 0
+      setScrollTop(pendingScrollTop.current)
+    })
+  }
+
   const rows = useMemo(() => {
     const next: ListRow[] = []
     for (const group of groupMessages(messages)) {
@@ -187,6 +221,27 @@ export function MessageList({
     }
     return next
   }, [messages])
+
+  const groupRows = useMemo(() => {
+    const result: Array<{ key: string; label: string; count: number; start: number }> = []
+    let offset = 0
+    for (const row of rows) {
+      const height = row.kind === "group" ? LIST_HEADER_HEIGHT : ROW_HEIGHT_STANDARD
+      if (row.kind === "group") {
+        result.push({ key: row.key, label: row.label, count: row.count, start: offset })
+      }
+      offset += height
+    }
+    return result
+  }, [rows])
+
+  let stickyGroup: (typeof groupRows)[number] | null = null
+  for (const group of groupRows) {
+    if (group.start <= scrollTop) stickyGroup = group
+    else break
+  }
+  const showStickyGroup = stickyGroup !== null && scrollTop > stickyGroup.start
+
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scrollRef.current,
@@ -271,7 +326,14 @@ export function MessageList({
         className={styles.list}
         role="listbox"
         aria-label={`邮件列表，共 ${messages.length} 封`}
+        onScroll={onScroll}
       >
+        {showStickyGroup && stickyGroup ? (
+          <div className={mergeClasses(styles.groupRow, styles.stickyGroup)} role="presentation">
+            <span>{stickyGroup.label}</span>
+            <span className={styles.groupCount}>{stickyGroup.count} 封</span>
+          </div>
+        ) : null}
         {messages.length === 0 ? (
           <div className={styles.empty}>这个文件夹还没有邮件</div>
         ) : (

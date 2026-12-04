@@ -133,6 +133,8 @@ export interface AttachmentListQuery {
   q?: string
   status?: AttachmentListStatus
   accountId?: string
+  /** 只列某个文件夹的附件（附件页的文件夹筛选） */
+  folderId?: string
   offset: number
   limit: number
   sort?: "time" | "size" | "name"

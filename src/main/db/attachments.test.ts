@@ -134,6 +134,11 @@ describe("listAttachments", () => {
     expect(page.items.map((item) => item.id)).toEqual(["a-2", "a-3", "a-1"])
   })
 
+  it("按 folderId 过滤，只返回该文件夹的附件", () => {
+    expect(list({ folderId: INBOX }).items.map((item) => item.id)).toEqual(["a-2", "a-3", "a-1"])
+    expect(list({ folderId: "folder-missing" }).total).toBe(0)
+  })
+
   it("已下载 = 有缓存标记或保存路径；未下载 = 两者都没有", () => {
     expect(list({ status: "downloaded" }).items.map((item) => item.id)).toEqual(["a-2", "a-3", "a-1"].filter((id) => id !== "a-2"))
     expect(list({ status: "missing" }).items.map((item) => item.id)).toEqual(["a-2"])

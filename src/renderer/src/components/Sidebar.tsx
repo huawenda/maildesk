@@ -1,5 +1,5 @@
 import { Fragment, useRef, useState } from "react"
-import { Pulse, Archive, CaretDown, CaretRight, HardDrives, NotePencil, Folder, Folders, Tray, ArrowsClockwise, Paperclip, PaperPlaneTilt, Plus, Gear, ShieldWarning, Trash } from "@phosphor-icons/react"
+import { Pulse, Archive, CaretDown, CaretRight, ClockCounterClockwise, EnvelopeSimple, HardDrives, NotePencil, Folder, Folders, Tray, ArrowsClockwise, Paperclip, PaperPlaneTilt, Plus, Gear, ShieldWarning, Trash } from "@phosphor-icons/react"
 import { OverlayScrollbar } from "@/components/OverlayScrollbar"
 import type { Folder as FolderRow } from "@shared/types"
 import type { NavFolder } from "@/lib/live"
@@ -160,8 +160,18 @@ export function Sidebar({
               </button>
             </ContextMenuTrigger>
             <ContextMenuContent className="w-44">
-              <ContextMenuItem onSelect={onManageMailbox}>邮箱管理</ContextMenuItem>
-              <ContextMenuItem onSelect={onOpenArchive}>自动存档</ContextMenuItem>
+              <ContextMenuItem onSelect={onManageMailbox}>
+                <EnvelopeSimple className="size-3.5 text-muted-foreground" />
+                邮箱管理
+              </ContextMenuItem>
+              <ContextMenuItem onSelect={onOpenArchive}>
+                <ClockCounterClockwise className="size-3.5 text-muted-foreground" />
+                自动存档
+              </ContextMenuItem>
+              <ContextMenuItem onSelect={onManageFolders}>
+                <Folders className="size-3.5 text-muted-foreground" />
+                选择文件夹
+              </ContextMenuItem>
             </ContextMenuContent>
           </ContextMenu>
         ) : null}
@@ -199,6 +209,10 @@ export function Sidebar({
                 title={folder.label}
                 aria-current={active ? "true" : undefined}
                 onClick={() => onSelectFolder(folder.id)}
+                // 右键非当前文件夹时先切到它（与邮件行一致，2026-12-04 用户要求）
+                onContextMenu={() => {
+                  if (!active) onSelectFolder(folder.id)
+                }}
                 className={cn(
                   "flex h-7 shrink-0 items-center gap-2.5 rounded-md pl-[30px] pr-2 text-[12px] transition-colors",
                   active
@@ -294,6 +308,9 @@ export function Sidebar({
                       title={folder.name}
                       aria-current={active ? "true" : undefined}
                       onClick={() => onSelectFolder(folder.id)}
+                      onContextMenu={() => {
+                        if (!active) onSelectFolder(folder.id)
+                      }}
                       className={cn(
                         "flex h-7 shrink-0 items-center gap-2.5 rounded-md px-2 pl-[30px] text-[12px] transition-colors",
                         active ? "bg-nav-selected font-bold text-foreground" : "text-foreground hover:bg-nav-hover"
@@ -374,14 +391,6 @@ export function Sidebar({
         >
           <Paperclip className={cn("size-3.5 shrink-0", attachmentsActive && "text-primary")} />
           <span className="truncate">附件管理</span>
-        </button>
-        <button
-          onClick={onManageFolders}
-          title="选择要显示的文件夹"
-          className="flex h-7 items-center gap-1.5 rounded-md px-2 text-[11.5px] text-muted-foreground transition-colors hover:bg-nav-hover hover:text-foreground"
-        >
-          <Folders className="size-3.5 shrink-0" />
-          <span className="truncate">选择文件夹</span>
         </button>
         <div className="flex h-7 items-center rounded-md text-[11.5px] text-muted-foreground transition-colors hover:bg-nav-hover">
           <button

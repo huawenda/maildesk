@@ -29,6 +29,7 @@ export function useAttachments() {
   const [query, setQuery] = useState("")
   const [status, setStatus] = useState<AttachmentListStatus>("all")
   const [accountId, setAccountId] = useState("")
+  const [folderId, setFolderId] = useState("")
   const [sort, setSort] = useState<AttachmentSort>("time")
   const [direction, setDirection] = useState<"asc" | "desc">("desc")
 
@@ -56,12 +57,13 @@ export function useAttachments() {
       q: debouncedQuery || undefined,
       status,
       accountId: accountId || undefined,
+      folderId: folderId || undefined,
       offset,
       limit: PAGE_SIZE,
       sort,
       direction
     }),
-    [debouncedQuery, status, accountId, sort, direction]
+    [debouncedQuery, status, accountId, folderId, sort, direction]
   )
 
   const load = useCallback(
@@ -260,15 +262,20 @@ export function useAttachments() {
     }
   }, [])
 
-  const setFilter = useCallback((next: Partial<{ status: AttachmentListStatus; accountId: string }>) => {
-    if (next.status !== undefined) setStatus(next.status)
-    if (next.accountId !== undefined) setAccountId(next.accountId)
-  }, [])
+  const setFilter = useCallback(
+    (next: Partial<{ status: AttachmentListStatus; accountId: string; folderId: string }>) => {
+      if (next.status !== undefined) setStatus(next.status)
+      if (next.accountId !== undefined) setAccountId(next.accountId)
+      if (next.folderId !== undefined) setFolderId(next.folderId)
+    },
+    []
+  )
 
   const clearFilters = useCallback(() => {
     setQuery("")
     setStatus("all")
     setAccountId("")
+    setFolderId("")
   }, [])
 
   return {
@@ -276,6 +283,7 @@ export function useAttachments() {
     setQuery,
     status,
     accountId,
+    folderId,
     sort,
     direction,
     setSort,

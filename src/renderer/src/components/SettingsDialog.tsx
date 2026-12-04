@@ -4,7 +4,7 @@ import type { Account, DarkThemeName, LightThemeName, ThemeName } from "@shared/
 import { OverlayScrollbar } from "@/components/OverlayScrollbar"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import type { Density } from "@/App"
 import { mail } from "@/lib/ipc"
@@ -289,6 +289,7 @@ export function SettingsDialog({
                           <SelectItem value="warm">纯白</SelectItem>
                           <SelectItem value="mono">黑白</SelectItem>
                         </SelectGroup>
+                        <SelectSeparator />
                         <SelectGroup>
                           <SelectLabel>深色</SelectLabel>
                           <SelectItem value="graphite">系统</SelectItem>

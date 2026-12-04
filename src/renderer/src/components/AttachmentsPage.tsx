@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from "react"
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react"
 import type { CSSProperties, ReactNode } from "react"
 import { useVirtualizer } from "@tanstack/react-virtual"
 import {
@@ -20,7 +20,7 @@ import {
 import type { Account, AttachmentListItem, AttachmentStateEvent } from "@shared/types"
 import { OverlayScrollbar } from "@/components/OverlayScrollbar"
 import { Input } from "@/components/ui/input"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import {
   ContextMenu,
@@ -97,10 +97,19 @@ function statusOf(
 }
 
 export function AttachmentsPage({
+  active,
   accounts,
+  folders,
   onOpenMessage
 }: {
+  /** 页签当前是否可见：隐藏时暂停记录滚动位置，重新可见时还原 */
+  active: boolean
   accounts: Account[]
+  /** 文件夹筛选选项：服务端账户与 MailDesk 本地账户分开，避免「收件箱 / 已发送」重名 */
+  folders: {
+    server: { id: string; label: string }[]
+    local: { id: string; label: string }[]
+  }
   onOpenMessage: (id: string) => void
 }) {
   const {
@@ -108,6 +117,7 @@ export function AttachmentsPage({
     setQuery,
     status,
     accountId,
+    folderId,
     sort,
     direction,
     setSort,
@@ -128,6 +138,10 @@ export function AttachmentsPage({
   } = useAttachments()
 
   const scrollRef = useRef<HTMLDivElement>(null)
+  // 页签隐藏（display:none）后浏览器的 scrollTop 会变成 0，用 ref 自己记住；
+  // programmatic 用来区分「还原滚动」触发的 scroll 与用户滚动，别把还原过程写回 0。
+  const savedScroll = useRef(0)
+  const programmaticScroll = useRef<number | null>(null)
   const virtualizer = useVirtualizer({
     count: items.length,
     getScrollElement: () => scrollRef.current,
@@ -135,6 +149,30 @@ export function AttachmentsPage({
     overscan: 12
   })
   const virtualRows = virtualizer.getVirtualItems()
+
+  // 切回附件页签时还原滚动位置（内容已挂载，分页数据也还在，只需等一帧让虚拟列表重新量高）
+  useLayoutEffect(() => {
+    if (!active) return
+    const element = scrollRef.current
+    const target = savedScroll.current
+    if (!element || target <= 0) return
+    let frame = 0
+    let cancelled = false
+    const startedAt = performance.now()
+    const apply = () => {
+      if (cancelled || !element.isConnected) return
+      element.scrollTop = target
+      programmaticScroll.current = element.scrollTop
+      if (Math.abs(element.scrollTop - target) > 1 && performance.now() - startedAt < 600) {
+        frame = requestAnimationFrame(apply)
+      }
+    }
+    frame = requestAnimationFrame(apply)
+    return () => {
+      cancelled = true
+      cancelAnimationFrame(frame)
+    }
+  }, [active])
 
   // 滚动接近底部就自动翻下一页；请求本身在 hook 里去重
   useEffect(() => {
@@ -190,7 +228,7 @@ export function AttachmentsPage({
   )
 
   const empty = items.length === 0
-  const filtered = status !== "all" || accountId !== "" || query.trim() !== ""
+  const filtered = status !== "all" || accountId !== "" || folderId !== "" || query.trim() !== ""
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-card">
@@ -205,6 +243,45 @@ export function AttachmentsPage({
             className="h-8 w-[240px] pl-7 text-[12.5px]"
           />
         </div>
+        <Select
+          value={folderId || "all"}
+          onValueChange={(value) => setFilter({ folderId: value === "all" ? "" : value })}
+        >
+          <SelectTrigger size="sm" className="h-8 w-[160px] text-[12.5px]" aria-label="按文件夹筛选">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent style={{ maxHeight: "min(360px, calc(100vh - 120px))" }}>
+            <SelectItem value="all">全部文件夹</SelectItem>
+            {folders.server.length > 0 ? (
+              <>
+                <SelectSeparator />
+                <SelectGroup>
+                  <SelectLabel>
+                    {accounts.length === 1 ? accounts[0].email : "服务端账户"}
+                  </SelectLabel>
+                  {folders.server.map((folder) => (
+                    <SelectItem key={folder.id} value={folder.id}>
+                      {folder.label}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </>
+            ) : null}
+            {folders.local.length > 0 ? (
+              <>
+                <SelectSeparator />
+                <SelectGroup>
+                  <SelectLabel>MailDesk</SelectLabel>
+                  {folders.local.map((folder) => (
+                    <SelectItem key={folder.id} value={folder.id}>
+                      {folder.label}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </>
+            ) : null}
+          </SelectContent>
+        </Select>
         <ToggleGroup
           type="single"
           value={status}
@@ -301,6 +378,11 @@ export function AttachmentsPage({
         className="scrollbar-overlay relative min-h-0 flex-1 overflow-y-auto"
         onScroll={(event) => {
           const element = event.currentTarget
+          const programmatic = programmaticScroll.current
+          programmaticScroll.current = null
+          if (active && (programmatic === null || Math.abs(element.scrollTop - programmatic) > 1)) {
+            savedScroll.current = element.scrollTop
+          }
           if (element.scrollHeight - element.scrollTop - element.clientHeight < 480) loadMore()
         }}
       >

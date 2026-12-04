@@ -89,6 +89,10 @@ interface ReaderProps {
   onRetryBody?: () => void
   /** 石墨主题下对白底 HTML 邮件套深色滤镜 */
   darkBody?: boolean
+  /** 切换页签前记住的正文纵向滚动位置（按邮件 id 存在 App 里） */
+  initialScrollTop?: number
+  /** 正文滚动时上报当前位置，供切回页签时还原 */
+  onScrollTopChange?: (top: number) => void
 }
 
 type SaveState = "saving" | "saved" | "error"
@@ -117,17 +121,27 @@ export function Reader({
   bodyState = "idle",
   bodyError,
   onRetryBody,
-  darkBody = false
+  darkBody = false,
+  initialScrollTop,
+  onScrollTopChange
 }: ReaderProps) {
   const bodyRef = useRef<HTMLDivElement>(null)
   // 正文纵向滚动条：静止时隐藏，滚动后 700ms 内显示（样式见 globals.css 的 scrollbar-native）
   const bodyScrollTimer = useRef<number | null>(null)
   const bodyScrollTop = useRef(0)
+  // 还原滚动位置时写进去的值：由程序触发的 scroll 事件不要当成用户滚动上报，
+  // 否则内容还没长高、scrollTop 被夹成 0 时会把记忆里的位置覆盖掉
+  const programmaticScroll = useRef<number | null>(null)
   const handleBodyScroll = (event: UIEvent<HTMLDivElement>) => {
     const element = event.currentTarget
+    const programmatic = programmaticScroll.current
+    programmaticScroll.current = null
+    if (programmatic !== null && Math.abs(element.scrollTop - programmatic) <= 1) return
     // 精确比较：高精度触控板/平滑滚动单次位移可能不到 1px，用阈值会漏掉
     if (element.scrollTop === bodyScrollTop.current) return
     bodyScrollTop.current = element.scrollTop
+    // 报给 App 按邮件 id 存起来：切到别的页签再切回来时要还原阅读位置
+    onScrollTopChange?.(element.scrollTop)
     element.dataset.scrolling = "true"
     if (bodyScrollTimer.current) window.clearTimeout(bodyScrollTimer.current)
     bodyScrollTimer.current = window.setTimeout(() => {
@@ -141,6 +155,40 @@ export function Reader({
     },
     []
   )
+
+  /**
+   * 切回页签时还原阅读位置（2026-12-04 用户要求）。
+   * 正文是异步测量的：挂载时 iframe 高度还停在骨架尺寸，直接写 scrollTop 会被截断。
+   * 这里在 1.5s 内逐帧补写，直到内容高度够得上目标值；用户一旦自己滚动就立即停手。
+   */
+  useEffect(() => {
+    const element = bodyRef.current
+    const target = initialScrollTop ?? 0
+    if (!element || !message || target <= 0) return
+    let frame = 0
+    let cancelled = false
+    const startedAt = performance.now()
+    const cancelIfMoved = () => {
+      if (Math.abs(element.scrollTop - target) > 2) cancelled = true
+    }
+    element.addEventListener("scroll", cancelIfMoved, { passive: true })
+    const apply = () => {
+      if (cancelled || !element.isConnected) return
+      element.scrollTop = target
+      programmaticScroll.current = element.scrollTop
+      // 内容还没长到目标位置时 scrollTop 会被夹小，下一帧再试
+      if (Math.abs(element.scrollTop - target) > 1 && performance.now() - startedAt < 1500) {
+        frame = requestAnimationFrame(apply)
+      } else {
+        bodyScrollTop.current = element.scrollTop
+      }
+    }
+    frame = requestAnimationFrame(apply)
+    return () => {
+      cancelAnimationFrame(frame)
+      element.removeEventListener("scroll", cancelIfMoved)
+    }
+  }, [message?.id, initialScrollTop, bodyState])
   const [showAllAttachments, setShowAllAttachments] = useState(false)
   // 附件不落库，按附件 id 记录本次会话内的保存状态（已保存的会显示对勾）
   const [saveStates, setSaveStates] = useState<Record<string, SaveState>>({})

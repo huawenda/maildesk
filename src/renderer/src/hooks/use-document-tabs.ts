@@ -38,10 +38,26 @@ export function useDocumentTabs() {
     setActiveId(ATTACHMENTS_TAB_ID)
   }, [])
 
-  const close = useCallback((id: string) => {
-    setTabs((current) => current.filter((tab) => tabIdOf(tab) !== id))
-    setActiveId((current) => (current === id ? "folder" : current))
-  }, [])
+  /**
+   * 关闭页签：只有关掉的正好是当前页签时才换焦点，并且切到它右侧相邻的页签
+   * （没有右侧就取左侧），不能一律退回文件夹页签——那会让中间页签的关闭总跳回第一个。
+   * 返回关闭后的当前页签 id，供调用方同步列表选中项。
+   */
+  const close = useCallback(
+    (id: string): string => {
+      const index = tabs.findIndex((tab) => tabIdOf(tab) === id)
+      if (index === -1) return activeId
+      const remaining = tabs.filter((_, itemIndex) => itemIndex !== index)
+      setTabs(remaining)
+      if (activeId !== id) return activeId
+      const next = remaining.length
+        ? tabIdOf(remaining[Math.min(index, remaining.length - 1)])
+        : "folder"
+      setActiveId(next)
+      return next
+    },
+    [tabs, activeId]
+  )
 
   const activate = useCallback((id: string) => setActiveId(id), [])
 

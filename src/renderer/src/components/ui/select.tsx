@@ -1,5 +1,5 @@
 import * as React from "react"
-import { Check, CaretDown, CaretUp } from "@phosphor-icons/react"
+import { Check, CaretDown } from "@phosphor-icons/react"
 import { Select as SelectPrimitive } from "radix-ui"
 import { cn } from "@/lib/utils"
 
@@ -18,8 +18,8 @@ function SelectTrigger({
       data-slot="select-trigger"
       data-size={size}
       className={cn(
-        "flex h-9 w-full min-w-0 items-center justify-between gap-2 rounded-lg border border-input bg-muted px-2.5 py-1 text-[13px] text-foreground transition-colors outline-none",
-        "whitespace-nowrap data-[placeholder]:text-muted-foreground/70 focus-visible:border-primary",
+        "flex h-9 w-full min-w-0 items-center justify-between gap-2 rounded-lg border border-input bg-card px-2.5 py-1 text-[13px] text-foreground transition-colors outline-none",
+        "whitespace-nowrap data-[placeholder]:text-muted-foreground/70 hover:border-foreground/25 focus-visible:border-primary",
         "disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50",
         "aria-invalid:border-destructive",
         "[&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
@@ -55,9 +55,6 @@ function SelectContent({
         align={align}
         {...props}
       >
-        <SelectPrimitive.ScrollUpButton className="flex h-6 items-center justify-center">
-          <CaretUp className="size-3.5 opacity-60" />
-        </SelectPrimitive.ScrollUpButton>
         <SelectPrimitive.Viewport
           className={cn(
             "p-0",
@@ -67,9 +64,7 @@ function SelectContent({
         >
           {children}
         </SelectPrimitive.Viewport>
-        <SelectPrimitive.ScrollDownButton className="flex h-6 items-center justify-center">
-          <CaretDown className="size-3.5 opacity-60" />
-        </SelectPrimitive.ScrollDownButton>
+        {/* Radix 默认的上下箭头按钮不要；滚动条也保持隐藏（Radix 注入的 CSS 已隐藏原生条），只保留滚轮/键盘滚动 */}
       </SelectPrimitive.Content>
     </SelectPrimitive.Portal>
   )

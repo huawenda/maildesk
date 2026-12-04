@@ -84,6 +84,7 @@ export const attachmentListQuerySchema = z.object({
   q: z.string().trim().max(200).optional(),
   status: z.enum(["all", "downloaded", "downloading", "missing"]).optional(),
   accountId: idSchema.optional(),
+  folderId: idSchema.optional(),
   offset: z.number().int().min(0).max(1_000_000),
   limit: z.number().int().min(1).max(500),
   sort: z.enum(["time", "size", "name"]).optional(),

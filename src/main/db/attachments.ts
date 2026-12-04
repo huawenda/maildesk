@@ -73,6 +73,11 @@ function buildWhere(
     params.push(query.accountId)
   }
 
+  if (query.folderId) {
+    filters.push("f.id = ?")
+    params.push(query.folderId)
+  }
+
   // 「下载中」不落库：主进程把下载管理器里进行中的附件 id 传进来，与其余筛选取交集。
   // 集合很小（并发下载个位数），不需要分批 IN。
   if (ids) {

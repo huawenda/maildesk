@@ -23,7 +23,7 @@ colors:
   primary: "#2b5fd9"           # 唯一强调色：链接、未读点、选中分隔线、主按钮
   primary-foreground: "#ffffff"
   secondary: "#e9ebef"
-  muted: "#eceef1"             # 输入框底色、分组条底色、标签 chip 底色
+  muted: "#eceef1"             # 分组条底色、标签 chip 底色（输入框不再使用 muted）
   muted-foreground: "#5b6169"  # 次要文字
   accent: "#f2f4f7"            # 通用 hover 底色（= row-hover）
   destructive: "#c0362c"
@@ -378,7 +378,7 @@ MailDesk 是一个 Windows 单平台的 IMAP 邮件客户端，设计目标是�
 - **Background** `{colors.background}` `#F3F3F3`：标题栏、侧栏、窗口底色（`src/main/index.ts` 的 `backgroundColor` 必须同步）。Win11 默认标题栏色，中性灰、不含蓝色倾向。
 - **Card** `{colors.card}` `#FFFFFF`：列表与阅读器画布。纯白，不带任何色调。
 - **Popover** `{colors.popover}` `#FFFFFF`：弹窗、下拉菜单、Popover、Toast 的表面。与画布同色，靠 `elevation-menu` / `elevation-dialog` 投影 + `{colors.border}` 描边浮起。
-- **Muted** `{colors.muted}` `#ECEEF1`：输入框 / 下拉触发器底色、标准视图组头条底、附件 chip 底。
+- **Muted** `{colors.muted}` `#ECEEF1`：标准视图组头条底、附件 chip 底、分段控件以外的轻灰块；**输入框与下拉触发器不用它**（2026-12-04 起改用 `card` 白底 + `input` 边框，灰底会被当成禁用态）。
 
 ### 线条（两档，不可扩展）
 - **Border** `{colors.border}` `#DADEE4`：结构线。画布外框、浮层描边、控件边框、标题栏竖分隔、账户卡片轮廓。
@@ -433,7 +433,7 @@ MailDesk 是一个 Windows 单平台的 IMAP 邮件客户端，设计目标是�
 | 层级 | 处理 | 用于 |
 |---|---|---|
 | 0 平面 | 1px `{colors.border}` 外框（仅画布），无阴影 | 画布、列表行、侧栏项、标题栏 |
-| 1 明度差 | 换底色（`card` → `popover` / `muted`） | 分组条、输入框、chip、卡片内容块 |
+| 1 明度差 | 换底色（`card` → `popover` / `muted`） | 分组条、chip、卡片内容块 |
 | 2 细线 | 1px `{colors.border}` / `{colors.table-line}` | 弹窗外框、表格线、分隔线 |
 | 3 浮层 | `border` + `elevation-menu`（菜单 / Popover / 抽屉 / Toast）/ `elevation-dialog`（弹窗） | 下拉、Popover、Dialog、Toast |
 

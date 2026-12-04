@@ -43,6 +43,11 @@ const ROLE_LABEL: Record<Exclude<FolderRole, null>, string> = {
 
 const SYSTEM_ORDER = ["inbox", "drafts", "sent", "archive", "junk", "trash"]
 
+/** 单个文件夹的展示名：系统文件夹用中文角色名，自建文件夹用服务器名（附件页下拉等场景复用）。 */
+export function folderDisplayLabel(folder: Folder): string {
+  return folder.role ? ROLE_LABEL[folder.role] : folder.name || folder.path
+}
+
 /** 路径前缀包含关系：父目录是服务器给的容器（\Noselect），自身没有邮件。 */
 const isContainer = (folder: Folder, all: Folder[]): boolean =>
   all.some((other) => other.id !== folder.id && other.path.startsWith(folder.path + "/"))

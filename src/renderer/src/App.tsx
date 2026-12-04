@@ -29,7 +29,7 @@ import { useDocumentTabs, ATTACHMENTS_TAB_ID } from "@/hooks/use-document-tabs"
 import { useSettings } from "@/hooks/use-settings"
 import { setDragging } from "@/lib/drag-pause"
 import { describeIpcError, mail } from "@/lib/ipc"
-import { detailToMessage, summaryToMessage, visibleNavList, type NavFolder } from "@/lib/live"
+import { detailToMessage, folderDisplayLabel, summaryToMessage, visibleNavList, type NavFolder } from "@/lib/live"
 import { folders as demoFolders, messages as seedMessages } from "@/lib/mock"
 import type { Message } from "@/lib/message"
 import { applyChrome, isDarkTheme } from "@/lib/theme"
@@ -99,6 +99,8 @@ export default function App() {
   const [bodyRetry, setBodyRetry] = useState(0)
   // 列表滚动位置：页签模式下列表被卸载，切回文件夹页签时用它把位置还原（不触发渲染）
   const listScrollRef = useRef(0)
+  // 正文滚动位置：按邮件 id 记住，切换页签后切回来还原阅读位置（2026-12-04 用户要求）
+  const readerScrollRef = useRef(new Map<string, number>())
   // 标题栏常驻搜索：query 为空的列表就是当前文件夹；有 query 时列表换成跨文件夹的搜索结果
   // ��栏：**始终绝对定位**的面板 + 一个只占位的 gap。
   // 面板靠 transform 滑入滑出（合成器动画，列表一帧都不重绘）；gap 的宽度 = 侧栏是否占位，
@@ -182,6 +184,14 @@ export default function App() {
   const live = accounts.length > 0
   const search = useSearch({ live, items })
   const tabs = useDocumentTabs()
+  const attachmentsActive = tabs.activeId === ATTACHMENTS_TAB_ID
+  // 附件管理页签首次打开后保持挂载（用 hidden 藏起来）：切走再切回时筛选、排序、
+  // 滚动位置和已加载的分页都还在（2026-12-04 用户要求记住页签状态）
+  const [attachmentsPinned, setAttachmentsPinned] = useState(false)
+  useEffect(() => {
+    if (attachmentsActive) setAttachmentsPinned(true)
+  }, [attachmentsActive])
+  const attachmentsMounted = attachmentsPinned || attachmentsActive
   const {
     state: syncState,
     error: syncError,
@@ -382,6 +392,47 @@ export default function App() {
     return list
   }, [items, folderId, activeLabel, live])
 
+  // 附件管理页的文件夹下拉：要覆盖所有账户（页面本来就是全账户汇总），
+  // 不能直接复用只装当前账户的 liveFolders（2026-12-04）
+  const [attachmentFolders, setAttachmentFolders] = useState<{
+    server: { id: string; label: string }[]
+    local: { id: string; label: string }[]
+  }>({ server: [], local: [] })
+  useEffect(() => {
+    if (!live) {
+      setAttachmentFolders({ server: [], local: [] })
+      return
+    }
+    let cancelled = false
+    mail.folders
+      .list()
+      .then((list) => {
+        if (cancelled) return
+        const enabled = list.filter((folder) => folder.enabled)
+        const toOption = (folder: Folder) => ({
+          id: folder.id,
+          // 多账户时服务端文件夹带上邮箱，避免两个「收件箱」分不清
+          label:
+            accounts.length > 1
+              ? `${folderDisplayLabel(folder)} · ${accounts.find((account) => account.id === folder.accountId)?.email ?? ""}`
+              : folderDisplayLabel(folder)
+        })
+        setAttachmentFolders({
+          server: enabled.filter((folder) => !folder.local).map(toOption),
+          local: enabled.filter((folder) => folder.local).map((folder) => ({
+            id: folder.id,
+            label: folderDisplayLabel(folder)
+          }))
+        })
+      })
+      .catch((error) => {
+        console.error("load attachment folder options failed", error)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [live, folderTick, accounts])
+
   // 搜索时列表数据换成跨文件夹的结果（2026-11-27 起没有「全部 / 未读 / 有附件」筛选页签，这一栏改成文档标签）
   const baseMessages = search.active ? search.results : folderMessages
   const visible = baseMessages
@@ -412,6 +463,9 @@ export default function App() {
   }, [])
   const switchFolder = useCallback(
     (next: string) => {
+      // 当前可能停在附件或邮件页签：点侧栏文件夹一律切回文件夹页签
+      // （即使点的就是当前文件夹，也要从附件页签退回来，2026-12-04 用户要求）
+      tabs.activate("folder")
       setActiveLabel(null)
       // 重复点同一个文件夹不再触发请求，否则骨架屏会永远停在那里
       if (next === folderId) return
@@ -425,7 +479,7 @@ export default function App() {
         window.setTimeout(() => setLoading(false), 180)
       }
     },
-    [live, folderId]
+    [live, folderId, tabs.activate]
   )
 
   // 选中后 1.5s 自动已读的定时器；用户手动「标为未读」时要能取消掉它
@@ -1061,7 +1115,9 @@ export default function App() {
       "ctrl+tab": () => cycleTab(1),
       "ctrl+shift+tab": () => cycleTab(-1),
       "ctrl+w": () => {
-        if (tabs.activeId !== "folder") tabs.close(tabs.activeId)
+        if (tabs.activeId === "folder") return
+        // 同页签 ×：只关页签，不动文件夹页签的列表选中项
+        tabs.close(tabs.activeId)
       },
       // 垃圾箱里 Delete 是永久删除，其余是移到垃圾箱；没有确认弹窗，靠回收站兜底
       backspace: ifList(() => deleteSelected()),
@@ -1161,15 +1217,17 @@ export default function App() {
     [items, search.results]
   )
 
-  const closeTab = useCallback((id: string) => {
-    tabs.close(id)
-  }, [])
+  // 页签切换/关闭只动页签自己：不能改列表的选中项，否则切回文件夹页签时
+  // 原来选中/在读的那封就被页签里的邮件顶掉了（2026-12-04 用户要求记住切换前的状态）
+  const closeTab = useCallback(
+    (id: string) => {
+      tabs.close(id)
+    },
+    [tabs.close]
+  )
 
   const activateTab = useCallback((id: string) => {
     tabs.activate(id)
-    if (id === "folder" || id === "attachments") return
-    setSelectedId(id)
-    setSelectedIds([id])
   }, [])
 
   /** 附件管理页「打开所属邮件」：按 id 取摘要（不读正文），直接开邮件页签。 */
@@ -1240,6 +1298,10 @@ export default function App() {
       bodyError={bodyError}
       onRetryBody={() => setBodyRetry((tick) => tick + 1)}
       darkBody={isDarkTheme(theme) && darkHtmlBody}
+      initialScrollTop={message ? (readerScrollRef.current.get(message.id) ?? 0) : 0}
+      onScrollTopChange={(top) => {
+        if (message) readerScrollRef.current.set(message.id, top)
+      }}
       onToggleStar={() => message && toggleStar(message.id)}
       onToggleUnread={() => message && markRead(message.id, false)}
       onSetRead={markRead}
@@ -1426,11 +1488,17 @@ export default function App() {
             onActivate={activateTab}
             onClose={closeTab}
           />
-          {tabs.activeId === "attachments" ? (
-            <div className="flex min-h-0 flex-1 flex-col">
-              <AttachmentsPage accounts={accounts} onOpenMessage={openMessageById} />
+          {attachmentsMounted ? (
+            <div className={cn("flex min-h-0 flex-1 flex-col", !attachmentsActive && "hidden")}>
+              <AttachmentsPage
+                active={attachmentsActive}
+                accounts={accounts}
+                folders={attachmentFolders}
+                onOpenMessage={openMessageById}
+              />
             </div>
-          ) : activeMessage ? (
+          ) : null}
+          {attachmentsActive ? null : activeMessage ? (
             <div className="flex min-h-0 flex-1">{readerFor(activeMessage, true)}</div>
           ) : (
             <div className="flex min-h-0 flex-1">

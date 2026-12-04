@@ -1,4 +1,4 @@
-import { Archive, EnvelopeSimple, GearSix, List, PencilSimple, Plus, Trash } from "@phosphor-icons/react"
+import { ClockCounterClockwise, EnvelopeSimple, GearSix, List, PencilSimple, Plus, Trash } from "@phosphor-icons/react"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -114,7 +114,7 @@ export function AccountMenu({
           disabled={!active || !onOpenArchive}
           className="text-[13px]"
         >
-          <Archive className="mr-2 size-3.5" />
+          <ClockCounterClockwise className="mr-2 size-3.5" />
           自动存档
         </DropdownMenuItem>
         <DropdownMenuItem

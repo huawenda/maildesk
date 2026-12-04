@@ -5,6 +5,7 @@ release/
 *.log
 .capture/
 .impeccable/
+.workbuddy/
 .env
 .DS_Store
 __pycache__/

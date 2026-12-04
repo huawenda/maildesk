@@ -1,0 +1,8 @@
+/** 实验分支的应用结构常量：只允许在这里出现 px。 */
+export const TITLEBAR_HEIGHT = 36
+export const TABBAR_HEIGHT = 44
+export const SIDEBAR_WIDTH = 220
+export const LIST_WIDTH = 380
+export const LIST_HEADER_HEIGHT = 28
+export const ROW_HEIGHT_COMPACT = 32
+export const ROW_HEIGHT_STANDARD = 56

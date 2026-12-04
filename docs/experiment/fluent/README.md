@@ -1,6 +1,6 @@
 # Fluent 前端实验：文档体系
 
-> 状态：文档阶段（未写代码）。实验分支尚未创建，`main` 保持原样。
+> 状态：M2 已完成（FluentProvider、浅深主题、三栏壳、页签、200 封虚拟列表与多选，全假数据）。`main` 未改动。
 > 目标不是替换现有产品，而是用 MailDesk 做一次「在成熟设计体系里严格实现」的训练。
 
 ## 1. 实验目标
@@ -64,6 +64,9 @@
 - [PR 检查清单](checklists/pr-review.md)
 - [验收清单](checklists/acceptance.md)
 - [偏离日志](logs/deviations.md)
+- [M0 记录](logs/m0.md)
+- [M1 记录](logs/m1.md)
+- [M2 记录](logs/m2.md)
 - [复盘模板](logs/retrospective.md)
 
 ## 6.1 八个维度与文档

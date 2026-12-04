@@ -19,6 +19,8 @@
     "package:dir": "npm run build && electron-builder --win --dir --config electron-builder.yml"
   },
   "dependencies": {
+    "@fluentui/react-components": "^9.75.3",
+    "@fluentui/react-icons": "^2.0.347",
     "@phosphor-icons/react": "^2.1.10",
     "@tanstack/react-virtual": "^3.14.26",
     "clsx": "^2.1.1",

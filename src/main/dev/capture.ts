@@ -43,6 +43,14 @@ export function runCapture(win: BrowserWindow, target: string): void {
           win.webContents.on("console-message", (_event, _level, message) => {
             console.log("renderer-log", message)
           })
+          const evalScript = process.env.MAILDESK_CAPTURE_EVAL
+          if (evalScript) {
+            const evaluated = await win.webContents
+              .executeJavaScript(evalScript)
+              .catch((error) => "error: " + String(error))
+            console.log("capture-eval", JSON.stringify(evaluated))
+            await new Promise((resolve) => setTimeout(resolve, 600))
+          }
           const nav = process.env.MAILDESK_CAPTURE_NAV
           if (nav) {
             await win.webContents

@@ -1,9 +1,10 @@
-import { useRef, type KeyboardEvent as ReactKeyboardEvent } from "react"
+import { useMemo, useRef, type KeyboardEvent as ReactKeyboardEvent } from "react"
 import { useVirtualizer } from "@tanstack/react-virtual"
 import { makeStyles, mergeClasses, tokens } from "@fluentui/react-components"
 import { StarFilled, AttachRegular } from "@fluentui/react-icons"
 import type { MockMessage } from "../../data/types"
 import { LIST_HEADER_HEIGHT, ROW_HEIGHT_STANDARD } from "../../layout"
+import { groupMessages } from "./grouping"
 
 const useStyles = makeStyles({
   root: {
@@ -138,8 +139,30 @@ const useStyles = makeStyles({
     justifyContent: "center",
     color: tokens.colorNeutralForeground3,
     fontSize: tokens.fontSizeBase200
+  },
+  groupRow: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    height: `${LIST_HEADER_HEIGHT}px`,
+    padding: `0 ${tokens.spacingHorizontalM}`,
+    backgroundColor: tokens.colorNeutralBackground2,
+    borderTop: `1px solid ${tokens.colorNeutralStroke2}`,
+    borderBottom: `1px solid ${tokens.colorNeutralStroke2}`,
+    color: tokens.colorNeutralForeground2,
+    fontSize: tokens.fontSizeBase100,
+    fontWeight: tokens.fontWeightSemibold
+  },
+  groupCount: {
+    color: tokens.colorNeutralForeground3,
+    fontWeight: tokens.fontWeightRegular,
+    fontVariantNumeric: "tabular-nums"
   }
 })
+
+type ListRow =
+  | { kind: "group"; key: string; label: string; count: number }
+  | { kind: "message"; message: MockMessage }
 
 export function MessageList({
   messages,
@@ -156,53 +179,78 @@ export function MessageList({
 }) {
   const styles = useStyles()
   const scrollRef = useRef<HTMLDivElement>(null)
+  const rows = useMemo(() => {
+    const next: ListRow[] = []
+    for (const group of groupMessages(messages)) {
+      next.push({ kind: "group", key: group.key, label: group.label, count: group.messages.length })
+      for (const message of group.messages) next.push({ kind: "message", message })
+    }
+    return next
+  }, [messages])
   const virtualizer = useVirtualizer({
-    count: messages.length,
+    count: rows.length,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => ROW_HEIGHT_STANDARD,
+    estimateSize: (index) =>
+      rows[index]?.kind === "group" ? LIST_HEADER_HEIGHT : ROW_HEIGHT_STANDARD,
     overscan: 12
   })
   const selectedSet = new Set(selectedIds)
   // 漫游 tabIndex：列表整体只占一个 Tab 停靠点，进入后用方向键 / J/K 移动
   const activeRowId = messages.some((message) => message.id === selectedId)
     ? selectedId
-    : (messages[0]?.id ?? null)
+    : (rows.find((row) => row.kind === "message")?.message.id ?? null)
+
+  const firstMessageRow = rows.findIndex((row) => row.kind === "message")
+  const lastMessageRow = rows.reduce(
+    (last, row, index) => (row.kind === "message" ? index : last),
+    -1
+  )
+  const nextMessageRow = (from: number, direction: 1 | -1) => {
+    let index = from + direction
+    while (index >= 0 && index < rows.length) {
+      if (rows[index].kind === "message") return index
+      index += direction
+    }
+    return from
+  }
 
   const focusRow = (index: number) => {
-    const target = messages[index]
-    if (!target) return
+    const row = rows[index]
+    if (!row || row.kind !== "message") return
     virtualizer.scrollToIndex(index, { align: "auto" })
     // 虚拟列表下一帧才会渲染目标行，等两帧再聚焦
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
         scrollRef.current
-          ?.querySelector<HTMLButtonElement>(`[data-message-id="${target.id}"]`)
+          ?.querySelector<HTMLButtonElement>(`[data-message-id="${row.message.id}"]`)
           ?.focus()
       })
     })
   }
 
   const moveSelection = (index: number) => {
-    const target = messages[index]
-    if (!target) return
-    onSelect(target.id, false, false)
+    const row = rows[index]
+    if (!row || row.kind !== "message") return
+    onSelect(row.message.id, false, false)
     focusRow(index)
   }
 
   const onRowKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>, index: number) => {
     if (event.altKey || event.ctrlKey || event.metaKey) return
+    const row = rows[index]
+    if (!row || row.kind !== "message") return
     let next: number | null = null
     if (event.key === "ArrowDown" || event.key === "j" || event.key === "J") {
-      next = Math.min(messages.length - 1, index + 1)
+      next = nextMessageRow(index, 1)
     } else if (event.key === "ArrowUp" || event.key === "k" || event.key === "K") {
-      next = Math.max(0, index - 1)
+      next = nextMessageRow(index, -1)
     } else if (event.key === "Home") {
-      next = 0
+      next = firstMessageRow
     } else if (event.key === "End") {
-      next = messages.length - 1
+      next = lastMessageRow
     } else if (event.key === "Enter") {
       event.preventDefault()
-      onOpenTab(messages[index].id)
+      onOpenTab(row.message.id)
       return
     }
     if (next === null) return
@@ -229,8 +277,23 @@ export function MessageList({
         ) : (
           <div className={styles.inner} style={{ height: virtualizer.getTotalSize() }}>
             {virtualizer.getVirtualItems().map((virtualRow) => {
-              const message = messages[virtualRow.index]
-              if (!message) return null
+              const row = rows[virtualRow.index]
+              if (!row) return null
+              if (row.kind === "group") {
+                return (
+                  <div
+                    key={`group-${row.key}`}
+                    className={styles.rowSlot}
+                    style={{ transform: `translateY(${virtualRow.start}px)` }}
+                  >
+                    <div className={styles.groupRow} role="presentation">
+                      <span>{row.label}</span>
+                      <span className={styles.groupCount}>{row.count} 封</span>
+                    </div>
+                  </div>
+                )
+              }
+              const message = row.message
               const selected = selectedSet.has(message.id)
               return (
                 <div

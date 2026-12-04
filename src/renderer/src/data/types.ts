@@ -53,6 +53,8 @@ export interface MockMessage {
   snippet: string
   /** 展示用时间文本；M0 不接真实时间格式 */
   time: string
+  /** 排序 / 日期分组用的 ISO 时间 */
+  sentAt: string
   size: string
   unread: boolean
   starred: boolean

@@ -107,7 +107,10 @@ export function FluentApp() {
   }, [fitWidth])
 
   const folderMessages = useMemo(
-    () => messages.filter((message) => message.folderId === folderId),
+    () =>
+      messages
+        .filter((message) => message.folderId === folderId)
+        .sort((a, b) => Date.parse(b.sentAt) - Date.parse(a.sentAt)),
     [messages, folderId]
   )
   const selected = messages.find((message) => message.id === selectedId) ?? null

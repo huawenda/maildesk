@@ -155,6 +155,21 @@ describe("listAttachments", () => {
     expect(page.items.map((item) => item.id)).toEqual(["a-3", "a-1"])
   })
 
+  it("id 集合过滤（「下载中」筛选）：命中、未命中、空集合不查库，可与状态筛选叠加", () => {
+    const byIds = (ids: string[], patch: Partial<Parameters<typeof listAttachments>[0]> = {}) =>
+      listAttachments({ offset: 0, limit: 50, ...patch }, ids)
+    expect(byIds(["a-1", "a-3"]).items.map((item) => item.id)).toEqual(["a-3", "a-1"])
+    expect(byIds(["a-1", "a-3"]).total).toBe(2)
+    expect(byIds(["nope"]).items).toEqual([])
+    expect(byIds(["nope"]).total).toBe(0)
+    expect(byIds([]).items).toEqual([])
+    expect(byIds([]).total).toBe(0)
+    // a-1 有缓存标记、a-2 没有：与 downloaded 叠加后只剩 a-1
+    expect(byIds(["a-1", "a-2"], { status: "downloaded" }).items.map((item) => item.id)).toEqual(["a-1"])
+    // 隐藏文件夹里的附件即使 id 命中也不返回
+    expect(byIds(["a-hidden"]).items).toEqual([])
+  })
+
   it("缓存标记可写可清", () => {
     setAttachmentCached("a-2", 1_700_000_400_000)
     expect(list({ status: "downloaded" }).total).toBe(3)

@@ -3,6 +3,8 @@
 > 状态：已实现（2026-11-30，v1）；第 11 节 5 项决定均已落地。行为口径以 `docs/PRD.md` FR-09 为准，
 > 同步/缓存细节见 `docs/sync.md` §7.1 / §13，迁移与表结构见 `docs/data-model.md`。
 > 涉及同步/缓存的部分同步更新 `docs/sync.md`，涉及列与迁移的部分更新 `docs/data-model.md`。
+> 2026-12-04：标题栏下载浮层下线（入口与 `DownloadsPopover` 组件删除），本页面新增「下载中」状态筛选，
+> 成为查看进行中传输的唯一入口；主进程下载管理器与 `attachments:downloads / clear-downloads / reveal` 通道保留。
 
 ## 1. 目标与范围
 
@@ -59,7 +61,7 @@
 ```
 ┌ 页签栏（不变） ───────────────────────────────────────────────┐
 ├ 工具条 h-11 ────────────────────────────────────────────────┤
-│ [🔍 搜索文件名/主题/发件人]  [全部|已下载|未下载]  [账户 ▾]  [刷新] │
+│ [🔍 搜索文件名/主题/发件人]  [全部|已下载|下载中|未下载]  [账户 ▾]  [刷新] │
 ├ 表头 h-7 ───────────────────────────────────────────────────┤
 │ 文件名            大小   状态    所属邮件          文件夹  时间  │
 ├ 行 h-11（虚拟滚动）──────────────────────────────────────────┤
@@ -107,19 +109,18 @@
 优先级：进行中（`downloading` > `prefetching`）> 已保存 / 已缓存 > 失败 > 未下载。
 取消（`canceled`）按未下载处理；有缓存时仍显示已下载。
 
-### 2.5 三个入口的职责与同步
+### 2.5 两个入口的职责与同步
 
 主进程是唯一状态源：`attachments:state`（状态）、`attachments:progress`（进度）、
 `attachments:downloads`（进行中 + 手动下载历史快照），DB 的 `attachment.cached_at` / `local_path`
-是持久状态。三处 UI 只做投影，不各自维护状态机：
+是持久状态。两处 UI 只做投影，不各自维护状态机（标题栏下载浮层 2026-12-04 下线）：
 
 | 入口 | 职责 | 显示 | 操作 |
 | --- | --- | --- | --- |
 | 正文附件 chips | 当前邮件的单个附件 | 未下载 / 自动下载中 N% / 下载中 N% / 已下载 / 已保存 / 失败 | 双击打开（必要时先下载）、右键保存 / 保存全部 |
-| 标题栏下载浮层 | 本次运行的全部传输活动 | 进行中（自动 + 手动，带百分比；手动可取消）+ 最近 20 条**手动**下载记录 | 取消手动下载、打开已保存文件所在文件夹、清除手动历史 |
-| 附件管理页 | 全账户附图库 | 持久缓存状态 + 实时预取/下载进度 + 失败 | 下载 / 取消 / 打开 / 定位 / 复制路径 / 打开所属邮件 |
+| 附件管理页 | 全账户附图库 | 持久缓存状态 + 实时预取/下载进度 + 失败；「下载中」筛选集中看进行中的传输 | 下载 / 取消 / 打开 / 定位 / 复制路径 / 打开所属邮件 |
 
-自动预取只出现在「进行中」，完成/失败不进入浮层历史；它通过 `cached` / `error` 事件同步到
+自动预取只出现在「进行中」，完成/失败不进入下载历史；它通过 `cached` / `error` 事件同步到
 正文 chips 与附件管理页。打开邮件不再触发预取。
 
 - 「自动下载中」是**进行中**的状态，不是「符合条件但还没下」。收到新邮件（初次同步完成后）
@@ -162,6 +163,7 @@ WHERE f.enabled = 1
   -- q：a.filename / m.subject / m.from_name / m.from_addr 四列 LIKE（转义 % _ \）
   -- status=downloaded：a.cached_at IS NOT NULL OR a.local_path IS NOT NULL
   -- status=missing：a.cached_at IS NULL AND a.local_path IS NULL
+  -- status=downloading：不落库，主进程把下载管理器里进行中的附件 id 集合传进来（a.id IN (…)，空集合直接返回空页）
   -- accountId：可选
 ORDER BY <sort> <dir>, a.id
 LIMIT ? OFFSET ?
@@ -199,7 +201,7 @@ export interface AttachmentListItem {
   localPath: string | null
 }
 
-export type AttachmentListStatus = "all" | "downloaded" | "missing"
+export type AttachmentListStatus = "all" | "downloaded" | "downloading" | "missing"
 
 export interface AttachmentListQuery {
   q?: string
@@ -282,6 +284,9 @@ onState(cb: (event: AttachmentStateEvent) => void): () => void
 
 `manager.ts` 暴露 `listAttachments(query)`：
 
+0. `status === "downloading"` 时先取下载管理器里进行中的附件 id（`downloading` + `prefetching`），
+   作为 id 集合传给 `db/attachments.ts`（空集合直接返回 `{ items: [], total: 0 }`，不查库）；
+   其余筛选（搜索 / 账户 / 启用文件夹）照常与 id 集合取交集；
 1. 调 `db/attachments.ts` 查一页；
 2. 对 `cachedAt` 非空的行做一次 `cachedFile(cachePath)` 校验（并发上限 20），失效的行清标记并按未下载返回；
 3. 对 `localPath` 非空的行做一次 `access` 校验，失效就当没有保存副本（可选顺手清列）；
@@ -332,7 +337,9 @@ onState(cb: (event: AttachmentStateEvent) => void): () => void
 - 表格用 `@tanstack/react-virtual`（项目已有依赖），行高固定 44px；滚动容器挂 `OverlayScrollbar`。
 - 工具条控件复用：
   - 搜索 `<Input>`（`h-8`，左侧放大镜图标）；
-  - 状态 `<ToggleGroup size="sm">`（全部 / 已下载 / 未下载）；
+  - 状态 `<ToggleGroup size="sm">`（全部 / 已下载 / 下载中 / 未下载）；「下载中」筛选下订阅
+    `attachments.onState` / `attachments.onDownloads`，**进行中 id 集合的签名变化时**防抖 300ms 重查第一页
+    （进度事件不改签名，不会反复重查）；
   - 账户 `<Select>`（全部账户 + 每个账户邮箱）；
   - 刷新 `<button>`（`ArrowsClockwise`，旋转 300ms）。
 - 行操作按钮 `size-7`、`hover:bg-foreground/10`（与标题栏控件同口径），不抢文件名宽度。
@@ -389,12 +396,14 @@ onState(cb: (event: AttachmentStateEvent) => void): () => void
 
 - 迁移 v11 后旧库能打开、`cached_at` 为空；重复打开不重复迁移。
 - `listAttachments`：状态筛选、账户筛选、文件名/主题/发件人中文搜索、LIKE 转义（`%` `_`）、排序与分页边界。
+- `listAttachments` 的 id 集合过滤：命中 / 未命中 / 空集合（空集合不查库直接返回空页）、与状态筛选叠加。
 - `setAttachmentCached` / `clearAttachmentCached`；`prune` 返回的 id 能清标记。
 - 只返回启用文件夹的附件。
 
 **手测**
 
 - 一封多附件：逐个下载 → 状态切换、进度、取消；
+- 「下载中」筛选：下载/预取开始时行出现、结束（成功/失败/取消）时行消失；没有进行中的传输时显示「没有匹配的附件」；
 - 打开邮件不再触发预取（2026-12-01）；初次同步完成后再收到一封带附件的新邮件 → 不打开也会自动下载，附件页状态从「自动下载中」变「已下载」；
   首次同步的历史邮件不触发自动下载；
 - 已下载 → 「在文件夹中显示」定位到缓存文件；另存为后再看路径变成保存位置；

@@ -360,11 +360,18 @@ export async function downloadAttachment(
 /**
  * 附件管理页：分页查询 + 缓存文件校验。
  * `cached_at` 只是标记，LRU 或外部删除会让文件消失；发现文件不在就顺手清标记，页面显示未下载。
+ * `status = "downloading"` 时额外按下载管理器里进行中的附件 id 过滤（内存状态，不落库）。
  */
 export async function listAttachments(
   query: AttachmentListQuery
 ): Promise<{ items: AttachmentListItem[]; total: number }> {
-  const page = queryAttachments(query)
+  const activeIds =
+    query.status === "downloading"
+      ? listAttachmentDownloads()
+          .filter((task) => task.status === "downloading" || task.status === "prefetching")
+          .map((task) => task.attachmentId)
+      : undefined
+  const page = queryAttachments(query, activeIds)
   const items = await Promise.all(
     page.items.map(async (item) => {
       let cachedAt = item.cachedAt

@@ -45,7 +45,10 @@ function escapeLike(value: string): string {
   return value.replace(/[\\%_]/g, "\\$&")
 }
 
-function buildWhere(query: AttachmentListQuery): { sql: string; params: (string | number)[] } {
+function buildWhere(
+  query: AttachmentListQuery,
+  ids?: string[]
+): { sql: string; params: (string | number)[] } {
   const filters = ["f.enabled = 1"]
   const params: (string | number)[] = []
 
@@ -68,6 +71,13 @@ function buildWhere(query: AttachmentListQuery): { sql: string; params: (string 
   if (query.accountId) {
     filters.push("acc.id = ?")
     params.push(query.accountId)
+  }
+
+  // 「下载中」不落库：主进程把下载管理器里进行中的附件 id 传进来，与其余筛选取交集。
+  // 集合很小（并发下载个位数），不需要分批 IN。
+  if (ids) {
+    filters.push(`a.id IN (${ids.map(() => "?").join(", ")})`)
+    params.push(...ids)
   }
 
   return { sql: filters.join(" AND "), params }
@@ -94,12 +104,20 @@ function toItem(row: AttachmentRow): AttachmentListItem {
   }
 }
 
-/** 一页附件 + 总量；同一段 WHERE 同时给 COUNT 与列表，避免两套筛选慢慢漂掉。 */
-export function listAttachments(query: AttachmentListQuery): {
+/**
+ * 一页附件 + 总量；同一段 WHERE 同时给 COUNT 与列表，避免两套筛选慢慢漂掉。
+ * `ids` 给「下载中」筛选用：进行中的传输只在主进程内存里，库里没有对应列；
+ * 传空数组表示「当前没有进行中的下载」，直接返回空页，不查库。
+ */
+export function listAttachments(
+  query: AttachmentListQuery,
+  ids?: string[]
+): {
   items: AttachmentListItem[]
   total: number
 } {
-  const where = buildWhere(query)
+  if (ids && ids.length === 0) return { items: [], total: 0 }
+  const where = buildWhere(query, ids)
   const totalRow = get<{ n: number }>(
     `SELECT COUNT(*) AS n ${JOINS} WHERE ${where.sql}`,
     ...where.params

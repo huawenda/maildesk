@@ -122,8 +122,8 @@ components:
     backgroundColor: "{colors.background}"
     textColor: "{colors.muted-foreground}"
     height: "{spacing.titlebar}"
-    layout: "☰ 账户菜单 · 侧栏开关 · 列表视图 · [搜索胶囊居中] · 下载 · 窗口三键"
-    note: 自绘标题栏（frame:false），整条同色、无下边框；中间留白即拖动区。侧栏收起且同步中/出错时，在下载键左侧显示 28px 状态键（2026-12-03）
+    layout: "☰ 账户菜单 · 侧栏开关 · 列表视图 · [搜索胶囊居中] · 深浅切换 · 窗口三键"
+    note: 自绘标题栏（frame:false），整条同色、无下边框；中间留白即拖动区。侧栏收起且同步中/出错时，在深浅切换键左侧显示 28px 状态键（2026-12-03；2026-12-04 起标题栏不再有下载键）
   titlebar-icon-button:
     backgroundColor: transparent
     textColor: "{colors.muted-foreground}"

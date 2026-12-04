@@ -50,9 +50,10 @@ const attachmentIcons = {
 const GRID =
   "grid grid-cols-[minmax(200px,1.6fr)_80px_130px_minmax(160px,1.3fr)_110px_130px] items-center gap-3 px-4"
 
-const STATUS_ITEMS: { value: "all" | "downloaded" | "missing"; label: string }[] = [
+const STATUS_ITEMS: { value: "all" | "downloaded" | "downloading" | "missing"; label: string }[] = [
   { value: "all", label: "全部" },
   { value: "downloaded", label: "已下载" },
+  { value: "downloading", label: "下载中" },
   { value: "missing", label: "未下载" }
 ]
 

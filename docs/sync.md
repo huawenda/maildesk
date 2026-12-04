@@ -259,16 +259,16 @@ Manager (单例)
     按**单个附件**判断，超过就跳过，不是按整封邮件体积；服务器单附件最大 40 MB，
     所以「无上限」实际等同 40 MB。手动保存 / 打开 / 预览不受这两项限制。
   预取与手动下载共用 `download()`，但预取静默：不进下载管理器；进度仍会以
-  `source: "prefetch"` 推 `attachments:progress`；三处 UI 都按同一 `source` 与状态渲染（进行中的自动下载在浮层也会出现，完成不留历史）。
+  `source: "prefetch"` 推 `attachments:progress`；两处 UI（正文 chips、附件管理页）都按同一 `source` 与状态渲染（进行中的自动下载在附件页「下载中」筛选里也能看到，完成后从筛选里消失）。
 - **缓存标记**：`download()` 命中缓存或 `streamToFile` 成功后写 `attachment.cached_at`；
   `pruneAttachmentCache()` 返回被删附件 id，调用方清标记；列表查询还会用 `cachedFile()` 懒校验。
   状态事件（`attachments:state`）在开始与结束时广播 `prefetching / downloading / cached / error`。
-  预取进度也以 `source: "prefetch"` 广播；自动预取在进行中会出现在下载浮层，完成后不保留历史。
+  预取进度也以 `source: "prefetch"` 广播；自动预取在进行中会出现在下载管理器快照与附件页「下载中」筛选里，完成后不保留历史。
 - **统一状态（2026-12-01）**：`attachments:state` 在开始/结束时广播
   `prefetching / downloading / cached / error / canceled`，并带 `source`（manual / prefetch）与失败原因；
   `attachments:progress` 也带 `source`。下载管理器快照（`attachments:downloads`）=
   **进行中（自动 + 手动）** + 最近 20 条**手动**下载历史；自动预取完成/失败不留在历史里，只把进行中条目移出。
-  正文 chips、标题栏浮层、附件管理页都只订阅这组事件与 `attachment.cached_at`，不各自维护状态机。
+  正文 chips 与附件管理页都只订阅这组事件与 `attachment.cached_at`，不各自维护状态机。
 - **断流重试**（2026-11-30）：附件下载整段重试，最多 5 次（1s、2s、4s、8s 退避）。
   `socket / timeout / closed / stalled` 这类瞬时错误会重下整段（IMAP part 没有简单的断点续传；
   速度让位于稳定），重试前把进度回到 0 并重新 `ensureConnected` + 取可用 worker 连接；
@@ -609,3 +609,4 @@ FTS5 的触发器挂在 `message` 的 INSERT/DELETE/UPDATE 上；删文件夹必
 | 2026-12-02 | 侧栏「清空文件夹」改为移到已删除：新增 `trashAllFolder`（整箱 `moveMessages` 到垃圾箱，可恢复）与 `folders:trash-all`；`folders:empty` 保留为邮箱管理页的永久删除 |
 | 2026-12-02 | 新增复制：`messages:copy` / `manager.copyMessages`，本地复制行 + 附件缓存、服务端 COPY、本地→服务端 APPEND 后建镜像；右键「移动到…」改为 移动/复制 两项 + 目标文件夹弹窗 |
 | 2026-12-03 | 服务器健康诊断下线：删除 `net/diagnostics.ts`、`ServerDiagnosticsDialog`、`diagnostics:run / cancel / progress / copy` 通道与 `Diagnostic*` 类型，设置 → 同步不再有入口；`docs/diagnostics.md` 仅作历史记录保留 |
+| 2026-12-04 | 标题栏下载浮层下线（渲染层删除 `DownloadsPopover` 与标题栏触发键），主进程下载管理器与 `attachments:downloads / clear-downloads / reveal` 通道保留。附件管理页新增「下载中」筛选：`manager.listAttachments` 在 `status = "downloading"` 时把进行中（`downloading` + `prefetching`）的附件 id 集合传给 `db/attachments.ts` 与库内行取交集，空集合不查库直接返回空页 |

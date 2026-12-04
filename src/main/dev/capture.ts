@@ -77,16 +77,6 @@ export function runCapture(win: BrowserWindow, target: string): void {
               .catch(() => null)
             console.log("capture-listscroll", JSON.stringify(bottom))
           }
-          if (process.env.MAILDESK_CAPTURE_DOWNLOADS) {
-            // 打开标题栏的「下载管理」浮层（排查浮层内的 ResizeObserver 循环用）
-            const opened = await win.webContents
-              .executeJavaScript(
-                "(() => { const el = document.querySelector('button[title=\"下载管理\"]'); if (!el) return false; el.click(); return true })()"
-              )
-              .catch(() => false)
-            console.log("capture-downloads", JSON.stringify(opened))
-            await new Promise((resolve) => setTimeout(resolve, 800))
-          }
           if (process.env.MAILDESK_CAPTURE_SELECT) {
             const row = Number(process.env.MAILDESK_CAPTURE_ROW ?? "0")
             await win.webContents

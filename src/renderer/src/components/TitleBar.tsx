@@ -6,7 +6,6 @@ import { mail } from "@/lib/ipc"
 import { isDarkTheme } from "@/lib/theme"
 import { cn } from "@/lib/utils"
 import { AccountMenu } from "@/components/AccountMenu"
-import { DownloadsPopover } from "@/components/DownloadsPopover"
 import { TitleBarSearch, type SearchScope } from "@/components/TitleBarSearch"
 
 const CONTROL =
@@ -76,7 +75,7 @@ interface TitleBarProps {
   searchFocusToken: number
   density: Density
   onDensityChange: (density: Density) => void
-  /** 界面主题；标题栏下载键右侧的深浅切换按钮直接改这一项 */
+  /** 界面主题；标题栏窗口三键左侧的深浅切换按钮直接改这一项 */
   theme: ThemeName
   /** 一键切换时落到哪个浅色 / 深色主题（设置 → 外观 → 主题 可改） */
   lightTheme: LightThemeName
@@ -119,7 +118,7 @@ export function TitleBar({
   onOpenSyncStatus
 }: TitleBarProps) {
   const [maximized, setMaximized] = useState(false)
-  // 标题栏里任何浮层（☰ 账户、搜索范围、视图、下载）开着时，整条标题栏临时退出拖动区：
+  // 标题栏里任何浮层（☰ 账户、搜索范围）开着时，整条标题栏临时退出拖动区：
   // 拖动区上的按下被系统拿去拖窗口，页面收不到 pointerdown，浮层就点标题栏关不掉（用户实测）。
   const [openLayer, setOpenLayer] = useState<string | null>(null)
   const layerOnOpenChange = (id: string) => (open: boolean) =>
@@ -198,8 +197,6 @@ export function TitleBar({
             )}
           </button>
         ) : null}
-
-        <DownloadsPopover triggerClassName={ICON_BUTTON} onOpenChange={layerOnOpenChange("downloads")} />
 
         <button
           type="button"

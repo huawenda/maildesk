@@ -196,6 +196,70 @@ export function useAttachments() {
     }
   }, [load])
 
+  // 「下载中」筛选的集合在主进程内存里：传输开始/结束都要重查一次，否则行不会进出列表。
+  // 只在「进行中 id 集合」变化时重查——进度事件每秒推 5 次，签名不变就不会触发。
+  const statusRef = useRef(status)
+  statusRef.current = status
+  const loadRef = useRef(load)
+  loadRef.current = load
+  useEffect(() => {
+    const active = new Map<string, string>()
+    let signature = ""
+    let timer: number | null = null
+
+    const sync = () => {
+      const next = [...active.entries()]
+        .sort((a, b) => a[0].localeCompare(b[0]))
+        .map(([id, state]) => `${id}:${state}`)
+        .join(",")
+      if (next === signature) return
+      signature = next
+      if (statusRef.current !== "downloading") return
+      if (timer !== null) window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        timer = null
+        void loadRef.current(0, true)
+      }, 300)
+    }
+
+    const offState = mail.attachments.onState((event) => {
+      if (event.status === "prefetching" || event.status === "downloading") {
+        active.set(event.attachmentId, event.status)
+      } else {
+        active.delete(event.attachmentId)
+      }
+      sync()
+    })
+    const offDownloads = mail.attachments.onDownloads((tasks) => {
+      for (const task of tasks) {
+        if (task.status === "downloading" || task.status === "prefetching") {
+          active.set(task.attachmentId, task.status)
+        } else {
+          active.delete(task.attachmentId)
+        }
+      }
+      sync()
+    })
+    // 页面挂载时可能已经有自动预取在跑：先吃一次快照，把签名建起来
+    void mail.attachments
+      .downloads()
+      .then((tasks) => {
+        for (const task of tasks) {
+          if (task.status === "downloading" || task.status === "prefetching") {
+            active.set(task.attachmentId, task.status)
+          }
+        }
+        sync()
+      })
+      .catch(() => undefined)
+
+    return () => {
+      offState()
+      offDownloads()
+      if (timer !== null) window.clearTimeout(timer)
+    }
+  }, [])
+
   const setFilter = useCallback((next: Partial<{ status: AttachmentListStatus; accountId: string }>) => {
     if (next.status !== undefined) setStatus(next.status)
     if (next.accountId !== undefined) setAccountId(next.accountId)

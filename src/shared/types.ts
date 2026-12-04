@@ -127,7 +127,7 @@ export interface AttachmentListItem {
   localPath: string | null
 }
 
-export type AttachmentListStatus = "all" | "downloaded" | "missing"
+export type AttachmentListStatus = "all" | "downloaded" | "downloading" | "missing"
 
 export interface AttachmentListQuery {
   q?: string

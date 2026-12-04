@@ -21,7 +21,7 @@ npm run typecheck                          # node + web 两侧
 | `src/main/sync/attachment-tail.test.ts` | 附件「数据收完但流不结束」的收尾判定（大小误差 ≤4、字节超出/未知时不收尾） |
 | `src/main/db/migrations.test.ts` | `user_version` 与 `MIGRATIONS.length` 一致、FTS 触发器存在、事务回滚与提交 |
 | `src/main/db/search.test.ts` | LIKE 的 `%` / `_` 按字面量、中文子串命中、收件人含 cc、时间倒序 |
-| `src/main/db/folder-usage.test.ts` | 邮箱管理统计：HTML 优先不重复计纯文本、UTF-8 字节、无正文按「整封 − 附件」估算、只统计指定账户 |
+| `src/main/db/folder-usage.test.ts` | 邮箱管理统计：HTML 优先不重复计纯文本、UTF-8 字节、无正文按「整封 − 附件」估算、附件尺寸叠加（本体 + 附件）、只统计指定账户 |
 | `src/main/db/archive.test.ts` | 自动存档：候选筛选（已读 / 非星标 / 年龄 / 范围 / 已归档排除 / limit）、预览待下载附件、规则默认值与钳制、归档搬进本地收件箱、UIDVALIDITY 重置保留归档行、复制邮件生成新行 |
 | `src/main/db/local-folders.test.ts` | MailDesk 本地账户：迁移自带收件箱/已发送、新建文件夹落库排序、同名复用、重命名与重名拒绝、删除连同邮件、默认文件夹不可改名/删除 |
 | `src/main/db/attachments.test.ts` | 附件管理查询：只含启用文件夹、状态筛选、中文/`%` 搜索、分页与缓存标记 |

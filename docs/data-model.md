@@ -116,3 +116,4 @@
 | v12 | `message.archived_at`：本地归档时间。归档=正文与附件先落本地、再删服务器副本；非空的行不参与对账删除，附件缓存不参与 LRU。`idx_message_archived` 支撑候选查询 |
 | v13 | `account.kind`（`imap` / `local`）与 `folder.local`：建隐藏的 MailDesk 本地账户 `maildesk-local`，固定收件箱 / 已发送两个本地文件夹；归档邮件搬进本地收件箱，本地文件夹不参与同步与对账 |
 | — | 2026-11-29 | 无 schema 变更：`listMessages` / `searchMessages` 改用 `SUMMARY_COLUMNS` 只取摘要列，不再 `SELECT *` 读整段 `body_html`（切文件夹提速） |
+| — | 2026-12-04 | 无 schema 变更：`folderUsage`（邮箱管理）体积口径改为「邮件本体 + 附件」——`LEFT JOIN` 聚合每封邮件的 `attachment.size`（`size IS NOT NULL`）后与本体字节相加；本体口径不变（有缓存正文取 `body_html` / `body_text` 的 UTF-8 字节，无缓存按 `RFC822.SIZE − 附件` 估算） |

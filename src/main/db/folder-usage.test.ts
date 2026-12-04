@@ -56,15 +56,19 @@ beforeAll(() => {
   saveIncoming("plain", [message(3)])
   saveIncoming("foreign", [message(4)])
 
-  // 1：有 HTML 取 HTML 字节（中文 3 字节/字），不把纯文本重复计入
+  // 1：有 HTML 取 HTML 字节（中文 3 字节/字），不把纯文本重复计入；附件尺寸另外叠加
   run("UPDATE message SET body_text = ?, body_html = ? WHERE folder_id = ? AND uid = 1", "一二三四五", "你好", "inbox")
-  // 2：没缓存正文：按「整封 − 附件」估算
+  run(
+    "INSERT INTO attachment (id, message_id, filename, size) SELECT 'att-0', id, 'b.bin', 200 FROM message WHERE folder_id = ? AND uid = 1",
+    "inbox"
+  )
+  // 2：没缓存正文：本体按「整封 − 附件」估算，再加上附件就是整封大小
   run("UPDATE message SET size = 1000 WHERE folder_id = ? AND uid = 2", "inbox")
   run(
     "INSERT INTO attachment (id, message_id, filename, size) SELECT 'att-1', id, 'a.bin', 400 FROM message WHERE folder_id = ? AND uid = 2",
     "inbox"
   )
-  // 3：只有纯文本
+  // 3：只有纯文本，没有附件
   run("UPDATE message SET body_text = ? WHERE folder_id = ? AND uid = 3", "abc", "plain")
 })
 
@@ -74,11 +78,12 @@ afterAll(() => {
 })
 
 describe("folderUsage", () => {
-  it("按文件夹统计数量与正文体积", () => {
+  it("按文件夹统计数量与「邮件本体 + 附件」体积", () => {
     const rows = folderUsage(ACCOUNT)
     const inbox = rows.find((row) => row.folderId === "inbox")
     const plain = rows.find((row) => row.folderId === "plain")
-    expect(inbox).toEqual({ folderId: "inbox", count: 2, bytes: 6 + 600 })
+    // 1：HTML 6 字节 + 附件 200；2：本体 600（1000 − 400）+ 附件 400 = 整封 1000
+    expect(inbox).toEqual({ folderId: "inbox", count: 2, bytes: 6 + 200 + 1000 })
     expect(plain).toEqual({ folderId: "plain", count: 1, bytes: 3 })
   })
 

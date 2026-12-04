@@ -501,11 +501,12 @@ export function countFolder(folderId: string): { total: number; unread: number }
 }
 
 /**
- * 邮箱管理：按文件夹统计本地邮件数与「邮件本身」体积。
+ * 邮箱管理：按文件夹统计本地邮件数与「邮件本体 + 附件」体积（2026-12-04 用户要求含附件）。
  *
- * 体积不算附件：有缓存的正文时取正文列的实际字节数（有 HTML 取 HTML，否则取纯文本，
+ * 本体：有缓存的正文时取正文列的实际字节数（有 HTML 取 HTML，否则取纯文本，
  * 不把同一封的 plain/html 两份相加）；正文还没缓存（新同步、尚未预下载）时退回
  * `RFC822.SIZE − 附件解码尺寸` 估算，避免整箱显示 0 B。
+ * 附件：按 `attachment.size`（服务器声明的解码尺寸）逐封求和后叠加，与本地是否已缓存无关。
  * `length(CAST(x AS BLOB))` 按 UTF-8 字节算，和磁盘占用一致（纯 `length()` 会返回字符数）。
  */
 export function folderUsage(accountId: string): FolderUsage[] {
@@ -513,16 +514,20 @@ export function folderUsage(accountId: string): FolderUsage[] {
     `SELECT m.folder_id AS folder_id,
             COUNT(*) AS count,
             COALESCE(SUM(
-              CASE
+              (CASE
                 WHEN m.body_html IS NOT NULL THEN length(CAST(m.body_html AS BLOB))
                 WHEN m.body_text IS NOT NULL THEN length(CAST(m.body_text AS BLOB))
-                ELSE MAX(0, COALESCE(m.size, 0) - COALESCE((
-                  SELECT SUM(a.size) FROM attachment a WHERE a.message_id = m.id AND a.size IS NOT NULL
-                ), 0))
-              END
+                ELSE MAX(0, COALESCE(m.size, 0) - COALESCE(att.bytes, 0))
+              END) + COALESCE(att.bytes, 0)
             ), 0) AS bytes
      FROM message m
      JOIN folder f ON f.id = m.folder_id
+     LEFT JOIN (
+       SELECT message_id, SUM(size) AS bytes
+       FROM attachment
+       WHERE size IS NOT NULL
+       GROUP BY message_id
+     ) att ON att.message_id = m.id
      WHERE f.account_id = ?
      GROUP BY m.folder_id`,
     accountId

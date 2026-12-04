@@ -36,8 +36,9 @@ interface MailboxManageDialogProps {
 }
 
 /**
- * 邮箱管理：按文件夹列出本地邮件数与正文体积（不含附件），并支持一键清空某个文件夹。
- * 体积只统计正文列（有 HTML 取 HTML、否则纯文本），正文未缓存时按「整封 − 附件」估算。
+ * 邮箱管理：按文件夹列出本地邮件数与体积（邮件本体 + 附件），并支持一键清空某个文件夹。
+ * 本体只统计正文列（有 HTML 取 HTML、否则纯文本），正文未缓存时按「整封 − 附件」估算；
+ * 附件按服务器声明的解码尺寸叠加，与本地是否已缓存无关。
  */
 export function MailboxManageDialog({
   open,
@@ -162,7 +163,7 @@ export function MailboxManageDialog({
           <span className="truncate">
             共 {folderCount} 个文件夹 · {totalCount} 封邮件
           </span>
-          <span className="shrink-0 tabular-nums">正文合计 {formatSize(totalBytes)}</span>
+          <span className="shrink-0 tabular-nums">总体积 {formatSize(totalBytes)}</span>
         </div>
 
         <div className="relative flex min-h-0 flex-1 flex-col">
@@ -251,7 +252,7 @@ export function MailboxManageDialog({
 
         <div className="flex shrink-0 items-center justify-between gap-3 border-t border-table-line px-4 py-3">
           <span className="min-w-0 flex-1 text-[11px] leading-relaxed text-muted-foreground">
-            {note ?? "体积只统计邮件正文，不含附件。"}
+            {note ?? "体积 = 邮件本体 + 附件大小（附件按服务器声明的解码尺寸计）。"}
           </span>
           <button
             type="button"
@@ -271,7 +272,7 @@ export function MailboxManageDialog({
             <div className="flex-1 px-4 py-4">
               <DialogDescription className="text-[12.5px] leading-relaxed">
                 将永久删除「{pending.label}」中的 {pending.count} 封邮件（服务器与本地，
-                正文约 {formatSize(pending.bytes)}），此操作不可恢复。
+                约 {formatSize(pending.bytes)}），此操作不可恢复。
               </DialogDescription>
             </div>
             <div className="flex shrink-0 items-center justify-end gap-2 border-t border-table-line px-4 py-3">

@@ -1,6 +1,6 @@
 # Fluent 前端实验：文档体系
 
-> 状态：M0–M5 已完成（FluentProvider、浅深主题、三栏壳、页签、200 封虚拟列表与多选、阅读器 iframe 正文与附件 chip、设置弹窗、移动 / 复制弹窗、键盘流与 a11y 走查，全假数据）。`main` 未改动，复盘已写。
+> 状态：第一轮 M0–M5 已完成；第二轮 R1（账户设置表单）已完成。FluentProvider、浅深主题、三栏壳、页签、200 封虚拟列表与多选、阅读器 iframe 正文、设置 / 移动复制 / 账户弹窗、键盘流与 a11y 走查全部走假数据。`main` 未改动，复盘已写。
 > 目标不是替换现有产品，而是用 MailDesk 做一次「在成熟设计体系里严格实现」的训练。
 
 ## 1. 实验目标
@@ -70,8 +70,10 @@
 - [M3 记录](logs/m3.md)
 - [M4 记录](logs/m4.md)
 - [M5 记录](logs/m5.md)
+- [R1 记录](logs/r1.md)
 - [设置弹窗规格](components/settings-dialog.md)
 - [移动 / 复制弹窗规格](components/move-copy-dialog.md)
+- [账户设置弹窗规格](components/account-dialog.md)
 - [复盘](logs/retrospective.md)
 
 ## 6.1 八个维度与文档

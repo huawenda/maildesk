@@ -12,11 +12,12 @@ import {
 import { Sidebar } from "../features/sidebar/Sidebar"
 import { MessageList } from "../features/messages/MessageList"
 import { Reader } from "../features/reader/Reader"
+import { AccountDialog, type ExperimentAccount } from "../features/account/AccountDialog"
 import { SettingsDialog } from "../features/settings/SettingsDialog"
 import { MoveCopyDialog, type TransferMode } from "../features/transfer/MoveCopyDialog"
 import { TitleBar } from "../layout/TitleBar"
 import { DocumentTabs, type ExperimentTab } from "../layout/DocumentTabs"
-import { mockFolders, mockMessages } from "../data/mock"
+import { accountEmail, mockFolders, mockMessages } from "../data/mock"
 import type { MockMessage } from "../data/types"
 import { LIST_WIDTH, SIDEBAR_WIDTH } from "../layout"
 import {
@@ -67,7 +68,16 @@ export function FluentApp() {
   const styles = useStyles()
   const { dispatchToast } = useToastController(TOASTER_ID)
   const settingsButtonRef = useRef<HTMLButtonElement>(null)
+  const accountButtonRef = useRef<HTMLButtonElement>(null)
   const readerMoreButtonRef = useRef<HTMLButtonElement>(null)
+  const [account, setAccount] = useState<ExperimentAccount>({
+    email: accountEmail,
+    displayName: "MailDesk 实验账户",
+    server: "imap.qq.com",
+    port: 993,
+    security: "ssl"
+  })
+  const [accountOpen, setAccountOpen] = useState(false)
   const [themeMode, setThemeMode] = useState<ExperimentThemeMode>(readThemeMode)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() =>
     readBoolean(EXPERIMENT_SIDEBAR_COLLAPSED_KEY)
@@ -254,7 +264,10 @@ export function FluentApp() {
                   setActiveTab("folder")
                 }}
                 onOpenSettings={() => setSettingsOpen(true)}
+                accountEmail={account.email}
+                onOpenAccount={() => setAccountOpen(true)}
                 settingsButtonRef={settingsButtonRef}
+                accountButtonRef={accountButtonRef}
               />
             </div>
           )}
@@ -297,6 +310,24 @@ export function FluentApp() {
           </div>
         </div>
       </div>
+      <AccountDialog
+        open={accountOpen}
+        account={account}
+        onOpenChange={(open) => {
+          setAccountOpen(open)
+          if (!open) window.setTimeout(() => accountButtonRef.current?.focus(), 0)
+        }}
+        onSave={(next) => {
+          setAccount(next)
+          dispatchToast(
+            <Toast>
+              <ToastTitle>账户已保存</ToastTitle>
+              <ToastBody>{next.email} · 演示数据，不会真的连接</ToastBody>
+            </Toast>,
+            { intent: "success", timeout: 3000 }
+          )
+        }}
+      />
       <SettingsDialog
         open={settingsOpen}
         onOpenChange={(open) => {

@@ -4,6 +4,7 @@ import {
   ArchiveRegular,
   AttachRegular,
   ChevronDownRegular,
+  ChevronRightRegular,
   DeleteRegular,
   DocumentRegular,
   FolderRegular,
@@ -15,7 +16,6 @@ import {
 } from "@fluentui/react-icons"
 import { makeStyles, mergeClasses, tokens, Text } from "@fluentui/react-components"
 import type { MockFolder, MockFolderIcon } from "../../data/types"
-import { accountEmail } from "../../data/mock"
 
 const folderIcons = {
   inbox: MailRegular,
@@ -43,16 +43,33 @@ const useStyles = makeStyles({
     display: "flex",
     alignItems: "center",
     gap: tokens.spacingHorizontalS,
+    width: "100%",
     height: "28px",
     padding: `0 ${tokens.spacingHorizontalS}`,
+    border: "none",
+    borderRadius: tokens.borderRadiusMedium,
+    backgroundColor: "transparent",
     color: tokens.colorNeutralForeground1,
+    fontFamily: tokens.fontFamilyBase,
     fontWeight: tokens.fontWeightSemibold,
-    fontSize: tokens.fontSizeBase200
+    fontSize: tokens.fontSizeBase200,
+    textAlign: "left",
+    cursor: "pointer",
+    ":hover": { backgroundColor: tokens.colorNeutralBackground1Hover },
+    ":focus-visible": {
+      outline: `2px solid ${tokens.colorStrokeFocus2}`,
+      outlineOffset: "-2px"
+    }
   },
   accountText: {
     overflow: "hidden",
     textOverflow: "ellipsis",
-    whiteSpace: "nowrap"
+    whiteSpace: "nowrap",
+    flex: 1
+  },
+  accountChevron: {
+    flexShrink: 0,
+    color: tokens.colorNeutralForeground3
   },
   list: {
     display: "flex",
@@ -144,13 +161,19 @@ export function Sidebar({
   selectedFolderId,
   onSelectFolder,
   onOpenSettings,
-  settingsButtonRef
+  accountEmail,
+  onOpenAccount,
+  settingsButtonRef,
+  accountButtonRef
 }: {
   folders: MockFolder[]
   selectedFolderId: string
   onSelectFolder: (id: string) => void
   onOpenSettings: () => void
+  accountEmail: string
+  onOpenAccount: () => void
   settingsButtonRef?: Ref<HTMLButtonElement>
+  accountButtonRef?: Ref<HTMLButtonElement>
 }) {
   const styles = useStyles()
   const server = folders.filter((folder) => folder.account === "server")
@@ -187,10 +210,17 @@ export function Sidebar({
 
   return (
     <aside className={styles.root}>
-      <div className={styles.account}>
+      <button
+        type="button"
+        className={styles.account}
+        ref={accountButtonRef}
+        onClick={onOpenAccount}
+        aria-label={`账户设置：${accountEmail}`}
+      >
         <HardDriveRegular fontSize={16} />
         <span className={styles.accountText}>{accountEmail}</span>
-      </div>
+        <ChevronRightRegular fontSize={12} className={styles.accountChevron} />
+      </button>
       <div className={styles.list}>
         {server.map(renderFolder)}
         <div className={styles.groupHeader}>

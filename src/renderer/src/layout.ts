@@ -8,3 +8,5 @@ export const ROW_HEIGHT_COMPACT = 32
 export const ROW_HEIGHT_STANDARD = 56
 export const SETTINGS_DIALOG_WIDTH = 560
 export const TRANSFER_DIALOG_WIDTH = 440
+export const ACCOUNT_DIALOG_WIDTH = 560
+export const ACCOUNT_PORT_WIDTH = 120

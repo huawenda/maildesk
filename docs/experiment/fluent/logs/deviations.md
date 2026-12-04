@@ -1,0 +1,18 @@
+# 偏离日志
+
+记录 Fluent 体系没有覆盖、或为了项目需求必须绕开的地方。每条都要说明：为什么 Fluent 不够、替代实现、用到的 token、风险。
+
+| 编号 | 区域 | 问题 | 替代实现 | Tokens | 风险 / 待验证 | 状态 |
+| --- | --- | --- | --- | --- | --- | --- |
+| D-001 | 布局 | Fluent 没有 Ant Layout / Grid 式的应用外壳与栅格 | CSS Grid / Flex 自建三栏，尺寸走布局常量 | spacing、stroke | 结构自由度大，容易回到随手写数值 | 待实现 |
+| D-002 | 列表 | Fluent 无邮件式虚拟列表 | 保留 `@tanstack/react-virtual`，行样式用 token | spacing、color | 需验证与 Fluent 焦点 / 选中态的配合 | 待实现 |
+| D-003 | 正文 | 邮件正文是第三方 HTML，不能用 Fluent 排版 | 保留 iframe 原版式渲染 | 仅外层边框 / 背景走 token | 深色主题下正文不反色，需确认阅读体验 | 待实现 |
+| D-004 | 标题栏 | 无边框窗口与窗口三键是桌面特例 | 自绘标题栏，按钮用 Fluent `Button` | spacing、color | 36px 高度能否容纳焦点环 | 待实现 |
+| D-005 | 密度 | Fluent 默认 type ramp 大于现有界面 | 第一轮接受默认；必要时只调整 theme 字号 token | fontSize / lineHeight | 列表列宽与三栏尺寸可能不足 | 待实现 |
+| D-006 | 中文 | Fluent 默认字体栈可能缺中文字体 | 在 theme 的 `fontFamilyBase` 补 `Microsoft YaHei` | fontFamily | 需确认主题覆盖方式 | 待实现 |
+
+## 记录规则
+
+- 新偏离先加到表中，状态为「待实现」。
+- 实现后改为「已实现」，补上代码位置。
+- 复盘时把偏离按「体系缺口 / 项目特例 / 临时妥协」分类。

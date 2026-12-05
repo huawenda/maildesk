@@ -21,6 +21,7 @@ import {
 import { HtmlBody } from "@/components/HtmlBody"
 import { MessageContextMenu } from "@/components/MessageContextMenu"
 import { OverlayScrollbar } from "@/components/OverlayScrollbar"
+import { Tip } from "@/components/ui/tooltip"
 import { ipcErrorMessage, mail } from "@/lib/ipc"
 import { summaryToMessage } from "@/lib/live"
 import { avatarColor, formatFullTime, formatSize, initials } from "@/lib/format"
@@ -469,52 +470,56 @@ export function Reader({
                       {message.fromName || message.fromEmail}
                     </span>
                     <div className="ml-auto flex shrink-0 items-center gap-0.5">
-                      <button
-                        title={message.starred ? "取消置顶 (S)" : "置顶 (S)"}
-                        aria-label={message.starred ? "取消置顶" : "置顶"}
-                        aria-pressed={message.starred}
-                        onClick={onToggleStar}
-                        className={cn(
-                          "flex size-7 items-center justify-center rounded-md transition-colors hover:bg-row-hover",
-                          message.starred ? "text-primary" : "text-muted-foreground hover:text-foreground"
-                        )}
-                      >
-                        <PushPin
-                          className="size-4"
-                          weight={message.starred ? "fill" : "regular"}
-                        />
-                      </button>
-                      <button
-                        title="标记未读 (U)"
-                        aria-label="标记未读"
-                        onClick={onToggleUnread}
-                        className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-row-hover hover:text-foreground"
-                      >
-                        {message.unread ? <Envelope className="size-4" /> : <EnvelopeOpen className="size-4" />}
-                      </button>
-                      <button
-                        title={fitWidth ? "恢复原始宽度" : "适配宽度"}
-                        aria-label={fitWidth ? "恢复原始宽度" : "适配宽度"}
-                        aria-pressed={fitWidth}
-                        onClick={() => onToggleFitWidth?.()}
-                        disabled={!onToggleFitWidth}
-                        className={cn(
-                          "flex size-7 items-center justify-center rounded-md transition-colors hover:bg-row-hover disabled:cursor-default",
-                          fitWidth ? "text-primary" : "text-muted-foreground hover:text-foreground"
-                        )}
-                      >
-                        <ArrowsOutLineHorizontal className="size-4" />
-                      </button>
+                      <Tip label={message.starred ? "取消置顶 (S)" : "置顶 (S)"}>
+                        <button
+                          aria-label={message.starred ? "取消置顶" : "置顶"}
+                          aria-pressed={message.starred}
+                          onClick={onToggleStar}
+                          className={cn(
+                            "flex size-7 items-center justify-center rounded-mac-control transition-colors hover:bg-mac-fill-secondary",
+                            message.starred ? "text-mac-accent" : "text-mac-label-secondary hover:text-mac-label"
+                          )}
+                        >
+                          <PushPin
+                            className="size-4"
+                            weight={message.starred ? "fill" : "regular"}
+                          />
+                        </button>
+                      </Tip>
+                      <Tip label="标记未读 (U)">
+                        <button
+                          aria-label="标记未读"
+                          onClick={onToggleUnread}
+                          className="flex size-7 items-center justify-center rounded-mac-control text-mac-label-secondary transition-colors hover:bg-mac-fill-secondary hover:text-mac-label"
+                        >
+                          {message.unread ? <Envelope className="size-4" /> : <EnvelopeOpen className="size-4" />}
+                        </button>
+                      </Tip>
+                      <Tip label={fitWidth ? "恢复原始宽度" : "适配宽度"}>
+                        <button
+                          aria-label={fitWidth ? "恢复原始宽度" : "适配宽度"}
+                          aria-pressed={fitWidth}
+                          onClick={() => onToggleFitWidth?.()}
+                          disabled={!onToggleFitWidth}
+                          className={cn(
+                            "flex size-7 items-center justify-center rounded-mac-control transition-colors hover:bg-mac-fill-secondary disabled:cursor-default",
+                            fitWidth ? "text-mac-accent" : "text-mac-label-secondary hover:text-mac-label"
+                          )}
+                        >
+                          <ArrowsOutLineHorizontal className="size-4" />
+                        </button>
+                      </Tip>
                       <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <button
-                            title="更多操作"
-                            aria-label="更多操作"
-                            className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-row-hover hover:text-foreground data-[state=open]:bg-row-hover data-[state=open]:text-foreground data-[popup-open]:bg-row-hover data-[popup-open]:text-foreground"
-                          >
-                            <DotsThree className="size-4" weight="bold" />
-                          </button>
-                        </DropdownMenuTrigger>
+                        <Tip label="更多操作">
+                          <DropdownMenuTrigger asChild>
+                            <button
+                              aria-label="更多操作"
+                              className="flex size-7 items-center justify-center rounded-mac-control text-mac-label-secondary transition-colors hover:bg-mac-fill-secondary hover:text-mac-label data-[popup-open]:bg-mac-fill-secondary data-[popup-open]:text-mac-label"
+                            >
+                              <DotsThree className="size-4" weight="bold" />
+                            </button>
+                          </DropdownMenuTrigger>
+                        </Tip>
                         <DropdownMenuContent align="end" className="w-52">
                           <DropdownMenuItem
                             disabled={message.attachments.length === 0 || saveAllState === "saving"}
@@ -764,11 +769,11 @@ export function Reader({
           />
           <aside
             className={cn(
-              "absolute inset-y-0 right-0 z-20 flex w-[320px] max-w-full flex-col border-l border-border bg-popover elevation-menu",
+              "absolute inset-y-0 right-0 z-20 flex w-[320px] max-w-full flex-col border-l border-mac-border bg-mac-content shadow-mac-popover",
               senderClosing ? "drawer-out" : "drawer-in"
             )}
           >
-            <div className="flex h-14 shrink-0 items-center gap-3 border-b border-border px-4">
+            <div className="flex h-14 shrink-0 items-center gap-3 border-b border-mac-border px-4">
               <span
                 className="flex size-7 shrink-0 items-center justify-center rounded-full text-[11.5px] font-semibold text-white"
                 style={{ backgroundColor: avatarColor(message.fromName || message.fromEmail) }}
@@ -779,9 +784,9 @@ export function Reader({
                 <div className="truncate text-[12.5px] font-medium">
                   {message.fromName || message.fromEmail}
                 </div>
-                <div className="truncate text-[11.5px] text-muted-foreground">{message.fromEmail}</div>
+                <div className="truncate text-[11.5px] text-mac-label-secondary">{message.fromEmail}</div>
               </div>
-              <span className="ml-auto shrink-0 text-[11.5px] tabular-nums text-muted-foreground">
+              <span className="ml-auto shrink-0 text-[11.5px] tabular-nums text-mac-label-secondary">
                 {senderBusy ? "…" : `${senderMessages.length} 封`}
               </span>
             </div>
@@ -800,7 +805,7 @@ export function Reader({
                     data-current={item.id === message.id ? "true" : undefined}
                     onClick={() => onNavigate(item)}
                     className={cn(
-                      "flex w-full flex-col gap-1 rounded-lg px-3 py-2 text-left transition-colors",
+                      "flex w-full flex-col gap-1 rounded-mac-item px-3 py-2 text-left transition-colors",
                       item.id === message.id ? "bg-row-selected" : "hover:bg-row-hover"
                     )}
                   >
@@ -947,21 +952,21 @@ function AttachmentChip({
           className={cn(
             // 附件是「文件卡片」而不是灰胶囊：白底 + 1px 结构线 + 主色淡底图标块，
             // 两行文字（文件名 / 大小·状态），和邮件正文的白画布拉开层次但不抢眼。
-            "group relative flex h-9 items-center gap-2 overflow-hidden rounded-lg border bg-card py-1 pl-1.5 pr-2.5 text-left transition-colors",
-            failed ? "border-destructive/40" : "border-border",
-            savable && "hover:border-primary/40 hover:bg-accent",
+            "group relative flex h-9 items-center gap-2 overflow-hidden rounded-mac-control border bg-mac-content py-1 pl-1.5 pr-2.5 text-left transition-colors",
+            failed ? "border-mac-red/40" : "border-mac-border",
+            savable && "hover:border-mac-accent/40 hover:bg-mac-fill-quaternary",
             !savable && "cursor-default"
           )}
         >
           <span
             className={cn(
-              "flex size-6 shrink-0 items-center justify-center rounded-md transition-colors",
+              "flex size-6 shrink-0 items-center justify-center rounded-[5px] transition-colors",
               failed
-                ? "bg-destructive/10 text-destructive"
+                ? "bg-mac-red/10 text-mac-red"
                 : done
-                  ? "bg-success/10 text-success"
-                  : "bg-primary/10 text-primary",
-              savable && !active && "group-hover:bg-primary/15"
+                  ? "bg-mac-green/10 text-mac-green"
+                  : "bg-mac-accent/10 text-mac-accent",
+              savable && !active && "group-hover:bg-mac-accent/15"
             )}
           >
             {active ? (
@@ -977,28 +982,28 @@ function AttachmentChip({
             )}
           </span>
           <span className="flex min-w-0 flex-col">
-            <span className="max-w-[220px] truncate text-[12px] leading-[14px] text-foreground">
+            <span className="max-w-[220px] truncate text-[12px] leading-[14px] text-mac-label">
               {attachment.name}
             </span>
             <span
               className={cn(
                 "text-[10.5px] leading-[13px] tabular-nums",
                 failed
-                  ? "text-destructive"
+                  ? "text-mac-red"
                   : done
-                    ? "text-success"
+                    ? "text-mac-green"
                     : active
-                      ? "text-primary"
-                      : "text-muted-foreground"
+                      ? "text-mac-accent"
+                      : "text-mac-label-secondary"
               )}
             >
               {meta}
             </span>
           </span>
           {active && progress !== undefined ? (
-            <span aria-hidden className="absolute inset-x-0 bottom-0 h-[2px] bg-primary/15">
+            <span aria-hidden className="absolute inset-x-0 bottom-0 h-[2px] bg-mac-accent/15">
               <span
-                className="block h-full bg-primary transition-[width] duration-150 ease-out"
+                className="block h-full bg-mac-accent transition-[width] duration-150 ease-out"
                 style={{ width: `${progress}%` }}
               />
             </span>

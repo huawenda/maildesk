@@ -2,7 +2,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | v0.115（重构实验；2026-12-05 全部控件迁到 Base UI，移除 Radix） |
+| 文档版本 | v0.119（重构实验；2026-12-06 P3 收尾） |
 | 日期 | 2026-11-21 起草，2026-12-04 更新 |
 | 状态 | 实现中（界面仍按用户验收迭代） |
 | 产品代号 | MailDesk（暂定，待命名） |
@@ -885,6 +885,10 @@
 | v0.113 | 2026-12-05 | 危险/确认类弹窗（删除账户、清空文件夹、永久删除）改用 macOS Alert 窄面板（`AlertDialog`，遮罩仍透明）；右键菜单、☰ 账户菜单与下拉菜单、Popover 换 mac 材质浮层（`mac-material-menu` / `mac-material-popover` + 菜单圆角与投影），快捷键提示改用 mac 次级文字。 |
 | v0.114 | 2026-12-05 | 下拉菜单与右键菜单从 Radix 迁到 Cupertino 的 Base UI 版本：子菜单各自 Portal + Positioner，恢复 `mac-material-menu` 毛玻璃且「移动到…」子菜单可正常弹出；账户两行项改用 `min-h` 自适应高度，hover 背景与文字等齐。 |
 | v0.115 | 2026-12-05 | 剩余控件全部迁到 Base UI：Select（需要 `items` 才显示标签）、Toggle / Toggle Group（value 改为数组）、Popover、Dialog（透明遮罩与 `blockOutsideClose` / Esc 拦截由根节点 guard 保留）；快捷键的「浮层打开时不响应」改查 Base UI 的 `data-slot`；移除 `radix-ui` 依赖。 |
+| v0.116 | 2026-12-06 | 图标按钮的悬停提示从浏览器原生 `title` 换成 Cupertino 的 macOS 帮助标签（Base UI Tooltip，全局 `TooltipProvider` 延迟 400ms）；首批覆盖标题栏的侧栏/密度/同步/深浅切换与阅读器发件人行的置顶/未读/适配宽度。 |
+| v0.117 | 2026-12-06 | P3 列表与附件视觉首批：列表列头与组头换 mac 字号（caption / subheadline）与次级墨色，标准视图组头条改用 `mac-fill-*` 静态叠层；阅读器附件卡片换 6px 控件圆角、`mac-content` 底、accent/green/red 的图标块与进度条，状态文案同步换 mac 语义色。 |
+| v0.118 | 2026-12-06 | P3 第二批：阅读器发件人行四个图标按钮换 `mac-control` 圆角与 `mac-fill-secondary` hover，选中药 `mac-accent`；发件人抽屉换 `mac-content` 面 + mac 描边/浮层投影；侧栏底部（附件管理/同步/同步详情/设置/新建文件夹）与附件管理页的刷新、行内操作按钮的 `title` 换成 `Tip` 帮助标签。 |
+| v0.119 | 2026-12-06 | P3 收尾：列表的未读点、列宽拖拽把手、列宽指示条、「全部标为已读」与加载态换成 `mac-accent`；文档页签关闭按钮的 `title` 换成 `Tip`。截断文本与表格数据提示仍保留原生 `title`（不当作帮助标签）。 |
 | v0.109 | 2026-12-05 | 外壳接入 Cupertino（重构实验）：标题栏与侧栏改用 `mac-material-titlebar` / `mac-material-sidebar` 材质，标题栏左段与侧栏同材质、收起时缩为 0；标题栏图标键 hover 改用 mac 填充阶；搜索胶囊改 Liquid Glass；深色主题同时挂 `.dark` 供 mac 材质取深色值。 |
 | v0.108 | 2026-12-05 | 设置页改用 Cupertino `GroupedForm`（分组标题 + 圆角组 + 行），行高回到 macOS 密度（36–39px），v0.78 的 64px 统一行高作废；左侧分区导航与弹窗外壳暂未替换。 |
 | v0.107 | 2026-12-05 | 「纯白」主题对齐 CupertinoUI 的 macOS 27 light 取值：蓝灰侧栏外壳、85% 墨色、系统蓝 `#0088FF`、5/8/10% 填充阶；按项目红线把选中改为浅蓝 tint（文字不转白）、次要文字压深到 ≥4.5:1。组件仍用 shadcn/Radix，未引入 Cupertino 组件。 |

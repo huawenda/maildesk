@@ -545,7 +545,7 @@ export function MessageList({
       {compact && messages.length > 0 ? (
         <div
           ref={headerRef}
-          className="flex h-7 shrink-0 items-stretch border-b border-table-line bg-card text-[11.5px] text-muted-foreground"
+          className="flex h-7 shrink-0 items-stretch border-b border-table-line bg-card text-mac-caption text-mac-label-secondary"
           style={{ paddingRight: gutter }}
         >
           <span className={cn("col-sep flex shrink-0 items-center justify-center", COL_STATUS)}>
@@ -648,7 +648,7 @@ export function MessageList({
         <div
           role="status"
           aria-live="polite"
-          className="flex h-7 shrink-0 items-center gap-2 border-b border-table-line bg-card px-3 text-[11.5px] text-muted-foreground"
+          className="flex h-7 shrink-0 items-center gap-2 border-b border-table-line bg-card px-3 text-mac-caption text-mac-label-secondary"
         >
           {searchBusy ? (
             <span>搜索中…</span>
@@ -668,7 +668,7 @@ export function MessageList({
                 <button
                   type="button"
                   onClick={onExpandSearch}
-                  className="rounded px-1.5 py-0.5 text-[11px] text-primary transition-colors hover:bg-primary/10"
+                  className="rounded px-1.5 py-0.5 text-[11px] text-mac-accent transition-colors hover:bg-mac-accent/10"
                 >
                   显示全部 {searchTotal} 封
                 </button>
@@ -1056,8 +1056,8 @@ function GroupHeader({
             aria-expanded={!collapsed}
             title={collapsed ? "展开本组" : "收起本组"}
             className={cn(
-              "flex h-full w-full items-center gap-1.5 rounded-lg px-2 text-left text-[11.5px] font-medium text-foreground/80 transition-colors",
-              floating ? "bg-muted shadow-sm" : "bg-muted/70 hover:bg-muted/80"
+              "flex h-full w-full items-center gap-1.5 rounded-mac-item px-2 text-left text-mac-subheadline font-medium text-mac-label-secondary transition-colors",
+              floating ? "bg-mac-fill-tertiary" : "bg-mac-fill-quaternary hover:bg-mac-fill-tertiary"
             )}
           >
             {collapsed ? (
@@ -1083,7 +1083,7 @@ function GroupHeader({
           aria-expanded={!collapsed}
           title={collapsed ? "展开本组" : "收起本组"}
           className={cn(
-            "flex h-full w-full items-center gap-1 px-2 text-left text-[11.5px] font-semibold text-foreground transition-colors",
+            "flex h-full w-full items-center gap-1 px-2 text-left text-mac-subheadline font-semibold text-mac-label transition-colors",
             // 紧凑视图是无底色的纯文字组头条（QQ 邮箱口径，2026-11-24 用户指定）；吸顶时必须实底，否则下方行会透上来
             floating ? "bg-card" : "bg-transparent hover:bg-row-hover",
             // 吸顶条自己补一根下缘线：静态组头那根挂在虚拟行容器上，吸顶条是另一个元素（2026-11-27）
@@ -1129,8 +1129,8 @@ function ColHandle({
     >
       <span
         className={cn(
-          "absolute inset-y-0 left-[1px] w-px bg-transparent transition-colors group-hover/col:bg-primary/70",
-          active && "bg-primary"
+          "absolute inset-y-0 left-[1px] w-px bg-transparent transition-colors group-hover/col:bg-mac-accent/70",
+          active && "bg-mac-accent"
         )}
       />
     </span>
@@ -1162,7 +1162,7 @@ const Highlighted = memo(function Highlighted({
             className={cn(
               "rounded-[2px] text-inherit",
               // 深色下 primary/25 几乎和底色融在一起，换暖色高亮（amber）才看得出来
-              "bg-primary/25"
+              "bg-mac-accent/25"
             )}
           >
             {part}
@@ -1259,12 +1259,12 @@ const MessageRow = memo(function MessageRow({
               event.stopPropagation()
               onSetRead?.(message.id, message.unread)
             }}
-            className="flex size-full items-center justify-center rounded-sm outline-none focus-visible:ring-1 focus-visible:ring-primary focus-visible:ring-inset"
+            className="flex size-full items-center justify-center rounded-sm outline-none focus-visible:mac-focus-ring"
           >
             <span
               className={cn(
                 "size-[9px] rounded-full transition-colors duration-[120ms]",
-                message.unread ? "bg-primary" : "bg-dot-read hover:bg-ink-faint"
+                message.unread ? "bg-mac-accent" : "bg-dot-read hover:bg-ink-faint"
               )}
             />
           </button>
@@ -1480,7 +1480,7 @@ function EmptyList({
   if (syncing && !searching) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center text-muted-foreground">
-        <CircleNotch className="size-8 animate-spin text-primary/70" />
+        <CircleNotch className="size-8 animate-spin text-mac-accent/70" />
         <span className="text-[13px]">首次同步进行中</span>
         {syncHint ? <span className="text-[12px] opacity-80 tabular-nums">{syncHint}</span> : null}
         <span className="text-[11.5px] opacity-60">首次同步会把整个邮箱下载到本地，可以先做别的</span>

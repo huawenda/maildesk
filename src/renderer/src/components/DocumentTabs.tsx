@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react"
 import { EnvelopeSimple, Folder, Paperclip, X } from "@phosphor-icons/react"
 import { cn } from "@/lib/utils"
+import { Tip } from "@/components/ui/tooltip"
 
 export interface DocTab {
   id: string
@@ -129,19 +130,20 @@ export function DocumentTabs({
                 <span className="truncate">{tab.label}</span>
               </button>
               {tab.closable ? (
-                <button
-                  type="button"
-                  title="关闭标签页"
-                  aria-label="关闭标签页"
-                  tabIndex={isActive ? 0 : -1}
-                  onClick={() => onClose(tab.id)}
-                  className={cn(
-                    "mr-1 flex size-5 shrink-0 items-center justify-center rounded text-mac-label-secondary transition-opacity hover:bg-mac-fill-secondary hover:text-mac-label",
-                    isActive ? "opacity-100" : "opacity-0 group-hover:opacity-100"
-                  )}
-                >
-                  <X className="size-3" />
-                </button>
+                <Tip label="关闭标签页">
+                  <button
+                    type="button"
+                    aria-label="关闭标签页"
+                    tabIndex={isActive ? 0 : -1}
+                    onClick={() => onClose(tab.id)}
+                    className={cn(
+                      "mr-1 flex size-5 shrink-0 items-center justify-center rounded text-mac-label-secondary transition-opacity hover:bg-mac-fill-secondary hover:text-mac-label",
+                      isActive ? "opacity-100" : "opacity-0 group-hover:opacity-100"
+                    )}
+                  >
+                    <X className="size-3" />
+                  </button>
+                </Tip>
               ) : null}
             </div>
           )

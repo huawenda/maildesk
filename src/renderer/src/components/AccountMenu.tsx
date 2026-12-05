@@ -10,6 +10,7 @@ import {
   DropdownMenuTrigger
 } from "@/components/ui/dropdown-menu"
 import type { Account } from "@shared/types"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 
 const accountName = (account: Account) => account.displayName || account.email
 
@@ -50,18 +51,20 @@ export function AccountMenu({
   const active = accounts.find((item) => item.id === activeAccountId) ?? accounts[0] ?? null
 
   return (
-    <DropdownMenu onOpenChange={onOpenChange}>
-      <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          aria-label="菜单"
-          title={active ? `账户：${active.email}` : "添加账户"}
-          className={triggerClassName}
-        >
-          <List className="size-4" />
-        </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-72">
+    <Tooltip>
+      <DropdownMenu onOpenChange={onOpenChange}>
+        <TooltipTrigger
+          render={
+            <DropdownMenuTrigger
+              render={
+                <button type="button" aria-label="菜单" className={triggerClassName}>
+                  <List className="size-4" />
+                </button>
+              }
+            />
+          }
+        />
+        <DropdownMenuContent align="start" className="w-72">
         <DropdownMenuLabel className="px-3 pt-1 pb-2 text-[12.5px] font-semibold">菜单</DropdownMenuLabel>
         <DropdownMenuSeparator className="-mx-1 mt-0 mb-2" />
         {accounts.length === 0 ? (
@@ -131,6 +134,8 @@ export function AccountMenu({
           添加账户
         </DropdownMenuItem>
       </DropdownMenuContent>
-    </DropdownMenu>
+      </DropdownMenu>
+      <TooltipContent>{active ? `账户：${active.email}` : "添加账户"}</TooltipContent>
+    </Tooltip>
   )
 }

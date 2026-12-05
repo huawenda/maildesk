@@ -19,6 +19,7 @@ import {
 } from "@phosphor-icons/react"
 import type { Account, AttachmentListItem, AttachmentStateEvent } from "@shared/types"
 import { OverlayScrollbar } from "@/components/OverlayScrollbar"
+import { Tip } from "@/components/ui/tooltip"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
@@ -321,15 +322,16 @@ export function AttachmentsPage({
           </Select>
         ) : null}
         <span className="ml-auto text-[12px] tabular-nums text-muted-foreground">共 {total} 个附件</span>
-        <button
-          type="button"
-          onClick={refresh}
-          title="刷新"
-          aria-label="刷新"
-          className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-row-hover hover:text-foreground"
-        >
-          <ArrowsClockwise className={cn("size-3.5", loading && "animate-spin")} />
-        </button>
+        <Tip label="刷新">
+          <button
+            type="button"
+            onClick={refresh}
+            aria-label="刷新"
+            className="flex size-7 items-center justify-center rounded-mac-control text-mac-label-secondary transition-colors hover:bg-mac-fill-secondary hover:text-mac-label"
+          >
+            <ArrowsClockwise className={cn("size-3.5", loading && "animate-spin")} />
+          </button>
+        </Tip>
       </div>
 
       <div
@@ -636,17 +638,18 @@ function RowButton({
   children: ReactNode
 }) {
   return (
-    <button
-      type="button"
-      title={label}
-      aria-label={label}
-      onClick={(event) => {
-        event.stopPropagation()
-        onClick()
-      }}
-      className="flex size-6 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground"
-    >
-      {children}
-    </button>
+    <Tip label={label}>
+      <button
+        type="button"
+        aria-label={label}
+        onClick={(event) => {
+          event.stopPropagation()
+          onClick()
+        }}
+        className="flex size-6 items-center justify-center rounded-mac-control text-mac-label-secondary transition-colors hover:bg-mac-fill-secondary hover:text-mac-label"
+      >
+        {children}
+      </button>
+    </Tip>
   )
 }

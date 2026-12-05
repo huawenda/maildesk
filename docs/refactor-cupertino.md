@@ -2,7 +2,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 状态 | P2 进行中（2026-12-05）：P1 外壳已完成；P2 已换 Input / Switch / Select / Dialog 基座，业务弹窗逐个迁移中 |
+| 状态 | P3 基本完成（2026-12-06）：P1/P2 已完成（全部控件 Base UI、Radix 已移除）；P3 列表/阅读器/附件视觉已过，待回归验收 |
 | 分支 | `experiment/cupertino-theme` |
 | 组件库 | [CupertinoUI](https://www.cupertino-ui.com/)（shadcn registry，macOS 27 观感） |
 | 关联文档 | `docs/PRD.md`（行为规格）、`DESIGN.md`（token 镜像）、`docs/design-rules.md`（UI 红线）、`docs/rendering.md`（正文渲染） |
@@ -220,10 +220,20 @@ src/renderer/src/
 - `Popover` 换 Base UI（当前业务未使用，先统一实现）；`Dialog` 换 Base UI，保留透明遮罩、整数像素定位与「忙时禁止 Esc / 点外关闭」的 guard。
 - 快捷键的浮层检测从 Radix 选择器改为 Base UI 的 `data-slot`；`npm uninstall radix-ui`，渲染层已无 Radix import。
 
+**已完成（2026-12-06 第六批，Tooltip）**：
+- 全局挂 `TooltipProvider`（400ms），新增 `Tip` 一行式包装，图标按钮直接用它替掉原生 `title`。
+- 首批覆盖标题栏四个图标按钮与阅读器发件人行的置顶 / 未读 / 适配宽度。
+- 待办：附件管理页、同步状态面板、侧栏与消息列表里的其余 `title` 逐步换成 `Tip`（P3/P4 与各自视觉改造一起做）。
+
 ### P3 列表与阅读器视觉
 
 - 只改样式：紧凑/标准行、组头、列头、选中/hover、阅读器头部、附件 chip、下载浮层。
 - 验收：26/60/72 行高不变、虚拟滚动帧率、滚动位置保持、正文 iframe 完全不受影响。
+
+**已完成（2026-12-06 首批）**：列头/组头换 `text-mac-caption` / `text-mac-subheadline` 与次级墨色，标准视图组头条从 `bg-muted` 换 `mac-fill-*`；阅读器附件卡片换 6px 控件圆角、`mac-content` 底、`mac-accent` / `mac-green` / `mac-red` 图标块与进度条。
+**已完成（2026-12-06 第二批）**：阅读器发件人行四个图标按钮与「更多操作」换 mac 控件圆角 / hover / 帮助标签；发件人抽屉换 `mac-content` 面与浮层投影；侧栏底部按钮、新建文件夹、附件管理页刷新与行内操作统一用 `Tip`。
+**已完成（2026-12-06 第三批，P3 收尾）**：列表未读点 / 列宽把手 / 列宽指示条 / 「全部标为已读」/ 加载态换 `mac-accent`；页签关闭按钮换 `Tip`。截断文本与表格数据提示保留原生 `title`，这是有意区分：帮助标签只给可操作控件。
+**验收**：26/60/72 行高、虚拟滚动、滚动位置、正文 iframe 未改；待用户肉眼确认。
 
 ### P4 页面级
 

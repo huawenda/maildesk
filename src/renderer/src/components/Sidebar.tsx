@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/context-menu"
 import { readStored, store } from "@/lib/preferences"
 import { cn } from "@/lib/utils"
+import { Tip } from "@/components/ui/tooltip"
 
 const folderIcons = {
   inbox: Tray,
@@ -282,15 +283,16 @@ export function Sidebar({
                 </span>
               </button>
               {/* 「+」常驻在箭头左侧；绝对定位，不挤占箭头位置 */}
-              <button
-                type="button"
-                title="新建文件夹"
-                aria-label="新建文件夹"
-                onClick={onCreateLocalFolder}
-                className="absolute right-[26px] top-1/2 flex size-5 -translate-y-1/2 items-center justify-center rounded text-mac-label-secondary transition-colors hover:bg-foreground/10"
-              >
-                <Plus className="size-3.5" />
-              </button>
+              <Tip label="新建文件夹">
+                <button
+                  type="button"
+                  aria-label="新建文件夹"
+                  onClick={onCreateLocalFolder}
+                  className="absolute right-[26px] top-1/2 flex size-5 -translate-y-1/2 items-center justify-center rounded text-mac-label-secondary transition-colors hover:bg-foreground/10"
+                >
+                  <Plus className="size-3.5" />
+                </button>
+              </Tip>
             </div>
             {localExpanded
               ? localFolders.map((folder) => {
@@ -378,48 +380,49 @@ export function Sidebar({
       )}
 
       <div className="mt-auto flex flex-col gap-1">
-        <button
-          onClick={onOpenAttachments}
-          title="附件管理"
-          aria-current={attachmentsActive ? "page" : undefined}
-          className={cn(
-            "flex h-7 items-center gap-1.5 rounded-md px-2 text-[11.5px] transition-colors",
-            attachmentsActive
-              ? "bg-mac-sidebar-selection font-medium text-mac-label"
-              : "text-mac-label-secondary hover:bg-mac-fill-quaternary hover:text-mac-label"
-          )}
-        >
-          <Paperclip className={cn("size-3.5 shrink-0", attachmentsActive && "text-primary")} />
-          <span className="truncate">附件管理</span>
-        </button>
+        <Tip label="附件管理">
+          <button
+            onClick={onOpenAttachments}
+            aria-current={attachmentsActive ? "page" : undefined}
+            className={cn(
+              "flex h-7 items-center gap-1.5 rounded-md px-2 text-[11.5px] transition-colors",
+              attachmentsActive
+                ? "bg-mac-sidebar-selection font-medium text-mac-label"
+                : "text-mac-label-secondary hover:bg-mac-fill-quaternary hover:text-mac-label"
+            )}
+          >
+            <Paperclip className={cn("size-3.5 shrink-0", attachmentsActive && "text-primary")} />
+            <span className="truncate">附件管理</span>
+          </button>
+        </Tip>
         <div className="flex h-7 items-center rounded-md text-[11.5px] text-mac-label-secondary transition-colors hover:bg-mac-fill-quaternary">
-          <button
-            onClick={onSync}
-            title={syncLabel}
-            className="flex h-7 min-w-0 flex-1 items-center gap-1.5 px-2"
-          >
-            <ArrowsClockwise className={cn("size-3 shrink-0", syncing && "animate-spin text-primary")} />
-            <span className={cn("truncate", syncFailed && "text-destructive")}>{syncLabel}</span>
-          </button>
-          <button
-            onClick={onOpenSyncStatus}
-            title="同步详情"
-            aria-label="同步详情"
-            className="mr-1 flex size-5 shrink-0 items-center justify-center rounded text-mac-label-secondary/70 transition-colors hover:bg-foreground/10 hover:text-mac-label"
-          >
-            <Pulse className="size-3" />
-          </button>
+          <Tip label={syncLabel}>
+            <button onClick={onSync} className="flex h-7 min-w-0 flex-1 items-center gap-1.5 px-2">
+              <ArrowsClockwise className={cn("size-3 shrink-0", syncing && "animate-spin text-primary")} />
+              <span className={cn("truncate", syncFailed && "text-destructive")}>{syncLabel}</span>
+            </button>
+          </Tip>
+          <Tip label="同步详情">
+            <button
+              onClick={onOpenSyncStatus}
+              aria-label="同步详情"
+              className="mr-1 flex size-5 shrink-0 items-center justify-center rounded text-mac-label-secondary/70 transition-colors hover:bg-foreground/10 hover:text-mac-label"
+            >
+              <Pulse className="size-3" />
+            </button>
+          </Tip>
         </div>
 
         {/* 设置入口只在侧栏底部，标题栏不再重复 */}
-        <button
-          onClick={onOpenSettings}
-          title="设置 (Ctrl ,)"
-          className="flex h-7 items-center gap-1.5 rounded-md px-2 text-[11.5px] text-mac-label-secondary transition-colors hover:bg-mac-fill-quaternary hover:text-mac-label"
-        >
-          <Gear className="size-4 shrink-0" />
-          <span>设置</span>
-        </button>
+        <Tip label="设置 (Ctrl ,)">
+          <button
+            onClick={onOpenSettings}
+            className="flex h-7 items-center gap-1.5 rounded-md px-2 text-[11.5px] text-mac-label-secondary transition-colors hover:bg-mac-fill-quaternary hover:text-mac-label"
+          >
+            <Gear className="size-4 shrink-0" />
+            <span>设置</span>
+          </button>
+        </Tip>
       </div>
     </aside>
   )

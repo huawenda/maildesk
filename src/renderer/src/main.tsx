@@ -2,6 +2,7 @@ import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import { IconContext } from "@phosphor-icons/react"
 import App from "./App"
+import { TooltipProvider } from "@/components/ui/tooltip"
 import { devDiagnostics } from "@/lib/ro-debug"
 import "./styles/globals.css"
 
@@ -18,7 +19,9 @@ const ICON_DEFAULTS = { weight: "bold" as const }
 createRoot(document.getElementById("root") as HTMLElement).render(
   <StrictMode>
     <IconContext.Provider value={ICON_DEFAULTS}>
-      <App />
+      <TooltipProvider delay={400}>
+        <App />
+      </TooltipProvider>
     </IconContext.Provider>
   </StrictMode>
 )

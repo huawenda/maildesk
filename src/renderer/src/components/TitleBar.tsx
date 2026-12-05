@@ -6,6 +6,7 @@ import { mail } from "@/lib/ipc"
 import { isDarkTheme } from "@/lib/theme"
 import { cn } from "@/lib/utils"
 import { AccountMenu } from "@/components/AccountMenu"
+import { Tip } from "@/components/ui/tooltip"
 import { TitleBarSearch, type SearchScope } from "@/components/TitleBarSearch"
 
 const CONTROL =
@@ -161,27 +162,29 @@ export function TitleBar({
           onOpenChange={layerOnOpenChange("accounts")}
         />
 
-        <button
-          type="button"
-          onClick={onToggleCollapsed}
-          onMouseEnter={() => onHoverCollapsed?.(true)}
-          onMouseLeave={() => onHoverCollapsed?.(false)}
-          title={collapsed ? "展开侧栏" : "收起侧栏"}
-          aria-label={collapsed ? "展开侧栏" : "收起侧栏"}
-          className={ICON_BUTTON}
-        >
-          <SidebarSimple className="size-4" />
-        </button>
+        <Tip label={collapsed ? "展开侧栏" : "收起侧栏"}>
+          <button
+            type="button"
+            onClick={onToggleCollapsed}
+            onMouseEnter={() => onHoverCollapsed?.(true)}
+            onMouseLeave={() => onHoverCollapsed?.(false)}
+            aria-label={collapsed ? "展开侧栏" : "收起侧栏"}
+            className={ICON_BUTTON}
+          >
+            <SidebarSimple className="size-4" />
+          </button>
+        </Tip>
 
-        <button
-          type="button"
-          onClick={() => onDensityChange(density === "compact" ? "standard" : "compact")}
-          title={density === "compact" ? "切换到标准视图" : "切换到紧凑视图"}
-          aria-label={density === "compact" ? "切换到标准视图" : "切换到紧凑视图"}
-          className={ICON_BUTTON}
-        >
-          {density === "compact" ? <Rows className="size-4" /> : <ListDashes className="size-4" />}
-        </button>
+        <Tip label={density === "compact" ? "切换到标准视图" : "切换到紧凑视图"}>
+          <button
+            type="button"
+            onClick={() => onDensityChange(density === "compact" ? "standard" : "compact")}
+            aria-label={density === "compact" ? "切换到标准视图" : "切换到紧凑视图"}
+            className={ICON_BUTTON}
+          >
+            {density === "compact" ? <Rows className="size-4" /> : <ListDashes className="size-4" />}
+          </button>
+        </Tip>
 
         {/* 中间常驻搜索胶囊：相对整条标题栏居中（不是相对剩余空间），其余空间仍是拖动区 */}
         <div className="h-full flex-1" />
@@ -195,30 +198,32 @@ export function TitleBar({
         />
 
         {collapsed && (syncing || syncError) ? (
-          <button
-            type="button"
-            onClick={onOpenSyncStatus}
-            title={syncHint ?? (syncError ? "同步出错，点击查看详情" : "正在同步…")}
-            aria-label={syncError ? "同步出错，查看详情" : "正在同步，查看详情"}
-            className={ICON_BUTTON}
-          >
-            {syncError ? (
-              <Warning className="size-4 text-destructive" />
-            ) : (
-              <ArrowsClockwise className="size-4 animate-spin text-primary" />
-            )}
-          </button>
+          <Tip label={syncHint ?? (syncError ? "同步出错，点击查看详情" : "正在同步…")}>
+            <button
+              type="button"
+              onClick={onOpenSyncStatus}
+              aria-label={syncError ? "同步出错，查看详情" : "正在同步，查看详情"}
+              className={ICON_BUTTON}
+            >
+              {syncError ? (
+                <Warning className="size-4 text-destructive" />
+              ) : (
+                <ArrowsClockwise className="size-4 animate-spin text-primary" />
+              )}
+            </button>
+          </Tip>
         ) : null}
 
-        <button
-          type="button"
-          onClick={() => onThemeChange(isDarkTheme(theme) ? "default" : "graphite")}
-          title={isDarkTheme(theme) ? "切换到浅色主题" : "切换到深色主题"}
-          aria-label={isDarkTheme(theme) ? "切换到浅色主题" : "切换到深色主题"}
-          className={ICON_BUTTON}
-        >
-          {isDarkTheme(theme) ? <Sun className="size-4" /> : <Moon className="size-4" />}
-        </button>
+        <Tip label={isDarkTheme(theme) ? "切换到浅色主题" : "切换到深色主题"}>
+          <button
+            type="button"
+            onClick={() => onThemeChange(isDarkTheme(theme) ? "default" : "graphite")}
+            aria-label={isDarkTheme(theme) ? "切换到浅色主题" : "切换到深色主题"}
+            className={ICON_BUTTON}
+          >
+            {isDarkTheme(theme) ? <Sun className="size-4" /> : <Moon className="size-4" />}
+          </button>
+        </Tip>
 
         <div className="mx-1 h-4 w-px bg-mac-separator" />
 

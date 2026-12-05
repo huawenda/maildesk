@@ -28,8 +28,6 @@ export const settingsSchema = z.object({
   remoteImages: z.boolean(),
   autoRead: z.boolean(),
   theme: z.enum(["default", "mist", "warm", "mono", "graphite", "linear", "raycast", "mono-dark"]),
-  lightTheme: z.enum(["default", "mist", "warm", "mono"]),
-  darkTheme: z.enum(["graphite", "linear", "raycast", "mono-dark"]),
   darkHtmlBody: z.boolean(),
   standardThreeLines: z.boolean(),
   groupHeadersNonCompact: z.boolean(),

@@ -356,8 +356,9 @@ MailDesk 是一个 Windows 单平台的 IMAP 邮件客户端，设计目标是�
 
 - **浅色（默认）**：本文件的颜色 token 即浅色主题（冷灰外壳 + 纯白纸面）。
 - **雾青**：`globals.css` 的 `:root[data-theme="mist"]` 覆盖同一批语义 token：近白冷壳、墨青文字、深青主色、青灰 hairline；**列表与阅读器画布仍是 `{colors.card}` 纯白**，正文 iframe 不改。
-- **纯白**：`globals.css` 的 `:root[data-theme="warm"]`（内部 id 沿用 `warm`）覆盖同一批语义 token：羊皮纸灰外壳、近黑墨、单一 Action Blue `#0066CC`；**列表与阅读器画布仍是 `{colors.card}` 纯白**，正文 iframe 不改，只有外壳与交互色变化。
+- **纯白**：`globals.css` 的 `:root[data-theme="warm"]`（内部 id 沿用 `warm`）覆盖同一批语义 token，取值对齐 CupertinoUI 的 macOS 27 light 主题：蓝灰侧栏外壳、`label` 85% 墨色、系统蓝 `#0088FF`、fill 5/8/10% 的灰阶；但**选中改为浅蓝 tint**（`#E1F0FF`，文字不转白）、次要文字压深到 ≥4.5:1。**列表与阅读器画布仍是 `{colors.card}` 纯白**，正文 iframe 不改，只有外壳与交互色变化。
 - **黑白**：`globals.css` 的 `:root[data-theme="mono"]` 覆盖同一批语义 token：近白外壳、近黑墨、近黑主色、中性灰选中；**列表与阅读器画布仍是 `{colors.card}` 纯白**，正文 iframe 不改。
+- **八套主题的统一约束**：所有主题只覆盖语义 token，组件不写 `dark:` 分支；新增主题必须满足 `docs/design-rules.md` 的「主题态可见性」（hover 与所在表面可见、选中与 hover 可分辨、同一元素不同时挂 hover 与选中）。
 - **深色**：`globals.css` 的 `:root[data-theme="graphite"]` 覆盖同一批语义 token（深色外壳 / 列表 / 阅读器 / 弹窗，蓝色提亮）；组件不感知主题，不写 `dark:` 分支。
 - **Linear / Raycast / 黑白深色**（深色组，2026-12-03）：`:root[data-theme="linear"]`（近黑偏蓝画布 + `#5E6AD2` 单色主色）、`:root[data-theme="raycast"]`（`#07080A` 画布 + 白色主按钮）、`:root[data-theme="mono-dark"]`（`#000000` 外壳 + `#0A0A0A` 画布 + 中性灰选中，`mono` 的墨阶镜像）；三者都是深色组，阅读器跟随主题、正文 iframe 同样不反色。
 - **邮件正文**：iframe 里的正文默认按源邮件版式渲染（可能是白底、彩色底或深色底）。深色主题下可打开 **「深色邮件正文」**（默认关闭）：逐元素覆盖浅色背景/边框与文字，**图片、背景图与视频保持原样**，不整页反色、不做滤镜；覆盖用的底色取 `{colors.card}`，与阅读器画布同色，不能写死更深/更浅的一档。这是唯一允许的正文深色化例外。
@@ -365,7 +366,7 @@ MailDesk 是一个 Windows 单平台的 IMAP 邮件客户端，设计目标是�
 交互色基本只有一套：列表/菜单/按钮的 hover `{colors.row-hover}`、选中 `{colors.row-selected}`；**侧栏文件夹项是唯一例外**——hover 用中性灰 `{colors.nav-hover}`（`#E9E9E9`，2026-11-27 用户要求：灰底上 `#F2F4F7` 既几乎看不出又偏蓝），选中仍取 `{colors.nav-selected}`（= row-selected）。标题栏里的图标键例外，用 `{colors.foreground}/10`。
 
 **Key Characteristics:**
-- 八套主题：浅色组（浅色冷灰外壳、雾青、纯白 Apple 系、黑白 Vercel 系，阅读画布均为白）与深色组（默认深色、Linear、Raycast、黑白深色，阅读器跟随主题）；邮件正文 iframe 始终按源邮件版式渲染，不做反色
+- 八套主题：浅色组（浅色冷灰外壳、雾青、纯白 Cupertino 系、黑白 Vercel 系，阅读画布均为白）与深色组（默认深色、Linear、Raycast、黑白深色，阅读器跟随主题）；邮件正文 iframe 始终按源邮件版式渲染，不做反色
 - 两档线条，禁止在 `border-border` 上套透明度分档
 - 已读/未读先靠字重（400/600），再用实色 ink 阶梯压暗（不用透明度）
 - 选中行文字不变白，只换底色

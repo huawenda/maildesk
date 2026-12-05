@@ -133,7 +133,7 @@ export function Sidebar({
   // 默认（系统）文件夹与自建文件夹之间不再画分割线（2026-12-02 用户要求）：只靠「其他文件夹」分组标题区分
 
   return (
-    <aside className="flex h-full w-[220px] shrink-0 flex-col px-2.5 pb-2 pt-2.5">
+    <aside className="mac-material-sidebar flex h-full w-[220px] shrink-0 flex-col px-2.5 pb-2 pt-2.5">
       <nav
         ref={navRef}
         // 文件夹列表吃掉设置区以上的全部高度：公司邮箱的个人文件夹很多，
@@ -150,9 +150,9 @@ export function Sidebar({
                 aria-expanded={accountExpanded}
                 aria-label={accountExpanded ? "收起账户文件夹" : "展开账户文件夹"}
                 onClick={toggleAccount}
-                className="mb-1 flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-[12.5px] font-medium text-foreground transition-colors hover:bg-nav-hover"
+                className="mb-1 flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-[12.5px] font-medium text-mac-label transition-colors hover:bg-mac-fill-quaternary"
               >
-                <HardDrives className="size-3.5 shrink-0 text-muted-foreground" />
+                <HardDrives className="size-3.5 shrink-0 text-mac-label-secondary" />
                 <span className="truncate">{accountEmail}</span>
                 <span className="ml-auto shrink-0">
                   {accountExpanded ? <CaretDown className="size-3.5" /> : <CaretRight className="size-3.5" />}
@@ -161,15 +161,15 @@ export function Sidebar({
             </ContextMenuTrigger>
             <ContextMenuContent className="w-44">
               <ContextMenuItem onSelect={onManageMailbox}>
-                <EnvelopeSimple className="size-3.5 text-muted-foreground" />
+                <EnvelopeSimple className="size-3.5 text-mac-label-secondary" />
                 邮箱管理
               </ContextMenuItem>
               <ContextMenuItem onSelect={onOpenArchive}>
-                <ClockCounterClockwise className="size-3.5 text-muted-foreground" />
+                <ClockCounterClockwise className="size-3.5 text-mac-label-secondary" />
                 自动存档
               </ContextMenuItem>
               <ContextMenuItem onSelect={onManageFolders}>
-                <Folders className="size-3.5 text-muted-foreground" />
+                <Folders className="size-3.5 text-mac-label-secondary" />
                 选择文件夹
               </ContextMenuItem>
             </ContextMenuContent>
@@ -189,12 +189,12 @@ export function Sidebar({
                   title={folder.label}
                   aria-expanded={expanded}
                   onClick={() => toggleGroup(folder.id)}
-                  className="flex h-7 shrink-0 items-center gap-2.5 rounded-md pl-[30px] pr-2 text-[12px] font-medium text-foreground transition-colors hover:bg-nav-hover"
+                  className="flex h-7 shrink-0 items-center gap-2.5 rounded-md pl-[30px] pr-2 text-[12px] font-medium text-mac-label transition-colors hover:bg-mac-fill-quaternary"
                   style={{ paddingLeft: 30 + indent }}
                 >
-                  <Icon className="size-[15px] shrink-0 text-muted-foreground" />
+                  <Icon className="size-[15px] shrink-0 text-mac-label-secondary" />
                   <span className="truncate">{folder.label}</span>
-                  <span className="ml-auto text-muted-foreground">
+                  <span className="ml-auto text-mac-label-secondary">
                     {expanded ? <CaretDown className="size-3.5" /> : <CaretRight className="size-3.5" />}
                   </span>
                 </button>
@@ -216,18 +216,18 @@ export function Sidebar({
                 className={cn(
                   "flex h-7 shrink-0 items-center gap-2.5 rounded-md pl-[30px] pr-2 text-[12px] transition-colors",
                   active
-                    ? "bg-nav-selected font-bold text-foreground"
-                    : "text-foreground hover:bg-nav-hover"
+                    ? "bg-mac-sidebar-selection font-bold text-mac-label"
+                    : "text-mac-label hover:bg-mac-fill-quaternary"
                 )}
                 style={{ paddingLeft: 30 + indent }}
               >
-                <Icon className={cn("size-[15px] shrink-0", active ? "text-primary" : "text-muted-foreground")} />
+                <Icon className={cn("size-[15px] shrink-0", active ? "text-primary" : "text-mac-label-secondary")} />
                 <span className="truncate">{folder.label}</span>
                 {count || active ? (
                   <span
                     className={cn(
                       "ml-auto text-[11px] tabular-nums",
-                      active ? "text-nav-count-active" : "text-muted-foreground"
+                      active ? "text-mac-label" : "text-mac-label-secondary"
                     )}
                   >
                     {count}
@@ -268,16 +268,16 @@ export function Sidebar({
         {localFolders.length > 0 ? (
           <div className="mt-1 flex shrink-0 flex-col gap-px">
             <div className="mx-2 mb-1 h-px bg-border" aria-hidden />
-            <div className="group relative flex h-7 shrink-0 items-center rounded-md text-[12.5px] font-medium text-foreground transition-colors hover:bg-nav-hover">
+            <div className="group relative flex h-7 shrink-0 items-center rounded-md text-[12.5px] font-medium text-mac-label transition-colors hover:bg-mac-fill-quaternary">
               <button
                 type="button"
                 aria-expanded={localExpanded}
                 onClick={() => setLocalExpanded((value) => !value)}
                 className="flex h-7 min-w-0 flex-1 items-center gap-1.5 pl-2 pr-2 text-left"
               >
-                <Archive className="size-3.5 shrink-0 text-muted-foreground" />
+                <Archive className="size-3.5 shrink-0 text-mac-label-secondary" />
                 <span className="truncate">MailDesk</span>
-                <span className="ml-auto shrink-0 text-muted-foreground">
+                <span className="ml-auto shrink-0 text-mac-label-secondary">
                   {localExpanded ? <CaretDown className="size-3.5" /> : <CaretRight className="size-3.5" />}
                 </span>
               </button>
@@ -287,7 +287,7 @@ export function Sidebar({
                 title="新建文件夹"
                 aria-label="新建文件夹"
                 onClick={onCreateLocalFolder}
-                className="absolute right-[26px] top-1/2 flex size-5 -translate-y-1/2 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-foreground/10"
+                className="absolute right-[26px] top-1/2 flex size-5 -translate-y-1/2 items-center justify-center rounded text-mac-label-secondary transition-colors hover:bg-foreground/10"
               >
                 <Plus className="size-3.5" />
               </button>
@@ -313,18 +313,18 @@ export function Sidebar({
                       }}
                       className={cn(
                         "flex h-7 shrink-0 items-center gap-2.5 rounded-md px-2 pl-[30px] text-[12px] transition-colors",
-                        active ? "bg-nav-selected font-bold text-foreground" : "text-foreground hover:bg-nav-hover"
+                        active ? "bg-mac-sidebar-selection font-bold text-mac-label" : "text-mac-label hover:bg-mac-fill-quaternary"
                       )}
                     >
                       <Icon
-                        className={cn("size-[15px] shrink-0", active ? "text-primary" : "text-muted-foreground")}
+                        className={cn("size-[15px] shrink-0", active ? "text-primary" : "text-mac-label-secondary")}
                       />
                       <span className="truncate">{folder.name}</span>
                       {count ? (
                         <span
                           className={cn(
                             "ml-auto text-[11px] tabular-nums",
-                            active ? "text-nav-count-active" : "text-muted-foreground"
+                            active ? "text-mac-label" : "text-mac-label-secondary"
                           )}
                         >
                           {count}
@@ -353,7 +353,7 @@ export function Sidebar({
 
       {!showLabels || labels.length === 0 ? null : (
         <>
-          <div className="mt-5 mb-1.5 px-2 text-[11px] font-medium uppercase tracking-[0.04em] text-muted-foreground">
+          <div className="mt-5 mb-1.5 px-2 text-[11px] font-medium uppercase tracking-[0.04em] text-mac-label-secondary">
             标签
           </div>
           <div className="flex flex-col gap-px">
@@ -365,7 +365,7 @@ export function Sidebar({
                   onClick={() => onSelectLabel(label.name)}
                   className={cn(
                     "flex h-8 items-center gap-2.5 rounded-md px-2 text-[13.5px] transition-colors",
-                    active ? "bg-nav-selected font-medium text-foreground" : "text-foreground hover:bg-nav-hover"
+                    active ? "bg-mac-sidebar-selection font-medium text-mac-label" : "text-mac-label hover:bg-mac-fill-quaternary"
                   )}
                 >
                   <span className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: label.color }} />
@@ -385,14 +385,14 @@ export function Sidebar({
           className={cn(
             "flex h-7 items-center gap-1.5 rounded-md px-2 text-[11.5px] transition-colors",
             attachmentsActive
-              ? "bg-nav-selected font-medium text-foreground"
-              : "text-muted-foreground hover:bg-nav-hover hover:text-foreground"
+              ? "bg-mac-sidebar-selection font-medium text-mac-label"
+              : "text-mac-label-secondary hover:bg-mac-fill-quaternary hover:text-mac-label"
           )}
         >
           <Paperclip className={cn("size-3.5 shrink-0", attachmentsActive && "text-primary")} />
           <span className="truncate">附件管理</span>
         </button>
-        <div className="flex h-7 items-center rounded-md text-[11.5px] text-muted-foreground transition-colors hover:bg-nav-hover">
+        <div className="flex h-7 items-center rounded-md text-[11.5px] text-mac-label-secondary transition-colors hover:bg-mac-fill-quaternary">
           <button
             onClick={onSync}
             title={syncLabel}
@@ -405,7 +405,7 @@ export function Sidebar({
             onClick={onOpenSyncStatus}
             title="同步详情"
             aria-label="同步详情"
-            className="mr-1 flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground/70 transition-colors hover:bg-foreground/10 hover:text-foreground"
+            className="mr-1 flex size-5 shrink-0 items-center justify-center rounded text-mac-label-secondary/70 transition-colors hover:bg-foreground/10 hover:text-mac-label"
           >
             <Pulse className="size-3" />
           </button>
@@ -415,7 +415,7 @@ export function Sidebar({
         <button
           onClick={onOpenSettings}
           title="设置 (Ctrl ,)"
-          className="flex h-7 items-center gap-1.5 rounded-md px-2 text-[11.5px] text-muted-foreground transition-colors hover:bg-nav-hover hover:text-foreground"
+          className="flex h-7 items-center gap-1.5 rounded-md px-2 text-[11.5px] text-mac-label-secondary transition-colors hover:bg-mac-fill-quaternary hover:text-mac-label"
         >
           <Gear className="size-4 shrink-0" />
           <span>设置</span>

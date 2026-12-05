@@ -121,10 +121,6 @@ export default function App() {
     setAutoRead,
     theme,
     setTheme,
-    lightTheme,
-    setLightTheme,
-    darkTheme,
-    setDarkTheme,
     darkHtmlBody,
     setDarkHtmlBody,
     standardThreeLines,
@@ -159,6 +155,8 @@ export default function App() {
     const root = document.documentElement
     if (theme === "default") delete root.dataset.theme
     else root.dataset.theme = theme
+    // macos.css 用 .dark 提供深色材质：深色组主题同时打开，避免 macOS 材质在深色下变白
+    root.classList.toggle("dark", isDarkTheme(theme))
   }, [theme])
 
   const peek = useSidebarPeek(collapsed)
@@ -1363,8 +1361,6 @@ export default function App() {
         density={density}
         onDensityChange={setDensity}
         theme={theme}
-        lightTheme={lightTheme}
-        darkTheme={darkTheme}
         onThemeChange={setTheme}
       />
       <div className="relative flex min-h-0 flex-1">
@@ -1622,10 +1618,6 @@ export default function App() {
         onAutoReadChange={setAutoRead}
         theme={theme}
         onThemeChange={setTheme}
-        lightTheme={lightTheme}
-        onLightThemeChange={setLightTheme}
-        darkTheme={darkTheme}
-        onDarkThemeChange={setDarkTheme}
         darkHtmlBody={darkHtmlBody}
         onDarkHtmlBodyChange={setDarkHtmlBody}
         accounts={accounts}

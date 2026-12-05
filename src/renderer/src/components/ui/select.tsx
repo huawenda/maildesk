@@ -1,5 +1,5 @@
 import * as React from "react"
-import { Check, CaretDown } from "@phosphor-icons/react"
+import { Check, CaretUpDown } from "@phosphor-icons/react"
 import { Select as SelectPrimitive } from "radix-ui"
 import { cn } from "@/lib/utils"
 
@@ -7,6 +7,7 @@ const Select = SelectPrimitive.Root
 const SelectGroup = SelectPrimitive.Group
 const SelectValue = SelectPrimitive.Value
 
+/** Cupertino 的 Pop-up Button：带底的胶囊/圆角按钮 + 上下箭头。 */
 function SelectTrigger({
   className,
   size = "default",
@@ -18,18 +19,19 @@ function SelectTrigger({
       data-slot="select-trigger"
       data-size={size}
       className={cn(
-        "flex h-9 w-full min-w-0 items-center justify-between gap-2 rounded-lg border border-input bg-card px-2.5 py-1 text-[13px] text-foreground transition-colors outline-none",
-        "whitespace-nowrap data-[placeholder]:text-muted-foreground/70 hover:border-foreground/25 focus-visible:border-primary",
-        "disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50",
-        "aria-invalid:border-destructive",
-        "[&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "flex w-full min-w-0 items-center justify-between gap-2 rounded-[6px] bg-mac-control text-mac-body font-medium text-mac-label outline-none transition-colors",
+        "whitespace-nowrap data-[placeholder]:text-mac-label-secondary active:bg-mac-control-pressed",
+        "focus-visible:mac-focus-ring disabled:pointer-events-none disabled:cursor-not-allowed disabled:bg-mac-control-disabled disabled:text-mac-label-tertiary",
+        "aria-invalid:mac-focus-ring",
+        size === "default" ? "h-7 pl-3 pr-2" : "h-5 rounded-[5px] pl-2.5 pr-1.5 text-mac-subheadline",
+        "[&_svg]:pointer-events-none [&_svg]:shrink-0",
         className
       )}
       {...props}
     >
       {children}
       <SelectPrimitive.Icon asChild>
-        <CaretDown className="size-3.5 shrink-0 opacity-60" />
+        <CaretUpDown className={cn("shrink-0 opacity-80", size === "default" ? "size-3" : "size-2.5")} />
       </SelectPrimitive.Icon>
     </SelectPrimitive.Trigger>
   )
@@ -47,7 +49,7 @@ function SelectContent({
       <SelectPrimitive.Content
         data-slot="select-content"
         className={cn(
-          "relative z-50 max-h-72 min-w-[8rem] overflow-x-hidden overflow-y-auto rounded-lg border border-border bg-popover p-1 text-popover-foreground elevation-menu",
+          "mac-material-menu relative z-50 max-h-72 min-w-[8rem] overflow-x-hidden overflow-y-auto rounded-mac-menu p-[5px] text-mac-label shadow-mac-menu outline-none",
           position === "popper" && "data-[side=bottom]:translate-y-1 data-[side=top]:-translate-y-1",
           className
         )}
@@ -64,7 +66,6 @@ function SelectContent({
         >
           {children}
         </SelectPrimitive.Viewport>
-        {/* Radix 默认的上下箭头按钮不要；滚动条也保持隐藏（Radix 注入的 CSS 已隐藏原生条），只保留滚轮/键盘滚动 */}
       </SelectPrimitive.Content>
     </SelectPrimitive.Portal>
   )
@@ -74,7 +75,7 @@ function SelectLabel({ className, ...props }: React.ComponentProps<typeof Select
   return (
     <SelectPrimitive.Label
       data-slot="select-label"
-      className={cn("px-2 py-1.5 text-[11px] text-muted-foreground", className)}
+      className={cn("px-[11px] pb-1 pt-[5px] text-mac-subheadline font-semibold text-mac-label-secondary", className)}
       {...props}
     />
   )
@@ -85,15 +86,15 @@ function SelectItem({ className, children, ...props }: React.ComponentProps<type
     <SelectPrimitive.Item
       data-slot="select-item"
       className={cn(
-        "relative flex w-full cursor-default items-center gap-2 rounded-md py-1.5 pr-8 pl-2 text-[12.5px] outline-none select-none",
-        "focus:bg-accent focus:text-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+        "relative flex h-6 w-full cursor-default items-center gap-2 rounded-mac-item py-0 pl-[27px] pr-[14px] text-mac-body outline-none select-none",
+        "focus:bg-mac-menu-highlight focus:text-white data-[disabled]:pointer-events-none data-[disabled]:text-mac-label-tertiary",
         className
       )}
       {...props}
     >
-      <span className="absolute right-2 flex size-3.5 items-center justify-center">
+      <span className="absolute left-[11px] flex size-3 items-center justify-center">
         <SelectPrimitive.ItemIndicator>
-          <Check className="size-3.5" />
+          <Check className="size-3" weight="bold" />
         </SelectPrimitive.ItemIndicator>
       </span>
       <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
@@ -105,7 +106,7 @@ function SelectSeparator({ className, ...props }: React.ComponentProps<typeof Se
   return (
     <SelectPrimitive.Separator
       data-slot="select-separator"
-      className={cn("-mx-1 my-1 h-px bg-border", className)}
+      className={cn("pointer-events-none mx-[11px] my-[5px] h-px bg-mac-grid", className)}
       {...props}
     />
   )

@@ -223,10 +223,6 @@ export type ThemeName =
   | "raycast"
   | "mono-dark"
 
-/** 浅色组：标题栏「切到浅色」与默认浅色设置只接受这四个 */
-export type LightThemeName = "default" | "mist" | "warm" | "mono"
-/** 深色组：标题栏「切到深色」与默认深色设置只接受这四个 */
-export type DarkThemeName = "graphite" | "linear" | "raycast" | "mono-dark"
 
 export interface Settings {
   density: Density
@@ -242,10 +238,6 @@ export interface Settings {
   /** 界面主题：浅色组 default = 冷灰浅色、mist = 雾青、warm = 纯白（Apple 系）、mono = 黑白（Vercel 系）；
    *  深色组 graphite = 深色外壳、linear = Linear 系、raycast = Raycast 系、mono-dark = 黑白深色（Vercel 系） */
   theme: ThemeName
-  /** 标题栏一键切换时使用的浅色主题（浅色组四选一） */
-  lightTheme: LightThemeName
-  /** 标题栏一键切换时使用的深色主题（深色组四选一） */
-  darkTheme: DarkThemeName
   /** 深色主题下是否对白底 HTML 邮件套深色滤镜（默认关闭，实验性） */
   darkHtmlBody: boolean
   /** 标准视图是否显示第三行摘要（默认两行） */

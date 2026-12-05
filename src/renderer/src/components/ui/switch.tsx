@@ -1,6 +1,7 @@
+import { Switch as SwitchPrimitive } from "@base-ui/react/switch"
 import { cn } from "@/lib/utils"
 
-/** 统一开关：与设置页同一套尺寸与颜色，不要把原生 checkbox 再带回来。 */
+/** 统一开关：Cupertino 的 macOS 胶囊轨道 + 药丸滑块（2026-12-05 换）。 */
 export function Switch({
   label,
   checked,
@@ -13,25 +14,23 @@ export function Switch({
   onChange: (value: boolean) => void
 }) {
   return (
-    <button
-      type="button"
-      role="switch"
+    <SwitchPrimitive.Root
       aria-label={label}
-      aria-checked={checked}
+      checked={checked}
       disabled={disabled}
-      onClick={() => onChange(!checked)}
+      onCheckedChange={onChange}
       className={cn(
-        "flex h-5 w-9 shrink-0 items-center rounded-full px-0.5 transition-colors duration-120 motion-reduce:transition-none",
-        checked ? "bg-primary" : "bg-muted-foreground/70",
-        disabled && "cursor-not-allowed opacity-45"
+        "peer group/switch inline-flex h-5 w-9 shrink-0 cursor-default items-center rounded-full px-0.5 transition-colors outline-none",
+        "focus-visible:mac-focus-ring data-disabled:cursor-not-allowed data-disabled:opacity-40",
+        "data-checked:bg-mac-accent data-unchecked:bg-black/[0.085] dark:data-unchecked:bg-white/[0.085]"
       )}
     >
-      <span
+      <SwitchPrimitive.Thumb
         className={cn(
-          "size-4 rounded-full bg-primary-foreground transition-transform duration-120 motion-reduce:transition-none",
-          checked && "translate-x-4"
+          "pointer-events-none block size-4 rounded-full bg-white shadow-[0_0_0_0.5px_rgb(0_0_0/0.04),0_1px_2px_rgb(0_0_0/0.12)] transition-transform duration-200",
+          "data-unchecked:translate-x-0 data-checked:translate-x-4"
         )}
       />
-    </button>
+    </SwitchPrimitive.Root>
   )
 }

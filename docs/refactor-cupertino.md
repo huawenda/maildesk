@@ -1,0 +1,272 @@
+# Cupertino 全量重构方案（实验分支）
+
+| 项目 | 内容 |
+| --- | --- |
+| 状态 | P2 进行中（2026-12-05）：P1 外壳已完成；P2 已换 Input / Switch / Select / Dialog 基座，业务弹窗逐个迁移中 |
+| 分支 | `experiment/cupertino-theme` |
+| 组件库 | [CupertinoUI](https://www.cupertino-ui.com/)（shadcn registry，macOS 27 观感） |
+| 关联文档 | `docs/PRD.md`（行为规格）、`DESIGN.md`（token 镜像）、`docs/design-rules.md`（UI 红线）、`docs/rendering.md`（正文渲染） |
+
+> 这是**重构计划**，不是规格。重构过程中任何行为变化仍要先改 PRD 再改代码；每阶段完成后同步 `DESIGN.md`、`docs/design-rules.md` 并跑 `npm run check:docs`。
+
+---
+
+## 1. 背景与目标
+
+### 1.1 为什么重构
+
+当前界面是「自研三栏 + shadcn/Radix + Tailwind」拼出来的，能用但缺一套稳定的视觉语言：字号、间距、控件高度、状态色都靠每次手感决定，同一个交互在不同弹窗里观感不一致。目标是用 CupertinoUI 的 macOS 27 组件与取值，把「可复用的壳」一次性定死。
+
+### 1.2 目标
+
+1. 外壳、通用控件、浮层、设置页全部换成 CupertinoUI 组件（源码进仓库，可改）。
+2. 视觉取值统一来自 `macos.css` 的刻度（控件高度、圆角、材质、字号、填充阶）。
+3. 保留 MailDesk 的业务内核与已有工程约束：三栏结构、虚拟滚动、iframe 正文、IMAP/IPC/数据层一行不改。
+4. 重构后 `npm run typecheck`、`npm test`、`npm run check:docs`、`npm run build` 全绿。
+
+### 1.3 非目标
+
+- 不改主进程（同步、数据库、附件、托盘、窗口状态）。
+- 不改邮件正文渲染（`HtmlBody`、CSP、`fitWidth`）。
+- 不引入 CupertinoUI Pro（见 D5）。
+- 不做移动端/响应式断点；仍是 Windows 桌面单尺寸区间。
+- 不重写虚拟列表与阅读器的业务逻辑，只换视觉层。
+
+---
+
+## 2. 现状盘点
+
+### 2.1 技术栈
+
+Electron 45 · React 19 · TypeScript 5.9 · Tailwind v4 · shadcn（Radix）· `@phosphor-icons/react` · 自绘标题栏（frameless + thickFrame）· 八套主题（`data-theme` 覆盖语义 token）· `globals.css` 是 token 唯一取值处。
+
+### 2.2 需要替换的界面资产
+
+| 类别 | 现有文件 |
+| --- | --- |
+| 外壳 | `TitleBar` · `TitleBarSearch` · `Sidebar` · `DocumentTabs` |
+| 列表 | `MessageList`（60KB，自研虚拟滚动 + 紧凑表格 + 分组吸顶） |
+| 阅读器 | `Reader`（51KB）· `HtmlBody`（33KB，**不动**） |
+| 通用浮层 | `ui/dialog` · `ui/dropdown-menu` · `ui/context-menu` · `ui/popover` · `ui/select` · `ui/input` · `ui/switch` · `ui/toggle` · `ui/toggle-group` |
+| 业务弹窗 | Account / DeleteAccount / FolderPicker / EmptyFolder / LocalFolder / NewFolder / Purge / Shortcut / SyncStatus / Transfer / MailboxManage / Archive / DownloadsPopover |
+| 页面 | `AttachmentsPage` |
+| 辅助 | `OverlayScrollbar` · `Notice` · `MessageContextMenu` |
+
+### 2.3 不能破坏的既有红线（摘自 `docs/design-rules.md`）
+
+- 三栏固定：侧栏 220 / 列表 380（320～半窗）/ 正文满宽；无 Rail、无 Ribbon。
+- 画布四边距 0、只保留上边框、侧栏展开时左上圆角。
+- 选中行文字不变白；已读/未读用实色 ink 阶梯，不用透明度。
+- 交互色全应用一套；hover 与选中必须可分辨（「主题态可见性」四条）。
+- 邮件正文 iframe 原版式，不缩放、不反色（唯一例外 `fitWidth`）。
+- 投影只有 `elevation-menu` / `elevation-dialog` 两档；画布无投影。
+- 行高：紧凑 26 / 标准 60 / 标准三行 72；组头 24。
+
+---
+
+## 3. 关键决策（需要拍板）
+
+### D1 主题策略：八套主题 vs macOS 浅/深 + accent
+
+CupertinoUI 的 `macos.css` 只提供浅色、深色两套 appearance 和一组 accent（blue/red/green/…），组件大量直接使用 `--mac-*`（`--mac-content`、`--mac-label-secondary`、`--mac-selection`）。而 MailDesk 有八套 `data-theme`。
+
+- **方案 B（推荐先做）**：直接吃 `macos.css`，主题收敛为「浅色 / 深色 + accent」。观感最正宗、改造量最小；代价是暂时失去雾青/纯白/Linear/Raycast 等主题。
+- **方案 A（后续可选）**：保留八套主题，把 MailDesk 的 token **反向供给**给 `--mac-*`（`--mac-content: var(--card)`、`--mac-label: var(--foreground)`、`--mac-selection: var(--row-selected)`…），组件跟随八主题。代价是要维护一张映射表，且材质/玻璃/交通灯等组件专属值仍需固定。
+- **方案 C**：长期双轨——macOS 外观下只提供浅/深，其余主题保留旧 shadcn 组件（两套 UI 并存）。**不建议**，维护成本最高。
+
+> 已确认（2026-12-05）：**D1 采用方案 B**（暂时收敛为浅色 / 深色 + accent，P5 再评估是否映射八主题）；**D3 采用混合外壳**（macOS 工具栏视觉 + 现有 Windows 窗口三键）。
+
+### D2 原语策略：Base UI 与 Radix 的过渡
+
+CupertinoUI 组件依赖 **Base UI**（`@base-ui/react`），现有 shadcn 组件依赖 **Radix**。
+
+- 过渡期允许两套并存，但**不再新增 Radix 组件**。
+- 收口目标：`src/renderer/src/components/ui/` 全部换成 Cupertino 版本（Base UI），最后从依赖里移除 `radix-ui`。
+- 风险：Dialog/Popover/Select 的 portal、焦点陷阱、关闭行为细节不同，`use-focus-trap`、快捷键作用域（PRD 6.5「表面优先」）要逐项回归。
+
+### D3 外壳范围：用不用 Cupertino 的 Window / Dock
+
+**不用。** `Window`/`Dock`/`WindowControls` 是网页里的假桌面：自带拖拽、缩放、最小化到 Dock、交通灯按钮。MailDesk 是真实 Electron 窗口（frameless + Windows 窗口三键 + 单实例 + Aero Snap），套进去会重复实现窗口管理，而且 Windows 上出现红黄绿交通灯与系统行为不一致。
+
+只取：
+- `Toolbar` / `ToolbarButton` / `ToolbarButtonGroup`（标题栏视觉）
+- `MacSidebar` / `TreeView`（侧栏与文件夹树）
+- `SearchField`（搜索胶囊，glass 变体）
+- `Tabs`（文档页签，若 API 匹配）
+
+窗口三键继续用现有自绘 Windows 按钮（最小化/最大化/关闭），只按 macOS 工具栏的间距与控件尺寸重排。
+
+### D4 列表与阅读器：保留自研
+
+- `MessageList` 的虚拟滚动、26px 紧凑表格、列宽拖拽、分组吸顶、多选、滚动位置保持，都是长期打磨出来的；Cupertino 的 `Table`/`List` 不支持虚拟化与这些行为，**不替换**，只把行、组头、列头的颜色/间距/字体换成 macOS 刻度。
+- `Reader` 的 iframe 正文、远程图片策略、适配宽度、附件 chip 交互**不替换**，只换头部按钮、chip、下载浮层的视觉。
+- 允许局部使用 Cupertino 的 `Button`、`Badge`、`Item`、`Popover`、`Progress`、`Spinner`、`Empty`、`Skeleton`。
+
+### D5 许可边界：只用免费组件
+
+- 免费 70 个组件 MIT，可改可提交。
+- **Pro 组件与 app blocks 需要 license key，且一人授权**；本仓库是公开仓库，把 Pro 源码提交进来等于再分发，**禁止**。
+- 因此 Pro 里的「Mail / Finder / System Settings」现成窗口不可用；MailDesk 的界面仍按本文档自建。
+
+### D6 字体
+
+`macos.css` 用系统字体栈（SF Pro 不可分发）。在 Windows 上会回退到 Segoe UI。
+
+- **不打包 SF Pro，也不伪装成 SF**。
+- 继续使用 `Segoe UI Variable Text / Segoe UI / Microsoft YaHei UI`，只接受 Cupertino 的字号与字重刻度。
+- 结果会是「macOS 的骨架 + Windows 的字体」，这是本方案的已知观感差异，需在设计验收时确认可接受。
+
+---
+
+## 4. 目标架构
+
+```
+src/renderer/src/
+  styles/
+    globals.css          ← 唯一 token 事实源（八主题或浅/深）
+    macos.css            ← Cupertino 主题（按 D1 决定是否原样引入）
+  components/
+    ui/                  ← Cupertino 组件（Base UI），源码进仓库
+    shell/               ← TitleBar / Sidebar / Tabs / Search（新）
+    mail/                ← MessageList / Reader / AttachmentsPage（保留，换视觉）
+    dialogs/             ← 业务弹窗（复用 Cupertino Dialog/Alert）
+  hooks/                 ← 不动（除样式相关）
+```
+
+- 组件分层：`ui`（无业务）→ `shell`（布局与导航）→ `mail`（业务）。
+- 主题：组件不写 `dark:`，颜色只走 `--mac-*` 或语义 token；`data-theme` 仍挂在 `<html>`。
+- 依赖新增（均为免费组件所需）：`@base-ui/react`、`class-variance-authority`、`tw-animate-css`、`lucide-react`（Cupertino 组件用 lucide，与现有 Phosphor 并存，收口时统一选一个）。
+
+---
+
+## 5. 组件映射表
+
+| 现组件 | 目标 | 处理方式 |
+| --- | --- | --- |
+| `TitleBar` | `Toolbar` + `ToolbarButton` | 重写为工具栏，保留自绘窗口三键与拖动区 |
+| `Sidebar` | `MacSidebar` + `TreeView` | 文件夹树换 TreeView，peek/停靠逻辑保留 |
+| `DocumentTabs` | `Tabs`（若不匹配则保留） | 先验证键盘导航 `←/→/Home/End` 与 `Ctrl+Tab` |
+| `TitleBarSearch` | `SearchField` | 用 glass 变体；范围下拉换 Pop-up Button |
+| `ui/dialog` | `Dialog` / `Alert` | 确认类弹窗用 Alert，其余用 Dialog |
+| `ui/dropdown-menu` / `context-menu` | `Menu` / `Context Menu` | 右键菜单与 ☰ 菜单 |
+| `ui/popover` | `Popover` | 下载浮层、发件人抽屉（抽屉可继续自研） |
+| `ui/select` | `Pop-up Button` | 设置里的主题、封数、文件夹选择 |
+| `ui/input` / `ui/switch` / `ui/toggle*` | `Input` / `Switch` / `Toggle` / `Toggle Group` | 设置与账户表单 |
+| `SettingsDialog` | `Grouped Form` + `Dialog` | 保留左侧分区导航（自研），右侧换 Grouped Form |
+| `AttachmentsPage` | `Table` / `Item` | 排序、筛选、行内操作保留业务，视觉换 Table |
+| `SyncStatusDialog` | `Dialog` + `Progress` + `Spinner` | 同步进度与错误摘要 |
+| `Notice` | `Toast` | 成功/失败提示 |
+| `OverlayScrollbar` | `Scroll Area`（评估） | 若滚动条行为不匹配（浮层、静止 25% 可见）则保留自研 |
+| `MessageList` | **保留** | 只换颜色/字体/间距，不动虚拟化 |
+| `Reader` / `HtmlBody` | **保留** | 头部按钮与 chip 换 Cupertino 控件 |
+| `Window` / `Dock` / `WindowControls` | **不用** | 见 D3 |
+
+---
+
+## 6. 分阶段计划
+
+每个阶段独立提交，阶段末跑全量检查（typecheck / test / check:docs / build），并请用户肉眼验收后再进入下一阶段。
+
+### P0 基建（不改变观感）
+
+1. `npx shadcn@latest registry add @cupertinoui`，写入 `components.json`（CLI 会把 `@cupertinoui` 当成 PowerShell 变量，命令里要加引号）。
+2. 装 `macos-theme`：主题落到 `src/renderer/src/styles/macos.css`（CLI 默认会写到 `src/app/` 和字面量 `@/lib/utils.ts`，需手工搬移并合并）。
+3. 扩展 `lib/utils.ts` 的 `cn()`：`extendTailwindMerge` 认识 macOS 的 text / radius / shadow 刻度。
+4. **P0 暂不 `@import` macos.css**：此时还没有组件消费 `--mac-*`，提前引入只会让现有界面变成「半 Mac」的中间态；P1 换外壳时与 import 一起落地。
+5. 验收：应用行为与观感不变、`typecheck` / `build` / `check:docs` 绿。
+
+### P1 外壳
+
+> 实测：免费 registry 里 **没有 `toolbar` 与 `mac-sidebar`**（请求返回 404，`window.tsx` 里只是引用 `MacSidebar`，并未附带实现），`Window`/`Dock` 也不适用（D3）。因此标题栏与侧栏改为**自建结构 + mac token / `mac-glass` / `mac-material-*` 工具类**，只复用免费存在的 `SearchField`、`Tabs`、`TreeView`。不要为了缺件去买 Pro。
+
+- 搜索胶囊 → 已用 `mac-glass` + `text-mac-*` 重排（P1-1）。
+- TitleBar → 自建 macOS 工具栏：36px 高、控件 28px、右侧 Windows 三键保留。
+- Sidebar → 自建 mac 侧栏（`mac-material-sidebar`）+ `TreeView` 渲染文件夹树；保留 peek 抽屉与停靠动画。
+- 页签 → 评估 `Tabs`（Base UI）能否承载现有键盘导航；不匹配就保留 `DocumentTabs` 只换视觉。
+- 引入 `macos.css`（已在 `globals.css` 首行 import），确认它只提供 `--mac-*` 与工具类，不覆盖 MailDesk 的八套 `data-theme` token。
+- 验收：三栏尺寸、滚动、拖拽、快捷键、暗色下 hover/选中全部回归。
+
+### P2 通用控件与浮层
+
+- Button / Input / Switch / Pop-up Button / Toggle Group / Menu / Context Menu / Dialog / Alert / Popover / Tooltip。
+- 逐个替换业务弹窗（账户、文件夹选择、移动/复制、清空、永久删除、快捷键、归档、邮箱管理）。
+- 验收：键盘 Tab/Esc、焦点回到触发元素、危险操作二次确认、表单校验。
+
+**已完成（2026-12-05）**：
+- 全局补 `@custom-variant dark`，把 `dark:` 绑到 `<html>.dark`（否则 Cupertino 组件的深色类走系统媒体查询，和项目主题脱节）。
+- 从 registry 拉入 `button` / `textarea` / `checkbox` / `radio-group` / `alert-dialog` / `tooltip` / `progress` / `stepper` 备用。
+- `Input` 换 28px / 6px 圆角 / 发丝边框 / 主色聚焦光晕；`Switch` 换 Base UI 胶囊开关（保留 `label/checked/onChange` 调用口径）；`Select` 保留 Radix 行为但换成 mac Pop-up Button + 材质菜单；`DialogContent` 换 `mac-window` 面与窗口投影（遮罩仍保持透明红线）。
+- 待办：弹窗页脚统一换 `ui/button`（28px 胶囊）、危险确认换 `AlertDialog`、Toggle Group 换 Base UI（当前 API 是数组值，需改调用点）、Tooltip 替换原生 `title`。
+
+### P3 列表与阅读器视觉
+
+- 只改样式：紧凑/标准行、组头、列头、选中/hover、阅读器头部、附件 chip、下载浮层。
+- 验收：26/60/72 行高不变、虚拟滚动帧率、滚动位置保持、正文 iframe 完全不受影响。
+
+### P4 页面级
+
+- 附件管理页、同步状态、设置页、邮箱管理、自动存档、账户页。
+- 验收：排序/筛选/分页/批量操作全部回归。
+
+### P5 主题与收口
+
+- 按 P1~P4 的观感决定 D1：收敛为 macOS 浅/深，还是投入 A 方案映射八主题。
+- 更新 PRD（布局/交互/颜色章节 + 变更记录）、`DESIGN.md`、`docs/design-rules.md`。
+- 无障碍审计：对比度、焦点、aria、`prefers-reduced-motion`。
+- 性能：毛玻璃/材质在 Windows 的合成开销、包体增量。
+- 验收：`npm run build` + `npm run package:dir`，用户验收后决定是否合并 `main`。
+
+### P6 清理
+
+- 删除不再使用的 Radix 依赖与旧 `ui/*`。
+- 统一图标库（Phosphor vs lucide）二选一。
+- 删除旧主题代码与死 token，跑 `check:docs` 确认镜像一致。
+
+---
+
+## 7. 视觉与交互取值（来自 macos.css）
+
+| 组 | 取值 | 适配说明 |
+| --- | --- | --- |
+| 控件高度 | mini 16 / small 20 / medium 24 / large 28 / xl 36 | 设置页用 small/medium；主按钮用 large（28），**不放大到 32+** |
+| 圆角 | control 6 / item 8 / group 12 / popover 20 / alert 34 / window 16 | 弹窗 20 会明显大于现有 12，属预期变化；列表行仍保持现有圆角 |
+| 字号 | body 13、callout 12、caption 11、title 13/15/17/22 | 与现有 11–22 基本重合，不需要改字号表 |
+| 颜色 | accent `#0088FF`、label 85/50/26%、fill 5/8/10%、border 10% | 文本类颜色必须压深到 ≥4.5:1，不直接使用 50% label |
+| 选中 | macOS 是实心蓝 + 白字 | **不照搬**：保留浅蓝 tint + 深色文字（项目红线） |
+| 材质/玻璃 | `--mac-material-*`、`--mac-glass-*` + blur 30px | Electron 下需实测滚动性能；不达标就退化为实色 `--mac-material-*` 的 90% 不透明值 |
+| 投影 | 菜单 0 8px 48px / 弹窗 0 8px 48px | 与现有两档投影合并，不要同时保留两套 |
+
+---
+
+## 8. 无障碍与质量门禁
+
+- 对比度：正文 ≥ 4.5:1，大字 ≥ 3:1；`--mac-label-secondary`（50%）不能直接用于正文。
+- 键盘：所有 Cupertino 组件必须验证 Tab 顺序、Esc 关闭、焦点返回触发元素；保留 PRD 6.5「表面优先」的快捷键作用域。
+- 语义：Dialog → `role="dialog"`、Alert → `alertdialog`、TreeView → `tree/treeitem`、Table → `table`。
+- 动效：统一 `prefers-reduced-motion` 降级；玻璃与缩放动画在低端机可关闭。
+- 每阶段必须通过：`npm run typecheck`、`npm test`、`npm run check:docs`、`npm run build`。
+
+---
+
+## 9. 风险与回滚
+
+| 风险 | 影响 | 对策 |
+| --- | --- | --- |
+| Base UI 与 Radix 行为差异 | 焦点、portal、关闭时机回归 | P2 逐弹窗回归；过渡期不删除 Radix，最后再收口 |
+| 主题体系冲突 | 八主题全挂 | D1 先收敛浅/深；P5 再评估映射方案 |
+| 密度变松 | 列表/设置行变高，信息密度下降 | 固定 26px 列表与 64px 设置行；控件只用 small/medium |
+| Windows 上字体不匹配 | 「Mac 骨架 + Segoe 字体」 | 设计验收明确接受；不打包 SF Pro |
+| 毛玻璃性能 | 滚动掉帧 | 实测；退化为实色材质 |
+| Pro 许可 | 公开仓库再分发风险 | 只用免费组件；Pro 组件禁止入库 |
+| 依赖膨胀 | 包体增大、构建变慢 | 只装用到的组件；P6 清理 Radix |
+
+**回滚**：所有改动集中在 `experiment/cupertino-theme` 分支，按阶段提交；任阶段验收不通过就回退该阶段提交，`main` 不受影响。
+
+---
+
+## 10. 待确认
+
+1. **D1**：接受「临时收敛为浅色 / 深色 + accent」，还是要求重构后仍保留八套主题？
+2. **D3**：标题栏是否允许出现 macOS 工具栏视觉 + Windows 窗口三键的混合？
+3. **验收方式**：每个阶段由你肉眼验收，还是需要我用 `MAILDESK_CAPTURE` 出像素对比图？
+4. **字体**：接受 Segoe UI 回退，还是宁可引入 Inter 作为统一字族？

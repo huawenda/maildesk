@@ -2,9 +2,8 @@ import * as React from "react"
 import { cn } from "@/lib/utils"
 
 /**
- * shadcn 的 Input，按本项目的语义 token 调整过：
- * 白底 + --input 边框（浅色下灰底会被当成禁用态，2026-12-04 用户反馈），
- * hover 边框加深、聚焦只换主色边框。
+ * Cupertino 的 macOS 文本框：6px 圆角、发丝边框、聚焦时主色光晕。
+ * 默认用 large（28px）而不是 medium（24px），在账户/文件夹这类表单里更好点。
  */
 function Input({ className, type, ...props }: React.ComponentProps<"input">) {
   return (
@@ -12,13 +11,14 @@ function Input({ className, type, ...props }: React.ComponentProps<"input">) {
       type={type}
       data-slot="input"
       className={cn(
-        "h-9 w-full min-w-0 rounded-lg border border-input bg-card px-2.5 py-1 text-[13px] text-foreground transition-colors outline-none",
-        "placeholder:text-muted-foreground/70 selection:bg-primary selection:text-primary-foreground",
-        "file:inline-flex file:h-7 file:border-0 file:bg-transparent file:text-[12.5px] file:font-medium file:text-foreground",
-        "hover:border-foreground/25",
-        "focus-visible:border-primary",
+        "h-7 w-full min-w-0 rounded-[6px] bg-mac-field px-2 text-mac-body font-medium text-mac-label outline-none transition-[box-shadow]",
+        "shadow-[0_0_0_1px_var(--mac-field-border)]",
+        "placeholder:font-normal placeholder:text-mac-label-tertiary",
+        "focus-visible:shadow-[0_0_0_1px_var(--mac-field-border),0_0_0_3.5px_color-mix(in_srgb,var(--mac-accent)_50%,transparent),inset_0_0_0_1px_color-mix(in_srgb,var(--mac-accent)_50%,transparent)]",
+        "aria-invalid:shadow-[0_0_0_3.5px_color-mix(in_srgb,var(--mac-red)_50%,transparent)]",
+        "selection:bg-mac-accent/30",
+        "file:inline-flex file:h-5 file:border-0 file:bg-transparent file:text-mac-body file:font-medium file:text-mac-label",
         "disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50",
-        "aria-invalid:border-destructive",
         className
       )}
       {...props}

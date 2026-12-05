@@ -86,7 +86,7 @@ export function DocumentTabs({
             if (tabs.length > 0) onActivate(tabs[tabs.length - 1].id)
           }
         }}
-        className="scrollbar-overlay flex h-11 shrink-0 items-center gap-1.5 overflow-x-auto border-b border-table-line px-2"
+        className="scrollbar-overlay flex h-11 shrink-0 items-center gap-1.5 overflow-x-auto border-b border-mac-separator px-2"
       >
         {tabs.map((tab) => {
           const isActive = tab.id === active
@@ -97,10 +97,10 @@ export function DocumentTabs({
               ref={isActive ? activeRef : undefined}
               role="presentation"
               className={cn(
-                "group relative flex h-7 w-[200px] shrink-0 items-center rounded-md transition-colors",
+                "group relative flex h-7 w-[200px] shrink-0 items-center rounded-mac-item transition-colors",
                 isActive
-                  ? "bg-card ring-1 ring-foreground/15 shadow-[0_1px_2px_rgba(16,24,40,0.08),0_6px_16px_-10px_rgba(16,24,40,0.35)]"
-                  : "bg-background hover:bg-foreground/[0.05]"
+                  ? "bg-mac-content shadow-[0_0_0_0.5px_var(--mac-border),0_2px_8px_rgb(0_0_0/0.08)]"
+                  : "bg-mac-fill-quaternary hover:bg-mac-fill-tertiary"
               )}
             >
               <button
@@ -118,13 +118,13 @@ export function DocumentTabs({
                   }
                 }}
                 className={cn(
-                  "flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-md pl-2 text-left text-[12.5px] transition-colors",
+                  "flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-mac-item pl-2 text-left text-[12.5px] transition-colors",
                   tab.closable ? "pr-1" : "pr-2",
-                  isActive ? "font-bold text-foreground" : "text-muted-foreground hover:text-foreground"
+                  isActive ? "font-semibold text-mac-label" : "text-mac-label-secondary hover:text-mac-label"
                 )}
               >
                 <Icon
-                  className={cn("size-3.5 shrink-0", isActive ? "text-primary" : "text-muted-foreground/70")}
+                  className={cn("size-3.5 shrink-0", isActive ? "text-mac-accent" : "text-mac-label-secondary")}
                 />
                 <span className="truncate">{tab.label}</span>
               </button>
@@ -136,7 +136,7 @@ export function DocumentTabs({
                   tabIndex={isActive ? 0 : -1}
                   onClick={() => onClose(tab.id)}
                   className={cn(
-                    "mr-1 flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground transition-opacity hover:bg-foreground/10 hover:text-foreground",
+                    "mr-1 flex size-5 shrink-0 items-center justify-center rounded text-mac-label-secondary transition-opacity hover:bg-mac-fill-secondary hover:text-mac-label",
                     isActive ? "opacity-100" : "opacity-0 group-hover:opacity-100"
                   )}
                 >

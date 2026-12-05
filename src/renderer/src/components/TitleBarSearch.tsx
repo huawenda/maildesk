@@ -51,13 +51,15 @@ export function TitleBarSearch({
 
   return (
     <div className="pointer-events-auto absolute left-1/2 top-1/2 w-[min(420px,calc(100vw-420px))] -translate-x-1/2 -translate-y-1/2 [-webkit-app-region:no-drag]">
-      <div className="flex h-6 items-center rounded-full bg-card pr-1 shadow-sm ring-1 ring-border transition-shadow focus-within:ring-foreground/25">
+      <div className="mac-glass flex h-6 items-center rounded-full pr-1.5">
+        <MagnifyingGlass className="ml-2.5 size-2.5 shrink-0 text-mac-label-secondary" />
+
         <DropdownMenu onOpenChange={onOpenChange}>
           <DropdownMenuTrigger asChild>
             <button
               type="button"
               aria-label={`搜索范围：${current.label}`}
-              className="flex h-4 shrink-0 items-center gap-0.5 rounded-full pl-2.5 pr-1.5 text-[11.5px] text-muted-foreground transition-colors hover:text-foreground data-[state=open]:text-foreground"
+              className="flex h-4 shrink-0 items-center gap-0.5 rounded-full pl-1.5 pr-1.5 text-mac-subheadline text-mac-label-secondary transition-colors hover:text-mac-label data-[state=open]:text-mac-label"
             >
               {current.label}
               <CaretDown className="size-2.5 opacity-70" />
@@ -74,7 +76,7 @@ export function TitleBarSearch({
           </DropdownMenuContent>
         </DropdownMenu>
 
-        <span className="h-3 w-px shrink-0 bg-border" />
+        <span className="h-3 w-px shrink-0 bg-mac-label-quaternary" />
 
         <input
           ref={inputRef}
@@ -83,8 +85,8 @@ export function TitleBarSearch({
           placeholder={current.placeholder}
           aria-label="搜索邮件"
           className={cn(
-            "h-full min-w-0 flex-1 bg-transparent px-2 text-[12px] text-foreground outline-none",
-            "placeholder:text-muted-foreground"
+            "h-full min-w-0 flex-1 bg-transparent pl-2 pr-2 text-[12px] text-mac-label outline-none",
+            "placeholder:text-mac-label-secondary"
           )}
           onKeyDown={(event) => {
             if (event.key === "Escape") {
@@ -103,13 +105,11 @@ export function TitleBarSearch({
               onQueryChange("")
               inputRef.current?.focus()
             }}
-            className="flex size-4 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-row-hover hover:text-foreground"
+            className="flex size-4 shrink-0 items-center justify-center rounded-full text-mac-label-secondary transition-colors hover:bg-mac-fill-tertiary hover:text-mac-label"
           >
             <X className="size-2.5" />
           </button>
-        ) : (
-          <MagnifyingGlass className="mr-1.5 size-2.5 shrink-0 text-muted-foreground/70" />
-        )}
+        ) : null}
       </div>
     </div>
   )

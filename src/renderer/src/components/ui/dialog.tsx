@@ -77,7 +77,7 @@ function DialogContent({
         data-slot="dialog-content"
         className={cn(
           "fixed left-1/2 top-1/2 z-50 flex max-h-[86vh] w-[min(560px,calc(100vw-48px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden",
-          "rounded-xl border border-border bg-popover elevation-dialog outline-none",
+          "rounded-mac-window border border-mac-material-border bg-mac-window text-mac-label shadow-mac-window outline-none",
           className
         )}
         {...props}
@@ -123,7 +123,7 @@ function DialogTitle({ className, ...props }: React.ComponentProps<typeof Dialog
   return (
     <DialogPrimitive.Title
       data-slot="dialog-title"
-      className={cn("text-[13.5px] font-medium leading-none", className)}
+      className={cn("text-mac-title-3 font-semibold", className)}
       {...props}
     />
   )
@@ -133,7 +133,7 @@ function DialogDescription({ className, ...props }: React.ComponentProps<typeof 
   return (
     <DialogPrimitive.Description
       data-slot="dialog-description"
-      className={cn("text-[12px] text-muted-foreground", className)}
+      className={cn("text-mac-body text-mac-label-secondary", className)}
       {...props}
     />
   )

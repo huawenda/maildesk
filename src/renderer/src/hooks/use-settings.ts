@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { mail } from "@/lib/ipc"
-import { readStored, normalizeDensity, store, type Density } from "@/lib/preferences"
-import type { DarkThemeName, LightThemeName, Settings, ThemeName } from "@shared/types"
+import { normalizeDensity, readStored, store, type Density } from "@/lib/preferences"
+import { normalizeTheme } from "@/lib/theme"
+import type { Settings, ThemeName } from "@shared/types"
 
 /**
  * 界面设置：SQLite 是唯一事实来源，localStorage 只做首帧防闪缓存。
@@ -20,10 +21,8 @@ export function useSettings() {
   const [remoteImages, setRemoteImages] = useState<boolean>(true)
   const [autoRead, setAutoRead] = useState<boolean>(true)
   const [theme, setTheme] = useState<ThemeName>(() =>
-    readStored<ThemeName>("maildesk.theme", "default")
+    normalizeTheme(readStored<ThemeName>("maildesk.theme", "default"))
   )
-  const [lightTheme, setLightTheme] = useState<LightThemeName>("default")
-  const [darkTheme, setDarkTheme] = useState<DarkThemeName>("graphite")
   const [darkHtmlBody, setDarkHtmlBody] = useState<boolean>(false)
   const [standardThreeLines, setStandardThreeLines] = useState<boolean>(false)
   const [groupHeadersNonCompact, setGroupHeadersNonCompact] = useState<boolean>(true)
@@ -53,9 +52,7 @@ export function useSettings() {
         setPageSize(settings.pageSize)
         setRemoteImages(settings.remoteImages)
         setAutoRead(settings.autoRead)
-        setTheme(settings.theme)
-        setLightTheme(settings.lightTheme)
-        setDarkTheme(settings.darkTheme)
+        setTheme(normalizeTheme(settings.theme))
         setDarkHtmlBody(settings.darkHtmlBody)
         setStandardThreeLines(settings.standardThreeLines)
         setGroupHeadersNonCompact(settings.groupHeadersNonCompact)
@@ -124,16 +121,6 @@ export function useSettings() {
     if (!ready.current) return
     persist({ theme })
   }, [theme, persist])
-
-  useEffect(() => {
-    if (!ready.current) return
-    persist({ lightTheme })
-  }, [lightTheme, persist])
-
-  useEffect(() => {
-    if (!ready.current) return
-    persist({ darkTheme })
-  }, [darkTheme, persist])
 
   useEffect(() => {
     if (!ready.current) return
@@ -210,10 +197,6 @@ export function useSettings() {
     setAutoRead,
     theme,
     setTheme,
-    lightTheme,
-    setLightTheme,
-    darkTheme,
-    setDarkTheme,
     darkHtmlBody,
     setDarkHtmlBody,
     standardThreeLines,

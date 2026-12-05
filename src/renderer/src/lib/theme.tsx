@@ -5,6 +5,13 @@ const DARK_THEMES: readonly ThemeName[] = ["graphite", "linear", "raycast", "mon
 
 export const isDarkTheme = (theme: ThemeName): boolean => DARK_THEMES.includes(theme)
 
+/**
+ * 重构实验期（P1）：设置里只保留「浅色 / 深色」两项，
+ * 历史上保存过的雾青/纯白/黑白/Linear/Raycast 等按组回落到 default / graphite。
+ */
+export const normalizeTheme = (theme: ThemeName): ThemeName =>
+  theme === "default" || theme === "graphite" ? theme : isDarkTheme(theme) ? "graphite" : "default"
+
 function toHex(color: string): string {
   const parts = color.match(/\d+(\.\d+)?/g)
   if (!parts || parts.length < 3) return color

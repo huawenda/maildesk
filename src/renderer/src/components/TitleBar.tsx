@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import { SidebarSimple, Rows, ListDashes, ArrowsClockwise, Warning, Moon, Sun } from "@phosphor-icons/react"
 import type { Density } from "@/App"
-import type { Account, DarkThemeName, LightThemeName, ThemeName } from "@shared/types"
+import type { Account, ThemeName } from "@shared/types"
 import { mail } from "@/lib/ipc"
 import { isDarkTheme } from "@/lib/theme"
 import { cn } from "@/lib/utils"
@@ -9,12 +9,12 @@ import { AccountMenu } from "@/components/AccountMenu"
 import { TitleBarSearch, type SearchScope } from "@/components/TitleBarSearch"
 
 const CONTROL =
-  "flex items-center justify-center text-muted-foreground transition-colors duration-[120ms] " +
-  "hover:bg-foreground/10 hover:text-foreground [-webkit-app-region:no-drag] " +
+  "flex items-center justify-center text-mac-label-secondary transition-colors duration-[120ms] " +
+  "hover:bg-mac-fill-secondary hover:text-mac-label [-webkit-app-region:no-drag] " +
   // Radix 触发器自带 data-state：浮层打开期间保持和 hover 一样的选中态（2026-11-29 用户要求，参考 OpenCode）
-  "data-[state=open]:bg-foreground/10 data-[state=open]:text-foreground"
+  "data-[state=open]:bg-mac-fill-secondary data-[state=open]:text-mac-label"
 
-const ICON_BUTTON = cn(CONTROL, "size-7 rounded-md")
+const ICON_BUTTON = cn(CONTROL, "size-7 rounded-mac-control")
 const WINDOW_BUTTON = cn(CONTROL, "h-9 w-[46px]")
 // 关闭键单独写，不能复用带 hover:bg 的基类，否则两个 hover 背景会按 CSS 顺序打架。
 const CLOSE_BUTTON = cn(
@@ -77,9 +77,6 @@ interface TitleBarProps {
   onDensityChange: (density: Density) => void
   /** 界面主题；标题栏窗口三键左侧的深浅切换按钮直接改这一项 */
   theme: ThemeName
-  /** 一键切换时落到哪个浅色 / 深色主题（设置 → 外观 → 主题 可改） */
-  lightTheme: LightThemeName
-  darkTheme: DarkThemeName
   onThemeChange: (theme: ThemeName) => void
   /** 侧栏收起时，把同步/错误状态放到标题栏，避免进度完全不可见 */
   syncing?: boolean
@@ -109,8 +106,6 @@ export function TitleBar({
   density,
   onDensityChange,
   theme,
-  lightTheme,
-  darkTheme,
   onThemeChange,
   syncing = false,
   syncError = false,
@@ -133,7 +128,23 @@ export function TitleBar({
         openLayer ? "[-webkit-app-region:no-drag]" : "[-webkit-app-region:drag]"
       )}
     >
-      <div className="flex flex-1 items-center gap-1 bg-background pl-2">
+      {/* macOS 里侧栏一直顶到标题栏：左段与侧栏同一层材质，右段才是工具栏。
+          两块都是绝对定位、互不叠加，避免侧栏材质再被标题栏材质二次叠色。 */}
+      <div
+        aria-hidden
+        className={cn(
+          "mac-material-sidebar pointer-events-none absolute inset-y-0 left-0 z-0 transition-[width] duration-200 motion-reduce:transition-none",
+          collapsed ? "w-0" : "w-[220px]"
+        )}
+      />
+      <div
+        aria-hidden
+        className={cn(
+          "mac-material-titlebar pointer-events-none absolute inset-y-0 right-0 z-0 transition-[left] duration-200 motion-reduce:transition-none",
+          collapsed ? "left-0" : "left-[220px]"
+        )}
+      />
+      <div className="relative z-10 flex flex-1 items-center gap-1 pl-2">
         {/* 左上角照 OpenCode：☰ 菜单（账户切换与账户管理都收在里面）+ 侧栏开关 */}
         <AccountMenu
           accounts={accounts}
@@ -200,7 +211,7 @@ export function TitleBar({
 
         <button
           type="button"
-          onClick={() => onThemeChange(isDarkTheme(theme) ? lightTheme : darkTheme)}
+          onClick={() => onThemeChange(isDarkTheme(theme) ? "default" : "graphite")}
           title={isDarkTheme(theme) ? "切换到浅色主题" : "切换到深色主题"}
           aria-label={isDarkTheme(theme) ? "切换到浅色主题" : "切换到深色主题"}
           className={ICON_BUTTON}
@@ -208,7 +219,7 @@ export function TitleBar({
           {isDarkTheme(theme) ? <Sun className="size-4" /> : <Moon className="size-4" />}
         </button>
 
-        <div className="mx-1 h-4 w-px bg-border" />
+        <div className="mx-1 h-4 w-px bg-mac-separator" />
 
         <button
           type="button"

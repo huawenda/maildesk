@@ -9,8 +9,6 @@ export const DEFAULT_SETTINGS: Settings = {
   remoteImages: true,
   autoRead: true,
   theme: "default",
-  lightTheme: "default",
-  darkTheme: "graphite",
   darkHtmlBody: false,
   standardThreeLines: false,
   groupHeadersNonCompact: true,

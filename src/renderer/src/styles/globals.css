@@ -1,4 +1,9 @@
 @import "tailwindcss";
+@import "./macos.css";
+
+/* Cupertino 组件用 `dark:` 表达深色取值；项目的深色由 App 在 <html> 上挂 `.dark`，
+   不是系统 prefers-color-scheme，所以这里把 variant 改绑到 class。 */
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme inline {
   --color-background: var(--background);
@@ -157,41 +162,42 @@
   --ring: #0f6b70;
 }
 
-/* 纯白主题（Apple 系，内部分支 id 仍为 warm）：
-   羊皮纸灰外壳 + 白色画布 + 单一 Action Blue；阅读器与列表仍使用 --card 白底。 */
+/* 纯白主题（Cupertino 系，内部分支 id 仍为 warm）：取值对齐 CupertinoUI 的 macOS 27
+   light 主题（sidebar 蓝灰、label 85/50/26%、fill 5/8/10%、系统蓝 #0088FF），
+   但按项目红线把选中改为浅蓝 tint（不转白字）、次要文字压深到 ≥4.5:1。 */
 :root[data-theme="warm"] {
   color-scheme: light;
-  --background: #f5f5f7;
-  --foreground: #1d1d1f;
+  --background: #ecf1f6;
+  --foreground: #262626;
   --card: #ffffff;
-  --card-foreground: #16181b;
+  --card-foreground: #262626;
   --popover: #ffffff;
-  --popover-foreground: #1d1d1f;
-  --primary: #0066cc;
+  --popover-foreground: #262626;
+  --primary: #0088ff;
   --primary-foreground: #ffffff;
-  --secondary: #ececf0;
-  --secondary-foreground: #1d1d1f;
-  --muted: #f0f0f3;
-  --muted-foreground: #6e6e73;
-  --accent: #f0f0f3;
-  --accent-foreground: #1d1d1f;
-  --destructive: #c0362c;
+  --secondary: #ebebeb;
+  --secondary-foreground: #262626;
+  --muted: #f2f2f2;
+  --muted-foreground: #6b6b70;
+  --accent: #f2f2f5;
+  --accent-foreground: #262626;
+  --destructive: #d70015;
   --destructive-foreground: #ffffff;
-  --success: #127a4e;
-  --warning: #9a6700;
-  --border: #d2d2d7;
-  --table-line: #e4e4e9;
-  --row-line: #e4e4e9;
-  --ink-read: #5c5c61;
-  --ink-faint: #6e6e73;
-  --dot-read: #c7c7cc;
-  --row-hover: #f0f0f3;
-  --row-selected: #e8f0fb;
-  --nav-hover: #ececf0;
-  --nav-selected: #e8f0fb;
+  --success: #248a3d;
+  --warning: #a05a00;
+  --border: #e5e5e5;
+  --table-line: #ebebef;
+  --row-line: #ebebef;
+  --ink-read: #6b6b70;
+  --ink-faint: #737378;
+  --dot-read: #c2c2c7;
+  --row-hover: #f2f2f5;
+  --row-selected: #e1f0ff;
+  --nav-hover: #e3e9ef;
+  --nav-selected: #dcebff;
   --nav-count-active: #0066cc;
-  --input: #e0e0e0;
-  --ring: #0066cc;
+  --input: #dcdcdc;
+  --ring: #0088ff;
 }
 
 /* 黑白主题（Vercel 系）：近白外壳 + 近黑墨 + 单色选中；阅读器与列表仍使用 --card 白底。 */

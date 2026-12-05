@@ -1,10 +1,20 @@
 import { useEffect, useRef, useState } from "react"
 import { Check, Minus, Plus, X } from "@phosphor-icons/react"
-import type { Account, DarkThemeName, LightThemeName, ThemeName } from "@shared/types"
+import type { Account, ThemeName } from "@shared/types"
 import { OverlayScrollbar } from "@/components/OverlayScrollbar"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import {
+  GroupedFormGroup,
+  GroupedFormRow,
+  GroupedFormRowControl,
+  GroupedFormRowDescription,
+  GroupedFormRowLabel,
+  GroupedFormRowTitle,
+  GroupedFormSection,
+  GroupedFormSectionTitle
+} from "@/components/ui/grouped-form"
 import { Switch } from "@/components/ui/switch"
 import type { Density } from "@/App"
 import { mail } from "@/lib/ipc"
@@ -87,11 +97,6 @@ interface SettingsDialogProps {
   onAutoReadChange: (value: boolean) => void
   theme: ThemeName
   onThemeChange: (value: ThemeName) => void
-  /** 标题栏一键深浅切换的目标主题 */
-  lightTheme: LightThemeName
-  onLightThemeChange: (value: LightThemeName) => void
-  darkTheme: DarkThemeName
-  onDarkThemeChange: (value: DarkThemeName) => void
   darkHtmlBody: boolean
   onDarkHtmlBodyChange: (value: boolean) => void
   accounts: Account[]
@@ -104,28 +109,26 @@ interface SettingsDialogProps {
   onOpenShortcuts: () => void
 }
 
-/** 设置里的行：左标签 + 说明，右控件。行本身不再画分隔线，交给外层卡片。 */
+/** 设置里的行：macOS Grouped Form 的 label + 说明 + 右侧控件（行距由 GroupedForm 决定）。 */
 function Row({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
-    <div className="flex min-h-16 items-center justify-between gap-6 px-4 py-3">
-      <div className="min-w-0">
-        <div className="text-[13.5px]">{label}</div>
-        {hint ? <div className="mt-0.5 text-[12px] text-muted-foreground">{hint}</div> : null}
-      </div>
-      <div className="shrink-0">{children}</div>
-    </div>
+    <GroupedFormRow>
+      <GroupedFormRowLabel>
+        <GroupedFormRowTitle>{label}</GroupedFormRowTitle>
+        {hint ? <GroupedFormRowDescription>{hint}</GroupedFormRowDescription> : null}
+      </GroupedFormRowLabel>
+      <GroupedFormRowControl>{children}</GroupedFormRowControl>
+    </GroupedFormRow>
   )
 }
 
-/** 一组设置：小标题 + 一张浅灰圆角卡片，行之间用 1px 内部分隔线（2026-11-28 用户指定样式）。 */
+/** 一组设置：macOS 系统设置式的「小标题 + 圆角组」，行之间用 GroupedFormRow 自带的分隔线。 */
 function Section({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <>
-      <div className="pb-1.5 pt-4 text-[11px] font-semibold tracking-[.04em] text-muted-foreground">{label}</div>
-      <div className="divide-y divide-foreground/[0.06] overflow-hidden rounded-xl bg-foreground/[0.05]">
-        {children}
-      </div>
-    </>
+    <GroupedFormSection>
+      <GroupedFormSectionTitle>{label}</GroupedFormSectionTitle>
+      <GroupedFormGroup>{children}</GroupedFormGroup>
+    </GroupedFormSection>
   )
 }
 
@@ -166,10 +169,6 @@ export function SettingsDialog({
   onAutoReadChange,
   theme,
   onThemeChange,
-  lightTheme,
-  onLightThemeChange,
-  darkTheme,
-  onDarkThemeChange,
   darkHtmlBody,
   onDarkHtmlBodyChange,
   accounts,
@@ -267,7 +266,7 @@ export function SettingsDialog({
             </button>
           </div>
 
-          <div ref={bodyRef} className="scrollbar-overlay min-h-0 flex-1 overflow-y-auto px-6 pb-5">
+          <div ref={bodyRef} className="scrollbar-overlay min-h-0 flex-1 overflow-y-auto px-6 pb-5 pt-3">
             {section === "appearance" ? (
               <>
                 <Section label="主题">
@@ -282,53 +281,8 @@ export function SettingsDialog({
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent className="max-h-none">
-                        <SelectGroup>
-                          <SelectLabel>浅色</SelectLabel>
-                          <SelectItem value="default">系统</SelectItem>
-                          <SelectItem value="mist">雾青</SelectItem>
-                          <SelectItem value="warm">纯白</SelectItem>
-                          <SelectItem value="mono">黑白</SelectItem>
-                        </SelectGroup>
-                        <SelectSeparator />
-                        <SelectGroup>
-                          <SelectLabel>深色</SelectLabel>
-                          <SelectItem value="graphite">系统</SelectItem>
-                          <SelectItem value="linear">Linear</SelectItem>
-                          <SelectItem value="raycast">Raycast</SelectItem>
-                          <SelectItem value="mono-dark">黑白</SelectItem>
-                        </SelectGroup>
-                      </SelectContent>
-                    </Select>
-                  </Row>
-                  <Row label="默认浅色主题">
-                    <Select
-                      value={lightTheme}
-                      onValueChange={(value) => onLightThemeChange(value as LightThemeName)}
-                    >
-                      <SelectTrigger size="sm" className="h-8 w-[120px] text-[12.5px]" aria-label="默认浅色主题">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="default">系统</SelectItem>
-                        <SelectItem value="mist">雾青</SelectItem>
-                        <SelectItem value="warm">纯白</SelectItem>
-                        <SelectItem value="mono">黑白</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </Row>
-                  <Row label="默认深色主题">
-                    <Select
-                      value={darkTheme}
-                      onValueChange={(value) => onDarkThemeChange(value as DarkThemeName)}
-                    >
-                      <SelectTrigger size="sm" className="h-8 w-[120px] text-[12.5px]" aria-label="默认深色主题">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="graphite">系统</SelectItem>
-                        <SelectItem value="linear">Linear</SelectItem>
-                        <SelectItem value="raycast">Raycast</SelectItem>
-                        <SelectItem value="mono-dark">黑白</SelectItem>
+                        <SelectItem value="default">浅色</SelectItem>
+                        <SelectItem value="graphite">深色</SelectItem>
                       </SelectContent>
                     </Select>
                   </Row>

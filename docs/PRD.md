@@ -2,7 +2,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | v0.111（重构实验；2026-12-05 P2 控件基座换 Cupertino） |
+| 文档版本 | v0.115（重构实验；2026-12-05 全部控件迁到 Base UI，移除 Radix） |
 | 日期 | 2026-11-21 起草，2026-12-04 更新 |
 | 状态 | 实现中（界面仍按用户验收迭代） |
 | 产品代号 | MailDesk（暂定，待命名） |
@@ -881,6 +881,10 @@
 | --- | --- | --- |
 | v0.110 | 2026-12-05 | 文档页签换 mac 视觉（`mac-fill-*` chip + mac 选中描边/投影）；主题入口按 D1-B 临时收敛为「浅色 / 深色」两项，历史其它主题读取时按分组回落到 `default` / `graphite`，移除「默认浅色 / 默认深色」两项设置与对应字段。 |
 | v0.111 | 2026-12-05 | P2 控件基座换 Cupertino：文本框改为 28px 高、6px 圆角、发丝边框 + 主色聚焦光晕；Switch 改为 mac 胶囊开关；Pop-up Button（原 Select）改为带底控件的 mac 样式与材质菜单；弹窗容器改为 mac 窗口面（`mac-window` + 窗口投影）。
+| v0.112 | 2026-12-05 | 弹窗页脚统一换 Cupertino 胶囊按钮：主操作走 accent、危险操作走 destructive、取消走 secondary；Toggle Group 换 mac 选中态（浮起控件底 + 轻描边），不再用旧的主色实心块。 |
+| v0.113 | 2026-12-05 | 危险/确认类弹窗（删除账户、清空文件夹、永久删除）改用 macOS Alert 窄面板（`AlertDialog`，遮罩仍透明）；右键菜单、☰ 账户菜单与下拉菜单、Popover 换 mac 材质浮层（`mac-material-menu` / `mac-material-popover` + 菜单圆角与投影），快捷键提示改用 mac 次级文字。 |
+| v0.114 | 2026-12-05 | 下拉菜单与右键菜单从 Radix 迁到 Cupertino 的 Base UI 版本：子菜单各自 Portal + Positioner，恢复 `mac-material-menu` 毛玻璃且「移动到…」子菜单可正常弹出；账户两行项改用 `min-h` 自适应高度，hover 背景与文字等齐。 |
+| v0.115 | 2026-12-05 | 剩余控件全部迁到 Base UI：Select（需要 `items` 才显示标签）、Toggle / Toggle Group（value 改为数组）、Popover、Dialog（透明遮罩与 `blockOutsideClose` / Esc 拦截由根节点 guard 保留）；快捷键的「浮层打开时不响应」改查 Base UI 的 `data-slot`；移除 `radix-ui` 依赖。 |
 | v0.109 | 2026-12-05 | 外壳接入 Cupertino（重构实验）：标题栏与侧栏改用 `mac-material-titlebar` / `mac-material-sidebar` 材质，标题栏左段与侧栏同材质、收起时缩为 0；标题栏图标键 hover 改用 mac 填充阶；搜索胶囊改 Liquid Glass；深色主题同时挂 `.dark` 供 mac 材质取深色值。 |
 | v0.108 | 2026-12-05 | 设置页改用 Cupertino `GroupedForm`（分组标题 + 圆角组 + 行），行高回到 macOS 密度（36–39px），v0.78 的 64px 统一行高作废；左侧分区导航与弹窗外壳暂未替换。 |
 | v0.107 | 2026-12-05 | 「纯白」主题对齐 CupertinoUI 的 macOS 27 light 取值：蓝灰侧栏外壳、85% 墨色、系统蓝 `#0088FF`、5/8/10% 填充阶；按项目红线把选中改为浅蓝 tint（文字不转白）、次要文字压深到 ≥4.5:1。组件仍用 shadcn/Radix，未引入 Cupertino 组件。 |

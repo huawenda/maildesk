@@ -32,13 +32,11 @@ function AlertDialogOverlay({
   className,
   ...props
 }: AlertDialogPrimitive.Backdrop.Props) {
+  // 与 ui/dialog 同口径：默认透明命中区，不压暗、不模糊（项目红线）。
   return (
     <AlertDialogPrimitive.Backdrop
       data-slot="alert-dialog-overlay"
-      className={cn(
-        "fixed inset-0 z-50 bg-mac-overlay data-closed:animate-out data-closed:fade-out-0 data-open:animate-in data-open:fade-in-0",
-        className
-      )}
+      className={cn("fixed inset-0 z-40", className)}
       {...props}
     />
   )
@@ -51,14 +49,17 @@ function AlertDialogContent({
   className,
   size = "default",
   layout = "side-by-side",
+  dimmed = false,
   ...props
 }: AlertDialogPrimitive.Popup.Props & {
   size?: "default" | "sm"
   layout?: "side-by-side" | "stacked"
+  /** 只有强制流程需要压暗背景；普通确认保持透明遮罩 */
+  dimmed?: boolean
 }) {
   return (
     <AlertDialogPortal>
-      <AlertDialogOverlay />
+      <AlertDialogOverlay className={dimmed ? "backdrop-blur-[3px]" : undefined} />
       <AlertDialogPrimitive.Popup
         data-slot="alert-dialog-content"
         data-size={size}

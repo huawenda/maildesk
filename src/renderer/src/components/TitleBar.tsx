@@ -12,7 +12,8 @@ const CONTROL =
   "flex items-center justify-center text-mac-label-secondary transition-colors duration-[120ms] " +
   "hover:bg-mac-fill-secondary hover:text-mac-label [-webkit-app-region:no-drag] " +
   // Radix 触发器自带 data-state：浮层打开期间保持和 hover 一样的选中态（2026-11-29 用户要求，参考 OpenCode）
-  "data-[state=open]:bg-mac-fill-secondary data-[state=open]:text-mac-label"
+  "data-[state=open]:bg-mac-fill-secondary data-[state=open]:text-mac-label " +
+  "data-[popup-open]:bg-mac-fill-secondary data-[popup-open]:text-mac-label"
 
 const ICON_BUTTON = cn(CONTROL, "size-7 rounded-mac-control")
 const WINDOW_BUTTON = cn(CONTROL, "h-9 w-[46px]")

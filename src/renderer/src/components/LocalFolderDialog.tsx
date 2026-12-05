@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { CircleNotch } from "@phosphor-icons/react"
 import type { Folder } from "@shared/types"
+import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { describeIpcError, mail } from "@/lib/ipc"
@@ -119,27 +120,19 @@ export function LocalFolderDialog({
         <div className="flex shrink-0 items-center justify-between gap-3 border-t border-table-line px-4 py-3">
           <span className="min-w-0 flex-1 text-[11.5px] text-destructive">{note ?? ""}</span>
           <div className="flex shrink-0 items-center gap-2">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={onClose}
-              className="h-8 rounded-lg px-3 text-[12.5px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-40"
-            >
+            <Button type="button" variant="secondary" size="lg" disabled={busy} onClick={onClose}>
               取消
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
+              variant={deleting ? "destructive" : "default"}
+              size="lg"
               disabled={busy || (!deleting && !name.trim())}
               onClick={() => void submit()}
-              className={
-                deleting
-                  ? "flex h-8 items-center gap-1.5 rounded-lg bg-destructive px-3.5 text-[12.5px] font-medium text-destructive-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
-                  : "flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-[12.5px] font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
-              }
             >
               {busy ? <CircleNotch className="size-3.5 animate-spin" /> : null}
               {deleting ? "删除" : "保存"}
-            </button>
+            </Button>
           </div>
         </div>
       </DialogContent>

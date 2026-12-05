@@ -1,5 +1,13 @@
 import { CircleNotch } from "@phosphor-icons/react"
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
+import { Button } from "@/components/ui/button"
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle
+} from "@/components/ui/alert-dialog"
 
 export interface PurgeTarget {
   /** 侧栏文件夹名或分组标题，用于确认文案 */
@@ -24,48 +32,29 @@ export function PurgeDialog({
 }) {
   const countText = target && target.count > 0 ? `${target.count} 封邮件` : "全部邮件"
   return (
-    <Dialog
+    <AlertDialog
       open={target !== null}
       onOpenChange={(open) => {
         if (!open && !busy) onCancel()
       }}
     >
-      <DialogContent
-        showCloseButton={false}
-        blockOutsideClose={busy}
-        onEscapeKeyDown={(event) => {
-          if (busy) event.preventDefault()
-        }}
-        className="w-[min(440px,calc(100vw-48px))]"
-      >
-        <div className="flex h-12 shrink-0 items-center border-b border-table-line px-4">
-          <DialogTitle>永久删除邮件</DialogTitle>
-        </div>
-        <div className="px-4 py-4">
-          <DialogDescription className="text-[12.5px] leading-relaxed">
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>永久删除邮件</AlertDialogTitle>
+          <AlertDialogDescription className="leading-relaxed">
             将从服务器和本机永久删除「{target?.label ?? ""}」中的{countText}，此操作不可恢复。
-          </DialogDescription>
-        </div>
-        <div className="flex shrink-0 items-center justify-end gap-2 border-t border-table-line px-4 py-3">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onCancel}
-            className="h-8 rounded-lg px-3 text-[12.5px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-40"
-          >
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <Button variant="secondary" size="lg" disabled={busy} onClick={onCancel}>
             取消
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onConfirm}
-            className="flex h-8 items-center gap-1.5 rounded-lg bg-destructive px-3.5 text-[12.5px] font-medium text-destructive-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
-          >
+          </Button>
+          <Button variant="destructive" size="lg" disabled={busy} onClick={onConfirm}>
             {busy ? <CircleNotch className="size-3.5 animate-spin" /> : null}
             永久删除{target && target.count > 0 ? ` ${target.count} 封` : ""}
-          </button>
-        </div>
-      </DialogContent>
-    </Dialog>
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   )
 }

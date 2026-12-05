@@ -510,7 +510,7 @@ export function Reader({
                           <button
                             title="更多操作"
                             aria-label="更多操作"
-                            className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-row-hover hover:text-foreground data-[state=open]:bg-row-hover data-[state=open]:text-foreground"
+                            className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-row-hover hover:text-foreground data-[state=open]:bg-row-hover data-[state=open]:text-foreground data-[popup-open]:bg-row-hover data-[popup-open]:text-foreground"
                           >
                             <DotsThree className="size-4" weight="bold" />
                           </button>

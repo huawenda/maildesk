@@ -59,7 +59,7 @@ export function TitleBarSearch({
             <button
               type="button"
               aria-label={`搜索范围：${current.label}`}
-              className="flex h-4 shrink-0 items-center gap-0.5 rounded-full pl-1.5 pr-1.5 text-mac-subheadline text-mac-label-secondary transition-colors hover:text-mac-label data-[state=open]:text-mac-label"
+              className="flex h-4 shrink-0 items-center gap-0.5 rounded-full pl-1.5 pr-1.5 text-mac-subheadline text-mac-label-secondary transition-colors hover:text-mac-label data-[state=open]:text-mac-label data-[popup-open]:text-mac-label"
             >
               {current.label}
               <CaretDown className="size-2.5 opacity-70" />

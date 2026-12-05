@@ -1,78 +1,79 @@
+"use client"
+
 import * as React from "react"
-import { ToggleGroup as ToggleGroupPrimitive } from "radix-ui"
+import { Toggle as TogglePrimitive } from "@base-ui/react/toggle"
+import { ToggleGroup as ToggleGroupPrimitive } from "@base-ui/react/toggle-group"
+import { type VariantProps } from "class-variance-authority"
+
 import { cn } from "@/lib/utils"
-import { toggleVariants, type ToggleSize, type ToggleVariant } from "@/components/ui/toggle"
+import { toggleVariants } from "@/components/ui/toggle"
 
-const ToggleGroupContext = React.createContext<{
-  variant?: ToggleVariant
-  size?: ToggleSize
-  spacing?: number
-}>({
-  size: "default",
-  variant: "default",
-  spacing: 0
-})
+const ToggleGroupContext = React.createContext<
+  VariantProps<typeof toggleVariants> & {
+    spacing?: number
+    orientation?: "horizontal" | "vertical"
+  }
+>({ size: "default", variant: "default", spacing: 1, orientation: "horizontal" })
 
+// Toggles in a row. `multiple` lets several be on; with `spacing={0}` and
+// the outline variant they join into one control.
 function ToggleGroup({
   className,
   variant,
   size,
-  spacing = 0,
+  spacing = 1,
+  orientation = "horizontal",
   children,
   ...props
-}: React.ComponentProps<typeof ToggleGroupPrimitive.Root> & {
-  variant?: ToggleVariant
-  size?: ToggleSize
-  spacing?: number
-}) {
+}: ToggleGroupPrimitive.Props &
+  VariantProps<typeof toggleVariants> & {
+    spacing?: number
+    orientation?: "horizontal" | "vertical"
+  }) {
   return (
-    <ToggleGroupPrimitive.Root
+    <ToggleGroupPrimitive
       data-slot="toggle-group"
       data-variant={variant}
       data-size={size}
       data-spacing={spacing}
+      orientation={orientation}
       style={{ "--gap": spacing } as React.CSSProperties}
       className={cn(
-        "group/toggle-group flex w-fit items-center gap-[--spacing(var(--gap))] rounded-md data-[spacing=default]:data-[variant=outline]:shadow-xs",
+        "group/toggle-group flex w-fit flex-row items-center gap-[--spacing(var(--gap))] data-[orientation=vertical]:flex-col data-[orientation=vertical]:items-stretch data-[spacing=0]:data-[variant=outline]:gap-px",
         className
       )}
       {...props}
     >
-      <ToggleGroupContext.Provider value={{ variant, size, spacing }}>
-        {children}
-      </ToggleGroupContext.Provider>
-    </ToggleGroupPrimitive.Root>
+      <ToggleGroupContext.Provider value={{ variant, size, spacing, orientation }}>{children}</ToggleGroupContext.Provider>
+    </ToggleGroupPrimitive>
   )
 }
 
 function ToggleGroupItem({
   className,
   children,
-  variant,
-  size,
+  variant = "default",
+  size = "default",
   ...props
-}: React.ComponentProps<typeof ToggleGroupPrimitive.Item> & {
-  variant?: ToggleVariant
-  size?: ToggleSize
-}) {
+}: TogglePrimitive.Props & VariantProps<typeof toggleVariants>) {
   const context = React.useContext(ToggleGroupContext)
-
   return (
-    <ToggleGroupPrimitive.Item
+    <TogglePrimitive
       data-slot="toggle-group-item"
       data-variant={context.variant || variant}
       data-size={context.size || size}
       data-spacing={context.spacing}
       className={cn(
-        toggleVariants(context.variant || variant, context.size || size),
-        "w-auto min-w-0 shrink-0 rounded-md px-2 focus:z-10 focus-visible:z-10",
-        "data-[spacing=0]:shadow-none data-[spacing=0]:data-[variant=outline]:border-l-0 data-[spacing=0]:data-[variant=outline]:first:border-l",
+        "shrink-0 focus:z-10 focus-visible:z-10",
+        // Joined: square inner corners.
+        "data-[spacing=0]:rounded-none group-data-[orientation=horizontal]/toggle-group:data-[spacing=0]:first:rounded-l-[6px] group-data-[orientation=horizontal]/toggle-group:data-[spacing=0]:last:rounded-r-[6px] group-data-[orientation=vertical]/toggle-group:data-[spacing=0]:first:rounded-t-[6px] group-data-[orientation=vertical]/toggle-group:data-[spacing=0]:last:rounded-b-[6px]",
+        toggleVariants({ variant: context.variant || variant, size: context.size || size }),
         className
       )}
       {...props}
     >
       {children}
-    </ToggleGroupPrimitive.Item>
+    </TogglePrimitive>
   )
 }
 

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { CircleNotch, Folder, Trash } from "@phosphor-icons/react"
 import type { Folder as FolderRow, FolderUsage } from "@shared/types"
 import { OverlayScrollbar } from "@/components/OverlayScrollbar"
+import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { useFocusTrap } from "@/hooks/use-focus-trap"
 import { formatSize } from "@/lib/format"
@@ -276,23 +277,19 @@ export function MailboxManageDialog({
               </DialogDescription>
             </div>
             <div className="flex shrink-0 items-center justify-end gap-2 border-t border-table-line px-4 py-3">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => setPending(null)}
-                className="h-8 rounded-lg px-3 text-[12.5px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-40"
-              >
+              <Button type="button" variant="secondary" size="lg" disabled={busy} onClick={() => setPending(null)}>
                 取消
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
+                variant="destructive"
+                size="lg"
                 disabled={busy}
                 onClick={() => void confirmDelete()}
-                className="flex h-8 items-center gap-1.5 rounded-lg bg-destructive px-3.5 text-[12.5px] font-medium text-destructive-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
               >
                 {busy ? <CircleNotch className="size-3.5 animate-spin" /> : null}
                 永久删除 {pending.count} 封
-              </button>
+              </Button>
             </div>
           </div>
         ) : null}

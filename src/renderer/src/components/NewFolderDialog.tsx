@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { CircleNotch } from "@phosphor-icons/react"
 import type { Folder } from "@shared/types"
+import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { describeIpcError, mail } from "@/lib/ipc"
@@ -84,23 +85,13 @@ export function NewFolderDialog({
           )}
         </form>
         <div className="flex shrink-0 items-center justify-end gap-2 border-t border-table-line px-4 py-3">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onClose}
-            className="h-8 rounded-lg px-3 text-[12.5px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-40"
-          >
+          <Button type="button" variant="secondary" size="lg" disabled={busy} onClick={onClose}>
             取消
-          </button>
-          <button
-            type="button"
-            disabled={busy || !name.trim()}
-            onClick={() => void submit()}
-            className="flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-[12.5px] font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
-          >
+          </Button>
+          <Button type="button" size="lg" disabled={busy || !name.trim()} onClick={() => void submit()}>
             {busy ? <CircleNotch className="size-3.5 animate-spin" /> : null}
             新建
-          </button>
+          </Button>
         </div>
       </DialogContent>
     </Dialog>

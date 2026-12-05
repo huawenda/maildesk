@@ -275,6 +275,10 @@ export function SettingsDialog({
                   >
                     <Select
                       value={theme}
+                      items={[
+                        { value: "default", label: "浅色" },
+                        { value: "graphite", label: "深色" }
+                      ]}
                       onValueChange={(value) => onThemeChange(value as ThemeName)}
                     >
                       <SelectTrigger size="sm" className="h-8 w-[120px] text-[12.5px]" aria-label="界面主题">
@@ -290,9 +294,8 @@ export function SettingsDialog({
                 <Section label="列表">
                   <Row label="列表视图">
                     <ToggleGroup
-                      type="single"
-                      value={density}
-                      onValueChange={(value) => value && onDensityChange(value as Density)}
+                      value={[density]}
+                      onValueChange={(value) => value[0] && onDensityChange(value[0] as Density)}
                       aria-label="列表视图"
                       size="sm" className="gap-0.5 rounded-md bg-foreground/[0.05] p-0.5"
                     >
@@ -357,9 +360,8 @@ export function SettingsDialog({
                   </Row>
                   <Row label="侧栏文件夹数字" hint="侧栏文件夹右侧显示未读数还是邮件总数">
                     <ToggleGroup
-                      type="single"
-                      value={folderCount}
-                      onValueChange={(value) => value && onFolderCountChange(value as "unread" | "total")}
+                      value={[folderCount]}
+                      onValueChange={(value) => value[0] && onFolderCountChange(value[0] as "unread" | "total")}
                       aria-label="侧栏文件夹数字"
                       size="sm" className="gap-0.5 rounded-md bg-foreground/[0.05] p-0.5"
                     >
@@ -517,9 +519,8 @@ export function SettingsDialog({
                     hint="首次连接时收件箱先拉多少封，剩余历史后台补齐"
                   >
                     <ToggleGroup
-                      type="single"
-                      value={String(pageSize)}
-                      onValueChange={(value) => value && onPageSizeChange(Number(value))}
+                      value={[String(pageSize)]}
+                      onValueChange={(value) => value[0] && onPageSizeChange(Number(value[0]))}
                       aria-label="首屏封数"
                       size="sm"
                       className="gap-0.5 rounded-md bg-foreground/[0.05] p-0.5"
@@ -536,9 +537,8 @@ export function SettingsDialog({
                     hint="同时开几条连接预下载正文，异常时调低"
                   >
                     <ToggleGroup
-                      type="single"
-                      value={String(bodyConcurrency)}
-                      onValueChange={(value) => value && onBodyConcurrencyChange(Number(value))}
+                      value={[String(bodyConcurrency)]}
+                      onValueChange={(value) => value[0] && onBodyConcurrencyChange(Number(value[0]))}
                       aria-label="正文下载连接数"
                       size="sm"
                       className="gap-0.5 rounded-md bg-foreground/[0.05] p-0.5"
@@ -555,9 +555,8 @@ export function SettingsDialog({
                     hint="启动后只补最近这些天的正文"
                   >
                     <ToggleGroup
-                      type="single"
-                      value={String(bodyPrefetchDays)}
-                      onValueChange={(value) => value && onBodyPrefetchDaysChange(Number(value))}
+                      value={[String(bodyPrefetchDays)]}
+                      onValueChange={(value) => value[0] && onBodyPrefetchDaysChange(Number(value[0]))}
                       aria-label="正文预下载范围"
                       size="sm"
                       className="gap-0.5 rounded-md bg-foreground/[0.05] p-0.5"
@@ -592,15 +591,14 @@ export function SettingsDialog({
                     }
                   >
                     <ToggleGroup
-                      type="single"
-                      value={
+                      value={[
                         attachmentPrefetchMaxMb === 1
                           ? "1"
                           : attachmentPrefetchMaxMb === 10
                             ? "10"
                             : "0"
-                      }
-                      onValueChange={(value) => value && onAttachmentPrefetchMaxMbChange(Number(value))}
+                      ]}
+                      onValueChange={(value) => value[0] && onAttachmentPrefetchMaxMbChange(Number(value[0]))}
                       aria-label="预下载大小上限"
                       size="sm"
                       className="gap-0.5 rounded-md bg-foreground/[0.05] p-0.5"

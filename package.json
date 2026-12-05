@@ -30,7 +30,6 @@
     "imapflow": "^2.12.2",
     "libmime": "^5.6.5",
     "lucide-react": "^1.88.0",
-    "radix-ui": "^1.8.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "tailwind-merge": "^3.4.0",

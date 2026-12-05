@@ -2,6 +2,7 @@ import { useEffect, useState } from "react"
 import { CircleNotch, Folder, Tray, PaperPlaneTilt, Archive, HardDrives } from "@phosphor-icons/react"
 import type { Folder as FolderRow } from "@shared/types"
 import type { NavFolder } from "@/lib/live"
+import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { cn } from "@/lib/utils"
 
@@ -161,23 +162,13 @@ export function TransferDialog({
         <div className="flex shrink-0 items-center justify-between gap-3 border-t border-table-line px-4 py-3">
           <span className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground">{note ?? ""}</span>
           <div className="flex shrink-0 items-center gap-2">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={onClose}
-              className="h-8 rounded-lg px-3 text-[12.5px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-40"
-            >
+            <Button type="button" variant="secondary" size="lg" disabled={busy} onClick={onClose}>
               取消
-            </button>
-            <button
-              type="button"
-              disabled={!canConfirm}
-              onClick={() => void submit()}
-              className="flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-[12.5px] font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
-            >
+            </Button>
+            <Button type="button" size="lg" disabled={!canConfirm} onClick={() => void submit()}>
               {busy ? <CircleNotch className="size-3.5 animate-spin" /> : null}
               {mode === "copy" ? "复制到这里" : targetIsLocal ? "归档到这里" : "移动到这里"}
-            </button>
+            </Button>
           </div>
         </div>
       </DialogContent>

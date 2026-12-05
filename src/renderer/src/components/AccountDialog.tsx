@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import { Check, CircleNotch, Eye, EyeSlash } from "@phosphor-icons/react"
 import type { Account, Security } from "@shared/types"
 import { OverlayScrollbar } from "@/components/OverlayScrollbar"
+import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -256,7 +257,7 @@ export function AccountDialog({ open, onOpenChange, accounts, editingId, onChang
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <Label>加密方式</Label>
-                <Select value={security} onValueChange={(value) => setSecurity(value as Security)}>
+                <Select value={security} items={SECURITY_OPTIONS} onValueChange={(value) => setSecurity(value as Security)}>
                   <SelectTrigger aria-label="加密方式">
                     <SelectValue />
                   </SelectTrigger>
@@ -281,14 +282,16 @@ export function AccountDialog({ open, onOpenChange, accounts, editingId, onChang
             </div>
 
             <div className="flex items-center gap-2">
-              <button
+              <Button
+                type="button"
+                variant="outline"
+                size="lg"
                 onClick={runTest}
                 disabled={test.kind === "testing" || !host || !port}
-                className="flex h-8 items-center gap-1.5 rounded-lg border border-border px-2.5 text-[12.5px] text-foreground/90 transition-colors hover:bg-accent disabled:opacity-50"
               >
                 {test.kind === "testing" ? <CircleNotch className="size-3.5 animate-spin" /> : null}
                 测试连接
-              </button>
+              </Button>
               {test.kind === "ok" ? (
                 <span className="flex items-center gap-1 text-[12px] text-success">
                   <Check className="size-3.5" /> {test.message}
@@ -311,21 +314,19 @@ export function AccountDialog({ open, onOpenChange, accounts, editingId, onChang
 
         <div className="flex shrink-0 items-center justify-end gap-2 border-t border-table-line px-4 py-3">
           {required ? null : (
-            <button
-              onClick={() => onOpenChange(false)}
-              className="h-8 rounded-lg px-3 text-[12.5px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-            >
+            <Button type="button" variant="secondary" size="lg" onClick={() => onOpenChange(false)}>
               取消
-            </button>
+            </Button>
           )}
-          <button
+          <Button
+            type="button"
+            size="lg"
             onClick={save}
             disabled={saving || !email || !host || (!editingId && !password)}
-            className="flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-[12.5px] font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
           >
             {saving ? <CircleNotch className="size-3.5 animate-spin" /> : null}
             {editingId ? "保存修改" : "保存账户"}
-          </button>
+          </Button>
         </div>
       </DialogContent>
     </Dialog>

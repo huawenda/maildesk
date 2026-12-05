@@ -11,11 +11,11 @@ const isTypingTarget = (target: EventTarget | null) => {
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || element.isContentEditable
 }
 
-/** 有打开的 Radix 菜单 / Popover / Dialog 时不响应全局快捷键（2026-12-03） */
+/** 有打开的 Base UI 菜单 / Select / Popover / Dialog 时不响应全局快捷键（2026-12-05 随 Base UI 迁移更新） */
 const hasOpenLayer = () =>
   Boolean(
     document.querySelector(
-      '[data-radix-popper-content-wrapper], [role="menu"][data-state="open"], [role="dialog"][data-state="open"]'
+      '[data-slot="dropdown-menu-content"], [data-slot="context-menu-content"], [data-slot="select-content"], [data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="popover-content"]'
     )
   )
 /** 阅读器正文允许选中复制：有非空选区时不要把 Delete/Backspace 当成删信（2026-12-03） */

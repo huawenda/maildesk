@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { Check, Folder, CircleNotch, MagnifyingGlass } from "@phosphor-icons/react"
 import type { Folder as FolderRow } from "@shared/types"
 import { OverlayScrollbar } from "@/components/OverlayScrollbar"
+import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { ipcErrorMessage, mail } from "@/lib/ipc"
@@ -249,22 +250,18 @@ export function FolderPickerDialog({ open, onOpenChange, accountId, onSaved }: F
             {note ?? `已选 ${selected.size} 个文件夹`}
           </span>
           <div className="flex shrink-0 items-center gap-2">
-            <button
-              type="button"
-              onClick={() => onOpenChange(false)}
-              className="h-8 rounded-lg px-3 text-[12.5px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-            >
+            <Button type="button" variant="secondary" size="lg" onClick={() => onOpenChange(false)}>
               取消
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
+              size="lg"
               onClick={() => void save()}
               disabled={saving || loading || !accountId}
-              className="flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-[12.5px] font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
             >
               {saving ? <CircleNotch className="size-3.5 animate-spin" /> : null}
               保存
-            </button>
+            </Button>
           </div>
         </div>
       </DialogContent>

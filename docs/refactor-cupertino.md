@@ -82,6 +82,8 @@ CupertinoUI 组件依赖 **Base UI**（`@base-ui/react`），现有 shadcn 组�
 
 - 过渡期允许两套并存，但**不再新增 Radix 组件**。
 - 收口目标：`src/renderer/src/components/ui/` 全部换成 Cupertino 版本（Base UI），最后从依赖里移除 `radix-ui`。
+- **2026-12-05 用户决策：全盘转向 Base UI 之后不再用「保留 Radix 行为、只换皮」的妥协方案。确实必须妥协时先提出，由用户拍板。**
+- 当前仍在 Radix 的组件：无。`dialog` / `select` / `popover` / `toggle` / `toggle-group` 已于 2026-12-05 全部迁到 Base UI，`radix-ui` 依赖已移除。
 - 风险：Dialog/Popover/Select 的 portal、焦点陷阱、关闭行为细节不同，`use-focus-trap`、快捷键作用域（PRD 6.5「表面优先」）要逐项回归。
 
 ### D3 外壳范围：用不用 Cupertino 的 Window / Dock
@@ -197,6 +199,26 @@ src/renderer/src/
 - 从 registry 拉入 `button` / `textarea` / `checkbox` / `radio-group` / `alert-dialog` / `tooltip` / `progress` / `stepper` 备用。
 - `Input` 换 28px / 6px 圆角 / 发丝边框 / 主色聚焦光晕；`Switch` 换 Base UI 胶囊开关（保留 `label/checked/onChange` 调用口径）；`Select` 保留 Radix 行为但换成 mac Pop-up Button + 材质菜单；`DialogContent` 换 `mac-window` 面与窗口投影（遮罩仍保持透明红线）。
 - 待办：弹窗页脚统一换 `ui/button`（28px 胶囊）、危险确认换 `AlertDialog`、Toggle Group 换 Base UI（当前 API 是数组值，需改调用点）、Tooltip 替换原生 `title`。
+
+**已完成（2026-12-05 第二批）**：
+- 11 个业务弹窗（账户、新建/重命名/删除本地文件夹、文件夹选择、移动/复制、信箱管理、归档、清空、永久删除、删除账户）页脚统一换成 `ui/button` 的 28px 胶囊：主操作 accent、危险操作 destructive、取消 secondary。
+- Toggle Group 保留 Radix 行为，视觉换成 mac 选中浮起（`bg-mac-content` + 半像素描边），避免现有 `type="single"` 调用点全部改写成 Base UI 数组值。
+- 待办：危险确认换 `AlertDialog`（当前仍是 Dialog + 红按钮）、Tooltip、右键菜单与 ☰ 菜单换 Cupertino Menu、设置页内部按钮（P4）。
+
+**已完成（2026-12-05 第三批）**：
+- 确认类弹窗（删除账户 / 清空文件夹 / 永久删除）改用 `AlertDialog`：macOS 窄 HUD 面板、标题 + 说明 + 等宽胶囊按钮；遮罩保持透明，按钮仍由父级状态控制关闭，避免异步执行中被 Close 提前收掉。
+- 右键菜单、☰ 账户菜单、搜索范围下拉、Popover 统一换 mac 材质浮层（`mac-material-menu` / `mac-material-popover`、`rounded-mac-menu` / `rounded-mac-popover`、`shadow-mac-menu` / `shadow-mac-popover`），菜单项 24px、选中走 `mac-menu-highlight`，危险项走 `mac-red`。
+- 待办：Tooltip 替换原生 `title`、设置页内部按钮与账号列表（P4）、清理 Radix/Phosphor 二选一（P6）。
+
+**已完成（2026-12-05 第四批）**：
+- 下拉菜单与右键菜单正式迁到 `@base-ui/react/menu` / `context-menu`（Cupertino 版）：保留 `mac-material-menu` 毛玻璃，子菜单用独立 Portal + Positioner，修复「移动到…」子菜单被父级包含块/overflow 裁掉的问题。为兼容现有调用点，wrapper 保留 `Trigger asChild` 与 `Item onSelect` 写法。
+- 菜单项改 `min-h-6` 自适应，账户两行项不再被 24px 定高裁切；`data-[popup-open]` 补充了触发按钮的打开态样式。
+
+**已完成（2026-12-05 第五批，Radix 清零）**：
+- `Select` 换 Base UI：调用点补 `items`（主题、加密方式、附件文件夹/账户筛选），SelectValue 显示标签；SubContent/Trigger 使用 Cupertino 的 mac Pop-up Button。
+- `Toggle` / `Toggle Group` 换 Base UI：`value` 改为数组、`onValueChange` 取 `value[0]`，所有设置项与表格筛选的调用点已同步。
+- `Popover` 换 Base UI（当前业务未使用，先统一实现）；`Dialog` 换 Base UI，保留透明遮罩、整数像素定位与「忙时禁止 Esc / 点外关闭」的 guard。
+- 快捷键的浮层检测从 Radix 选择器改为 Base UI 的 `data-slot`；`npm uninstall radix-ui`，渲染层已无 Radix import。
 
 ### P3 列表与阅读器视觉
 

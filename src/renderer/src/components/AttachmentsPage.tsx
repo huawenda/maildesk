@@ -229,6 +229,15 @@ export function AttachmentsPage({
 
   const empty = items.length === 0
   const filtered = status !== "all" || accountId !== "" || folderId !== "" || query.trim() !== ""
+  const folderItems = [
+    { value: "all", label: "全部文件夹" },
+    ...folders.server.map((folder) => ({ value: folder.id, label: folder.label })),
+    ...folders.local.map((folder) => ({ value: folder.id, label: folder.label }))
+  ]
+  const accountItems = [
+    { value: "all", label: "全部账户" },
+    ...accounts.map((account) => ({ value: account.id, label: account.email }))
+  ]
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-card">
@@ -245,7 +254,8 @@ export function AttachmentsPage({
         </div>
         <Select
           value={folderId || "all"}
-          onValueChange={(value) => setFilter({ folderId: value === "all" ? "" : value })}
+          items={folderItems}
+          onValueChange={(value) => setFilter({ folderId: value && value !== "all" ? value : "" })}
         >
           <SelectTrigger size="sm" className="h-8 w-[160px] text-[12.5px]" aria-label="按文件夹筛选">
             <SelectValue />
@@ -283,9 +293,8 @@ export function AttachmentsPage({
           </SelectContent>
         </Select>
         <ToggleGroup
-          type="single"
-          value={status}
-          onValueChange={(value) => value && setFilter({ status: value as typeof status })}
+          value={[status]}
+          onValueChange={(value) => value[0] && setFilter({ status: value[0] as typeof status })}
           aria-label="附件状态"
           size="sm"
           className="gap-0.5 rounded-md bg-foreground/[0.05] p-0.5"
@@ -297,7 +306,7 @@ export function AttachmentsPage({
           ))}
         </ToggleGroup>
         {accounts.length > 1 ? (
-          <Select value={accountId || "all"} onValueChange={(value) => setFilter({ accountId: value === "all" ? "" : value })}>
+          <Select value={accountId || "all"} items={accountItems} onValueChange={(value) => setFilter({ accountId: value && value !== "all" ? value : "" })}>
             <SelectTrigger size="sm" className="h-8 w-[180px] text-[12.5px]" aria-label="按账户筛选">
               <SelectValue />
             </SelectTrigger>

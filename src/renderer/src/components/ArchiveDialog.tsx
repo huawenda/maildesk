@@ -3,6 +3,7 @@ import { Archive, CircleNotch } from "@phosphor-icons/react"
 import type { ArchivePreview, ArchiveRule } from "@shared/types"
 import { ARCHIVE_DEFAULTS } from "@shared/types"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
+import { Button } from "@/components/ui/button"
 import { useFocusTrap } from "@/hooks/use-focus-trap"
 import { Switch } from "@/components/ui/switch"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
@@ -207,9 +208,8 @@ export function ArchiveDialog({
             <div className="flex items-center gap-2">
               <span className="shrink-0">归档早于</span>
               <ToggleGroup
-                type="single"
-                value={String(rule.months)}
-                onValueChange={(value) => value && changeMonths(Number(value))}
+                value={[String(rule.months)]}
+                onValueChange={(value) => value[0] && changeMonths(Number(value[0]))}
                 aria-label="归档早于"
                 size="sm"
                 className="gap-0.5 rounded-md bg-foreground/[0.05] p-0.5"
@@ -225,9 +225,8 @@ export function ArchiveDialog({
             <div className="flex items-center gap-2">
               <span className="shrink-0">范围</span>
               <ToggleGroup
-                type="single"
-                value={rule.scope}
-                onValueChange={(value) => value && changeScope(value as "inbox" | "all")}
+                value={[rule.scope]}
+                onValueChange={(value) => value[0] && changeScope(value[0] as "inbox" | "all")}
                 aria-label="归档范围"
                 size="sm"
                 className="gap-0.5 rounded-md bg-foreground/[0.05] p-0.5"
@@ -275,24 +274,20 @@ export function ArchiveDialog({
 
           <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-table-line px-4 py-3">
             <span className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground">{note ?? ""}</span>
-            <button
+            <Button
               type="button"
+              variant="outline"
+              size="lg"
               disabled={running || loading || candidateCount === 0}
               onClick={() => setConfirming(true)}
-              className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-border px-3 text-[12.5px] font-medium transition-colors hover:bg-accent disabled:opacity-40"
             >
               {running ? <CircleNotch className="size-3.5 animate-spin" /> : null}
               立即归档
-            </button>
-            <button
-              type="button"
-              onClick={() => void save()}
-              disabled={saving || running}
-              className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-[12.5px] font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
-            >
+            </Button>
+            <Button type="button" size="lg" onClick={() => void save()} disabled={saving || running}>
               {saving ? <CircleNotch className="size-3.5 animate-spin" /> : null}
               保存
-            </button>
+            </Button>
           </div>
 
           {confirming ? (
@@ -308,23 +303,19 @@ export function ArchiveDialog({
                 </DialogDescription>
               </div>
               <div className="flex shrink-0 items-center justify-end gap-2 border-t border-table-line px-4 py-3">
-                <button
-                  type="button"
-                  disabled={running}
-                  onClick={() => setConfirming(false)}
-                  className="h-8 rounded-lg px-3 text-[12.5px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-40"
-                >
+                <Button type="button" variant="secondary" size="lg" disabled={running} onClick={() => setConfirming(false)}>
                   取消
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
+                  variant="destructive"
+                  size="lg"
                   disabled={running}
                   onClick={() => void runNow()}
-                  className="flex h-8 items-center gap-1.5 rounded-lg bg-destructive px-3.5 text-[12.5px] font-medium text-destructive-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
                 >
                   {running ? <CircleNotch className="size-3.5 animate-spin" /> : null}
                   开始归档
-                </button>
+                </Button>
               </div>
             </div>
           ) : null}

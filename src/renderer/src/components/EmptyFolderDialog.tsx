@@ -1,5 +1,13 @@
 import { CircleNotch } from "@phosphor-icons/react"
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
+import { Button } from "@/components/ui/button"
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle
+} from "@/components/ui/alert-dialog"
 
 export interface EmptyFolderTarget {
   id: string
@@ -23,50 +31,36 @@ export function EmptyFolderDialog({
   onConfirm: () => void
 }) {
   return (
-    <Dialog
+    <AlertDialog
       open={target !== null}
       onOpenChange={(open) => {
         if (!open && !busy) onCancel()
       }}
     >
-      <DialogContent
-        showCloseButton={false}
-        blockOutsideClose={busy}
-        onEscapeKeyDown={(event) => {
-          if (busy) event.preventDefault()
-        }}
-        className="w-[min(440px,calc(100vw-48px))]"
-      >
-        <div className="flex h-12 shrink-0 items-center border-b border-table-line px-4">
-          <DialogTitle>移到已删除</DialogTitle>
-        </div>
-        <div className="px-4 py-4">
-          <DialogDescription className="text-[12.5px] leading-relaxed">
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>移到已删除</AlertDialogTitle>
+          <AlertDialogDescription className="leading-relaxed">
             将把「{target?.label ?? ""}」中的
             {target && target.total > 0 ? ` ${target.total} 封邮件` : "全部邮件"}
             移到「已删除」，需要时可以在回收站里恢复。
-          </DialogDescription>
-        </div>
-        <div className="flex shrink-0 items-center justify-end gap-2 border-t border-table-line px-4 py-3">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onCancel}
-            className="h-8 rounded-lg px-3 text-[12.5px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-40"
-          >
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <Button variant="secondary" size="lg" disabled={busy} onClick={onCancel}>
             取消
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            variant="default"
+            size="lg"
             disabled={busy || !target || target.total === 0}
             onClick={onConfirm}
-            className="flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-[12.5px] font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
           >
             {busy ? <CircleNotch className="size-3.5 animate-spin" /> : null}
             移到已删除
-          </button>
-        </div>
-      </DialogContent>
-    </Dialog>
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   )
 }

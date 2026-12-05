@@ -34,7 +34,7 @@ interface AccountDialogProps {
 }
 
 function Label({ children }: { children: React.ReactNode }) {
-  return <div className="mb-1.5 text-[11.5px] text-muted-foreground">{children}</div>
+  return <div className="mb-1.5 text-mac-caption text-mac-label-secondary">{children}</div>
 }
 
 /**
@@ -166,9 +166,9 @@ export function AccountDialog({ open, onOpenChange, accounts, editingId, onChang
         <div className="flex h-12 shrink-0 items-center gap-2 border-b border-table-line px-4">
           <DialogTitle>{editingId ? "编辑账户" : "添加账户"}</DialogTitle>
           {required ? (
-            <span className="ml-auto text-[11px] text-muted-foreground">还没有账户，先添加一个 IMAP 邮箱</span>
+            <span className="ml-auto text-mac-caption text-mac-label-secondary">还没有账户，先添加一个 IMAP 邮箱</span>
           ) : (
-            <kbd className="ml-auto rounded border border-border px-1 py-px text-[10.5px] text-muted-foreground">Esc</kbd>
+            <kbd className="ml-auto rounded-[4px] border border-mac-border bg-mac-fill-quinary px-1 py-px text-mac-caption text-mac-label-secondary">Esc</kbd>
           )}
         </div>
 
@@ -226,7 +226,7 @@ export function AccountDialog({ open, onOpenChange, accounts, editingId, onChang
                   aria-label={showPassword ? "隐藏密码" : "显示密码"}
                   title={showPassword ? "隐藏密码" : "显示密码"}
                   onClick={() => setShowPassword((value) => !value)}
-                  className="absolute right-1 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground"
+                  className="absolute right-1 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-mac-control text-mac-label-secondary transition-colors hover:bg-mac-fill-secondary hover:text-mac-label"
                 >
                   {showPassword ? <EyeSlash className="size-4" /> : <Eye className="size-4" />}
                 </button>
@@ -250,7 +250,7 @@ export function AccountDialog({ open, onOpenChange, accounts, editingId, onChang
               </div>
             </div>
 
-            <div className="-mt-1 text-[11.5px] leading-relaxed text-muted-foreground">
+            <div className="-mt-1 text-mac-caption leading-relaxed text-mac-label-secondary">
               只用 IMAP 收信，不需要填发件服务器
             </div>
 
@@ -293,20 +293,20 @@ export function AccountDialog({ open, onOpenChange, accounts, editingId, onChang
                 测试连接
               </Button>
               {test.kind === "ok" ? (
-                <span className="flex items-center gap-1 text-[12px] text-success">
+                <span className="flex items-center gap-1 text-mac-caption text-mac-green">
                   <Check className="size-3.5" /> {test.message}
                 </span>
               ) : null}
             </div>
 
             {test.kind === "fail" ? (
-              <div className="rounded-lg bg-destructive/10 px-3 py-2 text-[12px] leading-relaxed text-destructive">
+              <div className="rounded-mac-control bg-mac-red/10 px-3 py-2 text-mac-caption leading-relaxed text-mac-red">
                 {test.message}
               </div>
             ) : null}
 
             {error ? (
-              <div className="rounded-lg bg-destructive/10 px-3 py-2 text-[12px] text-destructive">{error}</div>
+              <div className="rounded-mac-control bg-mac-red/10 px-3 py-2 text-mac-caption text-mac-red">{error}</div>
             ) : null}
           </div>
         </div>

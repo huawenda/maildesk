@@ -769,11 +769,11 @@ export function Reader({
           />
           <aside
             className={cn(
-              "absolute inset-y-0 right-0 z-20 flex w-[320px] max-w-full flex-col border-l border-mac-border bg-mac-content shadow-mac-popover",
+              "absolute inset-y-0 right-0 z-20 flex w-[320px] max-w-full flex-col bg-mac-content shadow-mac-popover",
               senderClosing ? "drawer-out" : "drawer-in"
             )}
           >
-            <div className="flex h-14 shrink-0 items-center gap-3 border-b border-mac-border px-4">
+            <div className="flex h-14 shrink-0 items-center gap-3 border-b border-mac-grid px-4">
               <span
                 className="flex size-7 shrink-0 items-center justify-center rounded-full text-[11.5px] font-semibold text-white"
                 style={{ backgroundColor: avatarColor(message.fromName || message.fromEmail) }}

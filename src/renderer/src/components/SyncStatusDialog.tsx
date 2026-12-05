@@ -516,13 +516,13 @@ export function SyncStatusDialog({ open, onOpenChange, events, folderLabel }: Sy
         </DialogDescription>
 
         <div className="flex h-11 shrink-0 items-center gap-2 border-b border-table-line px-4 pr-10">
-          <span className="text-[13.5px] font-semibold">同步状态</span>
-          <span className="truncate text-[11.5px] text-muted-foreground">{summary}</span>
+          <span className="text-mac-body font-semibold text-mac-label">同步状态</span>
+          <span className="truncate text-mac-caption text-mac-label-secondary">{summary}</span>
           <div className="ml-auto flex shrink-0 items-center gap-1">
             <button
               type="button"
               onClick={() => void copy()}
-              className="flex h-7 items-center gap-1 rounded-md px-2 text-[11.5px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+              className="flex h-7 items-center gap-1 rounded-mac-control px-2 text-mac-subheadline text-mac-label-secondary transition-colors hover:bg-mac-fill-secondary hover:text-mac-label"
             >
               <CopySimple className="size-3" />
               {copied ? "已复制" : "复制诊断"}
@@ -531,9 +531,9 @@ export function SyncStatusDialog({ open, onOpenChange, events, folderLabel }: Sy
               type="button"
               onClick={() => void mail.sync.now().catch(() => undefined)}
               disabled={busy}
-              className="flex h-7 items-center gap-1 rounded-md px-2 text-[11.5px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:cursor-default disabled:opacity-40"
+              className="flex h-7 items-center gap-1 rounded-mac-control px-2 text-mac-subheadline text-mac-label-secondary transition-colors hover:bg-mac-fill-secondary hover:text-mac-label disabled:cursor-default disabled:opacity-40"
             >
-              <ArrowsClockwise className={cn("size-3", busy && "animate-spin text-primary")} />
+              <ArrowsClockwise className={cn("size-3", busy && "animate-spin text-mac-accent")} />
               立即同步
             </button>
           </div>
@@ -541,15 +541,15 @@ export function SyncStatusDialog({ open, onOpenChange, events, folderLabel }: Sy
 
         <div className="flex min-h-0 flex-1 flex-col">
           {error ? (
-            <div className="mx-4 mt-3 shrink-0 rounded-md bg-destructive/10 px-3 py-2 text-[12px] text-destructive">
+            <div className="mx-4 mt-3 shrink-0 rounded-mac-control bg-mac-red/10 px-3 py-2 text-mac-subheadline text-mac-red">
               {error}
             </div>
           ) : null}
 
           {accounts.length === 0 ? (
-            <div className="flex h-40 shrink-0 flex-col items-center justify-center gap-1 border-b border-table-line text-[12.5px] text-muted-foreground">
+            <div className="flex h-40 shrink-0 flex-col items-center justify-center gap-1 border-b border-table-line text-mac-body text-mac-label-secondary">
               <span>还没有配置账户</span>
-              <span className="text-[11.5px]">在侧栏底部「设置 → 账户」里添加 IMAP 账户</span>
+              <span className="text-mac-caption">在侧栏底部「设置 → 账户」里添加 IMAP 账户</span>
             </div>
           ) : (
             <div ref={accountsRef} className="scrollbar-overlay flex max-h-[66%] min-h-0 shrink-0 flex-col overflow-y-auto">
@@ -562,13 +562,13 @@ export function SyncStatusDialog({ open, onOpenChange, events, folderLabel }: Sy
 
           <section className="flex min-h-0 flex-1 flex-col">
             <div className="flex shrink-0 items-center gap-2 border-b border-table-line px-4 pb-2 pt-1.5">
-              <span className="text-[12px] font-medium">最近事件</span>
-              <span className="text-[11px] text-muted-foreground">仅本次会话，最多 200 条</span>
+              <span className="text-mac-body font-medium text-mac-label">最近事件</span>
+              <span className="text-mac-caption text-mac-label-secondary">仅本次会话，最多 200 条</span>
             </div>
             <div ref={timelineRef} className="scrollbar-overlay min-h-0 flex-1 overflow-y-auto px-4 pb-3 pt-2">
               <div className="space-y-1">
                 {events.length === 0 ? (
-                  <div className="py-2 text-[11.5px] text-muted-foreground">还没有收到同步事件</div>
+                  <div className="py-2 text-mac-caption text-mac-label-secondary">还没有收到同步事件</div>
                 ) : (
                   [...events]
                     .slice(-80)

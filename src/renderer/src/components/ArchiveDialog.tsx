@@ -183,15 +183,15 @@ export function ArchiveDialog({
       >
         <div className="flex h-12 shrink-0 flex-col justify-center border-b border-table-line px-4 pr-10">
           <DialogTitle>自动存档</DialogTitle>
-          <span className="mt-1 truncate text-[11px] text-muted-foreground">{accountEmail ?? ""}</span>
+          <span className="mt-1 truncate text-mac-caption text-mac-label-secondary">{accountEmail ?? ""}</span>
         </div>
 
         <div className="relative flex min-h-0 flex-1 flex-col">
           <div className="scrollbar-overlay flex-1 space-y-4 overflow-y-auto px-4 py-4 text-[12.5px]">
             <div className="flex items-center justify-between gap-2.5">
               <span className="min-w-0">
-                <span className="font-medium">启用自动存档</span>
-                <span className="mt-0.5 block text-[11.5px] leading-relaxed text-muted-foreground">
+                <span className="font-medium text-mac-label">启用自动存档</span>
+                <span className="mt-0.5 block text-mac-caption leading-relaxed text-mac-label-secondary">
                   每 6 小时检查一次
                 </span>
               </span>
@@ -212,7 +212,7 @@ export function ArchiveDialog({
                 onValueChange={(value) => value[0] && changeMonths(Number(value[0]))}
                 aria-label="归档早于"
                 size="sm"
-                className="gap-0.5 rounded-md bg-foreground/[0.05] p-0.5"
+                className="gap-0.5 rounded-mac-control bg-mac-fill-quaternary p-0.5"
               >
                 {MONTH_OPTIONS.map((months) => (
                   <ToggleGroupItem key={months} value={String(months)}>
@@ -229,23 +229,23 @@ export function ArchiveDialog({
                 onValueChange={(value) => value[0] && changeScope(value[0] as "inbox" | "all")}
                 aria-label="归档范围"
                 size="sm"
-                className="gap-0.5 rounded-md bg-foreground/[0.05] p-0.5"
+                className="gap-0.5 rounded-mac-control bg-mac-fill-quaternary p-0.5"
               >
                 <ToggleGroupItem value="inbox">仅收件箱</ToggleGroupItem>
                 <ToggleGroupItem value="all">全部</ToggleGroupItem>
               </ToggleGroup>
             </div>
 
-            <div className="rounded-lg border border-table-line bg-foreground/[0.02] px-3 py-2.5">
-              <div className="flex items-center gap-1.5 text-[12px] font-medium">
-                <Archive className="size-3.5 text-muted-foreground" />
+            <div className="rounded-mac-control border border-mac-border bg-mac-fill-quinary px-3 py-2.5">
+              <div className="flex items-center gap-1.5 text-mac-callout font-medium text-mac-label">
+                <Archive className="size-3.5 text-mac-label-secondary" />
                 当前规则命中
-                {loading ? <CircleNotch className="ml-1 size-3 animate-spin text-muted-foreground" /> : null}
+                {loading ? <CircleNotch className="ml-1 size-3 animate-spin text-mac-label-secondary" /> : null}
               </div>
               {preview ? (
-                <div className="mt-1.5 space-y-0.5 text-[11.5px] leading-relaxed text-muted-foreground">
+                <div className="mt-1.5 space-y-0.5 text-mac-caption leading-relaxed text-mac-label-secondary">
                   <div>
-                    可归档 <span className="font-medium text-foreground">{preview.total}</span> 封，整封约{" "}
+                    可归档 <span className="font-medium text-mac-label">{preview.total}</span> 封，整封约{" "}
                     {formatSize(preview.bytes)}
                   </div>
                   <div>
@@ -258,11 +258,11 @@ export function ArchiveDialog({
                   ) : null}
                 </div>
               ) : (
-                <div className="mt-1.5 text-[11.5px] text-muted-foreground">正在统计…</div>
+                <div className="mt-1.5 text-mac-caption text-mac-label-secondary">正在统计…</div>
               )}
             </div>
 
-            <div className="text-[11.5px] leading-relaxed text-muted-foreground">
+            <div className="text-mac-caption leading-relaxed text-mac-label-secondary">
               上次运行：{formatTime(rule.lastResult?.at ?? rule.lastRunAt)}
               {rule.lastResult
                 ? ` · 归档 ${rule.lastResult.archived} 封` +
@@ -273,7 +273,7 @@ export function ArchiveDialog({
           </div>
 
           <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-table-line px-4 py-3">
-            <span className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground">{note ?? ""}</span>
+            <span className="min-w-0 flex-1 truncate text-mac-caption text-mac-label-secondary">{note ?? ""}</span>
             <Button
               type="button"
               variant="outline"
@@ -291,14 +291,14 @@ export function ArchiveDialog({
           </div>
 
           {confirming ? (
-            <div ref={confirmRef} role="alertdialog" aria-modal="true" aria-label="开始归档" className="absolute inset-0 z-10 flex flex-col bg-popover">
+            <div ref={confirmRef} role="alertdialog" aria-modal="true" aria-label="开始归档" className="absolute inset-0 z-10 flex flex-col bg-mac-window">
               <div className="flex h-12 shrink-0 items-center border-b border-table-line px-4">
                 <DialogTitle>开始归档</DialogTitle>
               </div>
               <div className="flex-1 px-4 py-4">
                 <DialogDescription className="text-[12.5px] leading-relaxed">
                   将归档 {Math.min(candidateCount, rule.batchSize)} 封邮件：先下载到本机，然后
-                  <span className="font-medium text-foreground">永久删除服务器副本</span>
+                  <span className="font-medium text-mac-label">永久删除服务器副本</span>
                   （不可恢复），并移到 MailDesk / 收件箱。归档后这些邮件只在当前电脑可读。
                 </DialogDescription>
               </div>

@@ -2,7 +2,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | v0.119（重构实验；2026-12-06 P3 收尾） |
+| 文档版本 | v0.125（重构实验；2026-12-06 浅色主色对齐 macOS 蓝） |
 | 日期 | 2026-11-21 起草，2026-12-04 更新 |
 | 状态 | 实现中（界面仍按用户验收迭代） |
 | 产品代号 | MailDesk（暂定，待命名） |
@@ -495,19 +495,19 @@
 | `--accent` | `#F2F4F7` | 全应用 hover 底色（菜单项、按钮、行），与 `--row-hover` 同值 |
 | `--foreground` | `#16181B` | 主文本 |
 | `--muted-foreground` | `#5B6169` | 摘要、时间、次要信息 |
-| `--primary` | `#2B5FD9` | 选中行填充（浅）、主按钮、未读点、焦点环 |
+| `--primary` | `#0088FF` | 选中行填充（浅）、主按钮、未读点、焦点环（2026-12-06 对齐 macOS 蓝） |
 | `--primary-foreground` | `#FFFFFF` | 品牌色上的文字 |
 | `--border` | `#DADEE4` | 结构线：画布外框、列表/阅读器之间的 1px 分隔线、浮层描边 |
 | `--table-line` | `#E9EBEF` | 列表内部的 1px 表格线：列头、列分隔、组头 |
 | `--row-line` | `#E9EBEF` | 列表**行**的横向分割线（与 `--table-line` 同值，2026-11-27 统一） |
 | `--ink-read` / `--ink-faint` / `--dot-read` | `#5F656D` / `#63696F` / `#C3C8CF` | 已读行的文字与状态点（实色，不用透明度） |
-| `--row-hover` / `--row-selected` | `#F2F4F7` / `#E3ECFA` | 列表行交互色（侧栏 `--nav-*` 同值，全应用统一） |
-| `--ring` | `#2B5FD9` | 焦点环 |
+| `--row-hover` / `--row-selected` | `#F2F4F7` / `#E1F0FF` | 列表行交互色（侧栏 `--nav-*` 同值，全应用统一） |
+| `--ring` | `#0088FF` | 焦点环 |
 | `--radius` | `10px` | 面板/卡片圆角 |
 
 补充语义色（在 `@theme inline` 中追加）：`--destructive`、`--success`、`--warning`；浮层投影用 `globals.css` 的两个 utility：`elevation-menu`（菜单 / Popover / 抽屉 / Toast）与 `elevation-dialog`（弹窗）。
 
-**取色依据**：下表是浅色（默认）主题的取值。外壳取 Win11 标题栏灰（`--background`，冷中性，2026-11-27），画布纯白（`--card`），墨阶 `--foreground → --muted-foreground → --ink-faint`，线条两级 `--border`（结构）与 `--table-line` / `--row-line`（表格 / 行，2026-11-27 统一），蓝色只出现在选中 / 未读 / 主按钮 / 焦点。雾青主题在 `:root[data-theme="mist"]` 换成近白冷壳 + 墨青文字 + 深青主色；纯白主题在 `:root[data-theme="warm"]` 换成羊皮纸灰外壳 + 单一 Action Blue；黑白主题在 `:root[data-theme="mono"]` 换成近白外壳 + 近黑单色选中，三者 `--card` 仍为纯白；深色主题在 `:root[data-theme="graphite"]` 覆盖同一批 token。层级靠明度差 + 浮层软投影表达，画布本身不画边框、不加阴影。不写 `.dark` 分支。
+**取色依据**：下表是浅色（默认）主题的取值。外壳取 Win11 标题栏灰（`--background`，冷中性，2026-11-27），画布纯白（`--card`），墨阶 `--foreground → --muted-foreground → --ink-faint`，线条两级 `--border`（结构）与 `--table-line` / `--row-line`（表格 / 行，2026-11-27 统一），蓝色只出现在选中 / 未读 / 主按钮 / 焦点。雾青主题在 `:root[data-theme="mist"]` 换成近白冷壳 + 墨青文字 + 深青主色；纯白主题在 `:root[data-theme="warm"]` 换成羊皮纸灰外壳 + 单一 Action Blue；黑白主题在 `:root[data-theme="mono"]` 换成近白外壳 + 近黑单色选中，三者 `--card` 仍为纯白。**深色（graphite）自 2026-12-06 起对齐 macOS**：列表/阅读器画布、弹窗面、墨阶、线条、主色与交互色全部引用 `macos.css` 的 `--mac-*`（`mac-content` / `mac-window` / `mac-label` 阶梯 / `mac-accent`），不再保留独立的石墨灰与 periwinkle 主色；项目语义 token 仍由 `data-theme` 驱动，Cupertino 材质与组件的 `dark:` 由 `<html>.dark` 提供取值。层级靠明度差 + 浮层软投影表达，画布本身不画边框、不加阴影。
 
 **为什么换掉 QQ 浅蓝灰**（2026-11-27）：`#E6EDF5` 是带明显蓝色倾向的网银/网页邮箱口径，整块铺开后压住了内容，也让蓝色强调失去对比；换成冷中性灰后，白画布与蓝色状态才成为唯一的视觉重点。旧口径（QQ 浅蓝灰、`#F3F4F6`/`#DBEBFD` 两色交互、`#CDCDCD` 结构线）已废弃，不要再改回去。HTML 正文仍是文本优先、直接落在画布上（只在邮件自带浅色底/底图时保留原底色），数据表单独铺白底。
 
@@ -699,7 +699,7 @@
 ### 7.2 关键取舍与 shadcn 适配注意
 
 1. **不用 Next.js**：shadcn 文档默认给 Next 示例，必须按 Vite 路径安装；组件本身与框架无关，但 `"use client"` 指令可删。
-2. **Tailwind v4 的 `@theme inline`** 决定 token 写法；默认 `:root` 是浅色 token，深色通过 `:root[data-theme="graphite"]` 覆盖，不维护 `.dark` 分支。
+2. **Tailwind v4 的 `@theme inline`** 决定 token 写法；默认 `:root` 是浅色 token，深色通过 `:root[data-theme="graphite"]` 覆盖（取值引用 `--mac-*`）。Cupertino 组件的 `dark:` 变体由 `<html>.dark` 驱动，两者不是同一套选择器。
 3. **Electron 的 `file://` 限制**：`base: './'`、HashRouter、避免绝对路径资源。
 4. **Radix Portal 与多窗口**：Electron 单窗口下正常；若引入独立阅读器窗口需重新挂载 Portal 容器。
 5. **字体**：不用 `next/font`，直接使用系统字体栈或 `@fontsource` 本地包（离线可用）。
@@ -889,6 +889,12 @@
 | v0.117 | 2026-12-06 | P3 列表与附件视觉首批：列表列头与组头换 mac 字号（caption / subheadline）与次级墨色，标准视图组头条改用 `mac-fill-*` 静态叠层；阅读器附件卡片换 6px 控件圆角、`mac-content` 底、accent/green/red 的图标块与进度条，状态文案同步换 mac 语义色。 |
 | v0.118 | 2026-12-06 | P3 第二批：阅读器发件人行四个图标按钮换 `mac-control` 圆角与 `mac-fill-secondary` hover，选中药 `mac-accent`；发件人抽屉换 `mac-content` 面 + mac 描边/浮层投影；侧栏底部（附件管理/同步/同步详情/设置/新建文件夹）与附件管理页的刷新、行内操作按钮的 `title` 换成 `Tip` 帮助标签。 |
 | v0.119 | 2026-12-06 | P3 收尾：列表的未读点、列宽拖拽把手、列宽指示条、「全部标为已读」与加载态换成 `mac-accent`；文档页签关闭按钮的 `title` 换成 `Tip`。截断文本与表格数据提示仍保留原生 `title`（不当作帮助标签）。 |
+| v0.120 | 2026-12-06 | P4 首批：设置页分区导航/关闭键/字号步进/账户卡片换 mac 控件与 `mac-accent`，添加账户改用 Cupertino 胶囊按钮；同步状态面板标题、复制诊断、立即同步、错误条与事件区换 mac 语义色。 |
+| v0.121 | 2026-12-06 | P4 第二批：自动存档与邮箱管理弹窗换 mac 卡片/分段控件/表头与次级墨色，内嵌确认层改 `mac-window` 底；弹窗去掉重复的 1px `border`，只保留 `shadow-mac-window` 的 0.5px 发丝线，修复观感上的粗边框。 |
+| v0.122 | 2026-12-06 | P4 第三批：附件管理页表头/排序态、行、状态文案、下载进度与底部统计换 mac 字号与语义色，清除筛选按钮改 `mac-control`；发件人抽屉去掉重复的 `border-l`，靠浮层投影保留 0.5px 发丝线。 |
+| v0.123 | 2026-12-06 | P4 收尾：账户表单的字段提示、Esc 键帽、密码显示按钮、测试连接结果与错误条换 mac 字号与语义色（`mac-red` / `mac-green`）；P4 页面级改造完成。 |
+| v0.124 | 2026-12-06 | P5 深色收口（用户决策「对齐 macOS」）：`:root[data-theme="graphite"]` 的语义 token 改为引用 `--mac-*`，画布/弹窗/墨阶/线条/主色/交互色与外壳统一到 macOS 深色；移除原石墨灰与 periwinkle 主色。PRD 6.2 与 DESIGN 的深色说明同步更新。 |
+| v0.125 | 2026-12-06 | 浅色主色也对齐 macOS 蓝：`--primary` / `--ring` / `--nav-count-active` 换 `#0088FF`，列表与侧栏选中的浅蓝 tint 换 `#E1F0FF`（与纯白主题一致），消除浅色下两种蓝并存。 |
 | v0.109 | 2026-12-05 | 外壳接入 Cupertino（重构实验）：标题栏与侧栏改用 `mac-material-titlebar` / `mac-material-sidebar` 材质，标题栏左段与侧栏同材质、收起时缩为 0；标题栏图标键 hover 改用 mac 填充阶；搜索胶囊改 Liquid Glass；深色主题同时挂 `.dark` 供 mac 材质取深色值。 |
 | v0.108 | 2026-12-05 | 设置页改用 Cupertino `GroupedForm`（分组标题 + 圆角组 + 行），行高回到 macOS 密度（36–39px），v0.78 的 64px 统一行高作废；左侧分区导航与弹窗外壳暂未替换。 |
 | v0.107 | 2026-12-05 | 「纯白」主题对齐 CupertinoUI 的 macOS 27 light 取值：蓝灰侧栏外壳、85% 墨色、系统蓝 `#0088FF`、5/8/10% 填充阶；按项目红线把选中改为浅蓝 tint（文字不转白）、次要文字压深到 ≥4.5:1。组件仍用 shadcn/Radix，未引入 Cupertino 组件。 |

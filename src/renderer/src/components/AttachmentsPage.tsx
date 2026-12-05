@@ -336,7 +336,7 @@ export function AttachmentsPage({
 
       <div
         className={cn(
-          "flex h-7 shrink-0 items-center border-b border-table-line bg-card text-[11.5px] text-muted-foreground",
+          "flex h-7 shrink-0 items-center border-b border-table-line bg-card text-mac-caption text-mac-label-secondary",
           GRID
         )}
       >
@@ -344,8 +344,8 @@ export function AttachmentsPage({
           type="button"
           onClick={() => toggleSort("name")}
           className={cn(
-            "flex items-center gap-1 text-left transition-colors hover:text-foreground",
-            sort === "name" && "font-medium text-foreground"
+            "flex items-center gap-1 text-left transition-colors hover:text-mac-label",
+            sort === "name" && "font-medium text-mac-label"
           )}
         >
           文件名
@@ -357,8 +357,8 @@ export function AttachmentsPage({
           type="button"
           onClick={() => toggleSort("size")}
           className={cn(
-            "flex items-center gap-1 text-left transition-colors hover:text-foreground",
-            sort === "size" && "font-medium text-foreground"
+            "flex items-center gap-1 text-left transition-colors hover:text-mac-label",
+            sort === "size" && "font-medium text-mac-label"
           )}
         >
           大小
@@ -373,8 +373,8 @@ export function AttachmentsPage({
           type="button"
           onClick={() => toggleSort("time")}
           className={cn(
-            "flex items-center justify-end gap-1 text-right transition-colors hover:text-foreground",
-            sort === "time" && "font-medium text-foreground"
+            "flex items-center justify-end gap-1 text-right transition-colors hover:text-mac-label",
+            sort === "time" && "font-medium text-mac-label"
           )}
         >
           时间
@@ -435,7 +435,7 @@ export function AttachmentsPage({
               <button
                 type="button"
                 onClick={clearFilters}
-                className="h-8 rounded-md bg-foreground/[0.05] px-3 text-[12.5px] text-foreground transition-colors hover:bg-foreground/[0.08]"
+                className="h-7 rounded-mac-control bg-mac-control px-3 text-mac-caption text-mac-label transition-colors hover:bg-mac-control-pressed"
               >
                 清除筛选
               </button>
@@ -473,12 +473,12 @@ export function AttachmentsPage({
         <OverlayScrollbar target={scrollRef} />
       </div>
 
-      <div className="flex h-7 shrink-0 items-center justify-between border-t border-table-line px-4 text-[11.5px] text-muted-foreground">
+      <div className="flex h-7 shrink-0 items-center justify-between border-t border-table-line px-4 text-mac-caption text-mac-label-secondary">
         <span className="tabular-nums">
           已显示 {items.length} / {total}
           {loadingMore ? " · 正在加载…" : ""}
         </span>
-        {notice ? <span className="text-[11.5px] text-muted-foreground">{notice}</span> : null}
+        {notice ? <span className="text-mac-caption text-mac-label-secondary">{notice}</span> : null}
       </div>
     </div>
   )
@@ -528,34 +528,34 @@ function AttachmentRow({
       }}
       className={cn(
         GRID,
-        "group h-11 cursor-default border-b border-row-line text-[12.5px] outline-none hover:bg-row-hover focus-visible:ring-1 focus-visible:ring-primary/40 focus-visible:ring-inset",
+        "group h-11 cursor-default border-b border-row-line text-mac-body outline-none hover:bg-row-hover focus-visible:mac-focus-ring",
         last && "border-b-0"
       )}
       style={style}
       onDoubleClick={() => onOpenMessage(item.messageId)}
     >
       <div className="flex min-w-0 items-center gap-2">
-        <Icon className="size-4 shrink-0 text-muted-foreground" />
+        <Icon className="size-4 shrink-0 text-mac-label-secondary" />
         <span className="truncate" title={item.filename ?? "附件"}>
           {item.filename ?? "附件"}
         </span>
       </div>
-      <span className="tabular-nums text-muted-foreground">{formatSize(item.size ?? 0)}</span>
+      <span className="tabular-nums text-mac-label-secondary">{formatSize(item.size ?? 0)}</span>
       <div className="flex min-w-0 flex-col gap-1">
         <div className="flex items-center gap-1.5">
           {downloaded ? (
-            <span className="flex items-center gap-1 text-success">
+            <span className="flex items-center gap-1 text-mac-green">
               <CheckCircle className="size-3.5" /> 已下载
             </span>
           ) : refreshing ? (
-            <span className="text-primary">{status === "prefetching" ? "自动下载中" : "下载中"}</span>
+            <span className="text-mac-accent">{status === "prefetching" ? "自动下载中" : "下载中"}</span>
           ) : failed ? (
-            <span className="text-destructive">失败</span>
+            <span className="text-mac-red">失败</span>
           ) : (
-            <span className="text-muted-foreground">未下载</span>
+            <span className="text-mac-label-secondary">未下载</span>
           )}
           {refreshing && percent !== null ? (
-            <span className="text-[11px] tabular-nums text-muted-foreground">{percent}%</span>
+            <span className="text-mac-caption tabular-nums text-mac-label-secondary">{percent}%</span>
           ) : null}
           <div className="ml-auto flex items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
             {refreshing ? (
@@ -581,9 +581,9 @@ function AttachmentRow({
           </div>
         </div>
         {refreshing ? (
-          <div className="h-0.5 w-full overflow-hidden rounded-full bg-foreground/10">
+          <div className="h-0.5 w-full overflow-hidden rounded-full bg-mac-accent/15">
             <div
-              className="h-full rounded-full bg-primary transition-[width] duration-150"
+              className="h-full rounded-full bg-mac-accent transition-[width] duration-150"
               style={{ width: percent === null ? "20%" : `${percent}%` }}
             />
           </div>
@@ -593,14 +593,14 @@ function AttachmentRow({
         <div className="truncate" title={item.subject ?? ""}>
           {item.subject || "(无主题)"}
         </div>
-        <div className="truncate text-[11px] text-muted-foreground">
+        <div className="truncate text-mac-caption text-mac-label-secondary">
           {item.fromName || item.fromAddr || "—"}
         </div>
       </div>
-      <span className="truncate text-muted-foreground" title={item.folderName}>
+      <span className="truncate text-mac-label-secondary" title={item.folderName}>
         {ROLE_LABEL[item.folderRole ?? ""] ?? item.folderName}
       </span>
-      <span className="text-right tabular-nums text-muted-foreground" title={formatStamp(item.sentAt)}>
+      <span className="text-right tabular-nums text-mac-label-secondary" title={formatStamp(item.sentAt)}>
         {formatStamp(item.sentAt)}
       </span>
     </div>

@@ -157,10 +157,10 @@ export function MailboxManageDialog({
       >
         <div className="flex h-12 shrink-0 flex-col justify-center border-b border-table-line px-4 pr-10">
           <DialogTitle>邮箱管理</DialogTitle>
-          <span className="mt-1 truncate text-[11px] text-muted-foreground">{accountEmail ?? ""}</span>
+          <span className="mt-1 truncate text-mac-caption text-mac-label-secondary">{accountEmail ?? ""}</span>
         </div>
 
-        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-table-line bg-foreground/[0.02] px-4 py-2 text-[11.5px] text-muted-foreground">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-table-line bg-mac-fill-quinary px-4 py-2 text-mac-caption text-mac-label-secondary">
           <span className="truncate">
             共 {folderCount} 个文件夹 · {totalCount} 封邮件
           </span>
@@ -168,7 +168,7 @@ export function MailboxManageDialog({
         </div>
 
         <div className="relative flex min-h-0 flex-1 flex-col">
-          <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_72px_88px_36px] items-center gap-2 border-b border-table-line py-1.5 pl-[38px] pr-4 text-[11px] font-medium text-muted-foreground">
+          <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_72px_88px_36px] items-center gap-2 border-b border-table-line py-1.5 pl-[38px] pr-4 text-mac-caption font-medium text-mac-label-secondary">
             <span>文件夹</span>
             <span className="text-right">数量</span>
             <span className="text-right">占用</span>
@@ -180,11 +180,11 @@ export function MailboxManageDialog({
             className="scrollbar-overlay flex min-h-[220px] max-h-[52vh] flex-1 flex-col gap-0.5 overflow-y-auto px-2 py-1"
           >
             {loading && rows.length === 0 ? (
-              <div className="flex h-[220px] items-center justify-center gap-2 text-[12.5px] text-muted-foreground">
+              <div className="flex h-[220px] items-center justify-center gap-2 text-mac-body text-mac-label-secondary">
                 <CircleNotch className="size-4 animate-spin" /> 正在统计…
               </div>
             ) : rows.length === 0 ? (
-              <div className="flex h-[220px] items-center justify-center text-[12.5px] text-muted-foreground">
+              <div className="flex h-[220px] items-center justify-center text-mac-body text-mac-label-secondary">
                 没有可统计的文件夹
               </div>
             ) : (
@@ -193,9 +193,9 @@ export function MailboxManageDialog({
                   return (
                     <div
                       key={row.key}
-                      className="flex h-7 items-center gap-2 px-2 text-[12px] font-medium text-foreground"
+                      className="flex h-7 items-center gap-2 px-2 text-mac-callout font-medium text-mac-label"
                     >
-                      <Folder className="size-3.5 shrink-0 text-muted-foreground" />
+                      <Folder className="size-3.5 shrink-0 text-mac-label-secondary" />
                       <span className="truncate">{row.label}</span>
                     </div>
                   )
@@ -208,21 +208,21 @@ export function MailboxManageDialog({
                 return (
                   <div
                     key={row.key}
-                    className="group grid h-8 grid-cols-[minmax(0,1fr)_72px_88px_36px] items-center gap-2 rounded-md pr-2 text-[12.5px] transition-colors hover:bg-row-hover"
+                    className="group grid h-8 grid-cols-[minmax(0,1fr)_72px_88px_36px] items-center gap-2 rounded-mac-item pr-2 text-mac-body transition-colors hover:bg-row-hover"
                     style={{ paddingLeft: 8 + depth * 14 }}
                   >
                     <span className="flex min-w-0 items-center gap-2">
                       <Folder
                         className={cn(
                           "size-3.5 shrink-0",
-                          folder.role === "inbox" ? "text-primary" : "text-muted-foreground"
+                          folder.role === "inbox" ? "text-mac-accent" : "text-mac-label-secondary"
                         )}
                       />
                       <span className="truncate" title={folder.path}>
                         {row.label}
                       </span>
                       {!folder.enabled ? (
-                        <span className="shrink-0 rounded bg-muted px-1 py-px text-[10px] text-muted-foreground">
+                        <span className="shrink-0 rounded bg-mac-fill-tertiary px-1 py-px text-[10px] text-mac-label-secondary">
                           未同步
                         </span>
                       ) : null}

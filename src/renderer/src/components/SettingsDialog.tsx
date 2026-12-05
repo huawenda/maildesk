@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import { Check, Minus, Plus, X } from "@phosphor-icons/react"
 import type { Account, ThemeName } from "@shared/types"
 import { OverlayScrollbar } from "@/components/OverlayScrollbar"
+import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -58,7 +59,7 @@ const PREFETCH_LIMITS: { value: string; label: string }[] = [
   { value: "0", label: "无上限" }
 ]
 const SECONDARY_BUTTON =
-  "h-8 rounded-md bg-foreground/[0.05] px-3 text-[12.5px] text-foreground transition-colors hover:bg-foreground/[0.08]"
+  "h-7 rounded-mac-control bg-mac-control px-3 text-mac-subheadline text-mac-label transition-colors hover:bg-mac-control-pressed"
 
 interface SettingsDialogProps {
   open: boolean
@@ -231,7 +232,7 @@ export function SettingsDialog({
           aria-label="设置分区"
           className="flex w-44 shrink-0 flex-col gap-0.5 border-r border-table-line p-2"
         >
-          <div className="px-2.5 pb-2 pt-1.5 text-[12px] font-semibold text-foreground">设置</div>
+          <div className="px-2.5 pb-2 pt-1.5 text-[12px] font-semibold text-mac-label-secondary">设置</div>
           {SECTIONS.map((item) => (
             <button
               key={item.id}
@@ -239,10 +240,10 @@ export function SettingsDialog({
               aria-current={section === item.id ? "page" : undefined}
               onClick={() => setSection(item.id)}
               className={cn(
-                "flex h-8 items-center rounded-md px-2.5 text-left text-[13px] transition-colors duration-[120ms]",
+                "flex h-8 items-center rounded-mac-item px-2.5 text-left text-mac-body transition-colors duration-[120ms]",
                 section === item.id
-                  ? "bg-nav-selected font-medium text-foreground"
-                  : "text-muted-foreground hover:bg-row-hover hover:text-foreground"
+                  ? "bg-mac-sidebar-selection font-medium text-mac-label"
+                  : "text-mac-label-secondary hover:bg-mac-fill-quaternary hover:text-mac-label"
               )}
             >
               {item.label}
@@ -260,7 +261,7 @@ export function SettingsDialog({
               type="button"
               aria-label="关闭"
               onClick={onClose}
-              className="absolute right-4 top-4 flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-row-hover hover:text-foreground"
+              className="absolute right-4 top-4 flex size-7 items-center justify-center rounded-mac-control text-mac-label-secondary transition-colors hover:bg-mac-fill-secondary hover:text-mac-label"
             >
               <X className="size-4" />
             </button>
@@ -378,17 +379,17 @@ export function SettingsDialog({
                         aria-label="减小字号"
                         disabled={fontIndex === 0}
                         onClick={() => onFontSizeChange(FONT_SIZES[Math.max(0, fontIndex - 1)])}
-                        className="flex size-7 items-center justify-center rounded-md bg-foreground/[0.05] text-muted-foreground transition-colors hover:text-foreground disabled:opacity-35"
+                        className="flex size-7 items-center justify-center rounded-mac-control bg-mac-control text-mac-label-secondary transition-colors hover:bg-mac-control-pressed hover:text-mac-label disabled:opacity-35"
                       >
                         <Minus className="size-3.5" />
                       </button>
-                      <span className="w-8 text-center text-[13px] tabular-nums">{fontSize}px</span>
+                      <span className="w-8 text-center text-mac-body tabular-nums">{fontSize}px</span>
                       <button
                         type="button"
                         aria-label="增大字号"
                         disabled={fontIndex === FONT_SIZES.length - 1}
                         onClick={() => onFontSizeChange(FONT_SIZES[Math.min(FONT_SIZES.length - 1, fontIndex + 1)])}
-                        className="flex size-7 items-center justify-center rounded-md bg-foreground/[0.05] text-muted-foreground transition-colors hover:text-foreground disabled:opacity-35"
+                        className="flex size-7 items-center justify-center rounded-mac-control bg-mac-control text-mac-label-secondary transition-colors hover:bg-mac-control-pressed hover:text-mac-label disabled:opacity-35"
                       >
                         <Plus className="size-3.5" />
                       </button>
@@ -438,37 +439,33 @@ export function SettingsDialog({
             {section === "accounts" ? (
               <div className="py-3">
                 {accounts.length === 0 ? (
-                  <div className="flex flex-col items-center gap-3 py-8 text-[13px] text-muted-foreground">
+                  <div className="flex flex-col items-center gap-3 py-8 text-mac-body text-mac-label-secondary">
                     <span>还没有配置账户</span>
-                    <button
-                      type="button"
-                      onClick={onAddAccount}
-                      className="h-8 rounded-md bg-primary px-3 text-[12.5px] font-medium text-primary-foreground transition-opacity hover:opacity-90"
-                    >
+                    <Button type="button" size="lg" onClick={onAddAccount}>
                       添加账户…
-                    </button>
+                    </Button>
                   </div>
                 ) : (
                   <div className="space-y-1.5">
                     {accounts.map((account) => (
                       <div
                         key={account.id}
-                        className="flex items-center gap-3 rounded-lg border border-border bg-foreground/[0.04] px-3 py-2.5"
+                        className="flex items-center gap-3 rounded-mac-group border border-mac-border bg-mac-fill-quaternary px-3 py-2.5"
                       >
-                        <div className="flex size-7 items-center justify-center rounded-full bg-primary text-[11.5px] font-semibold text-primary-foreground">
+                        <div className="flex size-7 items-center justify-center rounded-full bg-mac-accent text-[11.5px] font-semibold text-white">
                           {(account.displayName || account.email).slice(0, 1).toUpperCase()}
                         </div>
                         <div className="min-w-0 flex-1">
-                          <div className="truncate text-[13px]">{account.displayName || account.email}</div>
+                          <div className="truncate text-mac-body text-mac-label">{account.displayName || account.email}</div>
                           <div
-                            className="truncate text-[11.5px] text-muted-foreground"
+                            className="truncate text-mac-caption text-mac-label-secondary"
                             title={`${account.email} · ${account.imapHost}`}
                           >
                             {account.email} · {account.imapHost}
                           </div>
                         </div>
                         {account.id === currentAccountId ? (
-                          <span className="flex items-center gap-1 text-[11.5px] text-muted-foreground">
+                          <span className="flex items-center gap-1 text-mac-caption text-mac-label-secondary">
                             <Check className="size-3" aria-hidden /> 当前
                           </span>
                         ) : null}
@@ -477,13 +474,9 @@ export function SettingsDialog({
                   </div>
                 )}
                 {accounts.length > 0 ? (
-                  <button
-                    type="button"
-                    onClick={onAddAccount}
-                    className="mt-3 h-8 rounded-md bg-foreground/[0.05] px-3 text-[12.5px] text-foreground transition-colors hover:bg-foreground/[0.08]"
-                  >
+                  <Button type="button" variant="secondary" size="lg" className="mt-3" onClick={onAddAccount}>
                     添加账户…
-                  </button>
+                  </Button>
                 ) : null}
               </div>
             ) : null}

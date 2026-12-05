@@ -64,7 +64,7 @@
   /* 浮层用纯白（靠阴影 + 一圈发丝线浮起来，不再靠灰底） */
   --popover: #ffffff;
   --popover-foreground: #16181b;
-  --primary: #2b5fd9;
+  --primary: #0088ff;
   --primary-foreground: #ffffff;
   --secondary: #e9ebef;
   --secondary-foreground: #16181b;
@@ -90,14 +90,14 @@
   --dot-read: #c3c8cf;
   /* 列表行交互色：hover 冷灰、选中淡蓝；选中行文字仍用正常深浅 */
   --row-hover: #f2f4f7;
-  --row-selected: #e3ecfa;
+  --row-selected: #e1f0ff;
   /* 侧栏文件夹项：hover 用中性灰（2026-11-27 用户要求 —— 灰底上 #F2F4F7 既看不出又偏蓝），
      选中仍与列表同色 */
   --nav-hover: #e9e9e9;
-  --nav-selected: #e3ecfa;
-  --nav-count-active: #2b5fd9;
+  --nav-selected: #e1f0ff;
+  --nav-count-active: #0088ff;
   --input: #dadee4;
-  --ring: #2b5fd9;
+  --ring: #0088ff;
   /* 窗口关闭键 hover：全应用唯一一处大红块（2026-12-03 从组件里收回 token） */
   --close-hover: #c42b1c;
 
@@ -238,39 +238,43 @@
 
 /* 深色主题（graphite）：深色外壳 + 深色列表，阅读器跟随主题。
    只覆盖语义 token，组件不感知主题。 */
+/* 深色（P5 收口，2026-12-06）：内容区对齐 macOS。
+   外壳材质已经在 macos.css 的 .dark 里，这里把列表 / 阅读器 / 弹窗的语义 token
+   也指到同一套 --mac-*，不再保留独立的石墨灰与 periwinkle 主色。
+   文案色用 color-mix 落成实色（红色线要求已读/正文不用透明度）。 */
 :root[data-theme="graphite"] {
   color-scheme: dark;
-  --background: #17181b;
-  --foreground: #e6e7e9;
-  --card: #1c1e22;
-  --card-foreground: #e6e7e9;
-  --popover: #232529;
-  --popover-foreground: #e6e7e9;
-  --primary: #6e97f5;
-  --primary-foreground: #101215;
-  --secondary: #2a2d33;
-  --secondary-foreground: #e6e7e9;
-  --muted: #26292f;
-  --muted-foreground: #9ba0a7;
-  --accent: #2a2d33;
-  --accent-foreground: #e6e7e9;
-  --destructive: #e06a5f;
-  --destructive-foreground: #1a1211;
-  --success: #4fbf8f;
-  --warning: #d6a94a;
-  --border: #34373d;
-  --table-line: #2b2e34;
-  --row-line: #2b2e34;
-  --ink-read: #a8adb4;
-  --ink-faint: #8f949c;
-  --dot-read: #565b63;
-  --row-hover: #2a2d33;
-  --row-selected: #2d3a55;
-  --nav-hover: #25272c;
-  --nav-selected: #2d3a55;
-  --nav-count-active: #8fb0ff;
-  --input: #3a3e45;
-  --ring: #6e97f5;
+  --background: var(--mac-window, #1e1f20);
+  --foreground: color-mix(in srgb, #ffffff 85%, var(--mac-content, #1e2023));
+  --card: var(--mac-content, #1e2023);
+  --card-foreground: color-mix(in srgb, #ffffff 85%, var(--mac-content, #1e2023));
+  --popover: var(--mac-window, #1e1f20);
+  --popover-foreground: color-mix(in srgb, #ffffff 85%, var(--mac-content, #1e2023));
+  --primary: var(--mac-accent, #0091ff);
+  --primary-foreground: #ffffff;
+  --secondary: var(--mac-fill-primary, rgb(255 255 255 / 0.1));
+  --secondary-foreground: color-mix(in srgb, #ffffff 85%, var(--mac-content, #1e2023));
+  --muted: var(--mac-fill-tertiary, rgb(255 255 255 / 0.05));
+  --muted-foreground: color-mix(in srgb, #ffffff 55%, var(--mac-content, #1e2023));
+  --accent: var(--mac-fill-secondary, rgb(255 255 255 / 0.08));
+  --accent-foreground: color-mix(in srgb, #ffffff 85%, var(--mac-content, #1e2023));
+  --destructive: var(--mac-red, #ff4245);
+  --destructive-foreground: #ffffff;
+  --success: var(--mac-green, #30d158);
+  --warning: var(--mac-orange, #ff9230);
+  --border: var(--mac-border, rgb(255 255 255 / 0.1));
+  --table-line: var(--mac-grid, rgb(255 255 255 / 0.1));
+  --row-line: var(--mac-separator, rgb(255 255 255 / 0.05));
+  --ink-read: color-mix(in srgb, #ffffff 58%, var(--mac-content, #1e2023));
+  --ink-faint: color-mix(in srgb, #ffffff 45%, var(--mac-content, #1e2023));
+  --dot-read: color-mix(in srgb, #ffffff 30%, var(--mac-content, #1e2023));
+  --row-hover: var(--mac-fill-tertiary, rgb(255 255 255 / 0.05));
+  --row-selected: color-mix(in srgb, var(--mac-accent, #0091ff) 24%, transparent);
+  --nav-hover: var(--mac-fill-quaternary, rgb(255 255 255 / 0.03));
+  --nav-selected: var(--row-selected);
+  --nav-count-active: var(--mac-accent, #0091ff);
+  --input: var(--mac-border, rgb(255 255 255 / 0.1));
+  --ring: var(--mac-accent, #0091ff);
 }
 
 /* 永夜 · Linear（深色组）：近黑偏蓝画布 + 四级 surface，单色薰衣草蓝；

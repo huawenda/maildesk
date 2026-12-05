@@ -2,7 +2,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 状态 | P3 基本完成（2026-12-06）：P1/P2 已完成（全部控件 Base UI、Radix 已移除）；P3 列表/阅读器/附件视觉已过，待回归验收 |
+| 状态 | P5 进行中（2026-12-06）：P1–P4 已完成；深色已按用户决策对齐 macOS，待验收 |
 | 分支 | `experiment/cupertino-theme` |
 | 组件库 | [CupertinoUI](https://www.cupertino-ui.com/)（shadcn registry，macOS 27 观感） |
 | 关联文档 | `docs/PRD.md`（行为规格）、`DESIGN.md`（token 镜像）、`docs/design-rules.md`（UI 红线）、`docs/rendering.md`（正文渲染） |
@@ -240,9 +240,16 @@ src/renderer/src/
 - 附件管理页、同步状态、设置页、邮箱管理、自动存档、账户页。
 - 验收：排序/筛选/分页/批量操作全部回归。
 
+**已完成（2026-12-06 首批）**：设置页分区导航、关闭键、字号步进、账户卡片与添加账户按钮换 mac 控件；同步状态面板的标题、复制诊断 / 立即同步按钮、错误条与事件区换 mac 语义色。
+**已完成（2026-12-06 第二批）**：自动存档与邮箱管理弹窗换 mac 卡片 / 分段控件 / 表头与次级墨色；内嵌确认层 `bg-popover` → `bg-mac-window`；DialogContent 移除与 `shadow-mac-window` 重复的 1px `border`，修复粗边框观感。
+**已完成（2026-12-06 第三批）**：附件管理页表头/排序态/行/状态文案/下载进度/底部统计换 mac 字号与语义色；发件人抽屉去掉与浮层投影重复的 `border-l`。
+**已完成（2026-12-06 第四批，P4 收尾）**：账户表单的字段提示、Esc 键帽、密码显示按钮、测试连接结果与错误条换 mac 字号与语义色。P4 页面级完成，待用户验收。
+
 ### P5 主题与收口
 
 - 按 P1~P4 的观感决定 D1：收敛为 macOS 浅/深，还是投入 A 方案映射八主题。
+- **2026-12-06 用户决策：深色对齐 macOS。** `:root[data-theme="graphite"]` 的语义 token 改为引用 `--mac-*`（画布 `mac-content`、弹窗 `mac-window`、墨阶 `mac-label` 阶梯、主色 `mac-accent`、交互色 `mac-fill-*`），不再保留石墨灰与 periwinkle 主色。
+- **2026-12-06 用户决策：浅色主色也对齐 macOS 蓝。** `--primary` / `--ring` / `--nav-count-active` = `#0088FF`，选中 tint = `#E1F0FF`；浅色不再有两种蓝。
 - 更新 PRD（布局/交互/颜色章节 + 变更记录）、`DESIGN.md`、`docs/design-rules.md`。
 - 无障碍审计：对比度、焦点、aria、`prefers-reduced-motion`。
 - 性能：毛玻璃/材质在 Windows 的合成开销、包体增量。

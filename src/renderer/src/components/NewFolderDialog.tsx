@@ -85,10 +85,10 @@ export function NewFolderDialog({
           )}
         </form>
         <div className="flex shrink-0 items-center justify-end gap-2 border-t border-table-line px-4 py-3">
-          <Button type="button" variant="secondary" size="lg" disabled={busy} onClick={onClose}>
+          <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>
             取消
           </Button>
-          <Button type="button" size="lg" disabled={busy || !name.trim()} onClick={() => void submit()}>
+          <Button type="button" disabled={busy || !name.trim()} onClick={() => void submit()}>
             {busy ? <CircleNotch className="size-3.5 animate-spin" /> : null}
             新建
           </Button>

@@ -277,14 +277,13 @@ export function ArchiveDialog({
             <Button
               type="button"
               variant="outline"
-              size="lg"
               disabled={running || loading || candidateCount === 0}
               onClick={() => setConfirming(true)}
             >
               {running ? <CircleNotch className="size-3.5 animate-spin" /> : null}
               立即归档
             </Button>
-            <Button type="button" size="lg" onClick={() => void save()} disabled={saving || running}>
+            <Button type="button" onClick={() => void save()} disabled={saving || running}>
               {saving ? <CircleNotch className="size-3.5 animate-spin" /> : null}
               保存
             </Button>
@@ -303,13 +302,12 @@ export function ArchiveDialog({
                 </DialogDescription>
               </div>
               <div className="flex shrink-0 items-center justify-end gap-2 border-t border-table-line px-4 py-3">
-                <Button type="button" variant="secondary" size="lg" disabled={running} onClick={() => setConfirming(false)}>
+                <Button type="button" variant="secondary" disabled={running} onClick={() => setConfirming(false)}>
                   取消
                 </Button>
                 <Button
                   type="button"
                   variant="destructive"
-                  size="lg"
                   disabled={running}
                   onClick={() => void runNow()}
                 >

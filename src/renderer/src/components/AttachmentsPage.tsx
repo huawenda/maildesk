@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useRef } from "react"
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 import type { CSSProperties, ReactNode } from "react"
 import { useVirtualizer } from "@tanstack/react-virtual"
 import {
-  ArrowsClockwise,
   ArrowSquareOut,
   CaretDown,
   CaretUp,
@@ -13,16 +12,15 @@ import {
   FileText,
   FileXls,
   FolderOpen,
-  MagnifyingGlass,
   Paperclip,
   X
 } from "@phosphor-icons/react"
 import type { Account, AttachmentListItem, AttachmentStateEvent } from "@shared/types"
 import { OverlayScrollbar } from "@/components/OverlayScrollbar"
 import { Tip } from "@/components/ui/tooltip"
-import { Input } from "@/components/ui/input"
+import { SearchField } from "@/components/ui/search-field"
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
   ContextMenu,
   ContextMenuContent,
@@ -139,6 +137,8 @@ export function AttachmentsPage({
   } = useAttachments()
 
   const scrollRef = useRef<HTMLDivElement>(null)
+  // 行选中：单击选中，蓝底白字（对齐 Cupertino Table 的 selected 行）；双击仍打开所属邮件
+  const [selectedId, setSelectedId] = useState<string | null>(null)
   // 页签隐藏（display:none）后浏览器的 scrollTop 会变成 0，用 ref 自己记住；
   // programmatic 用来区分「还原滚动」触发的 scroll 与用户滚动，别把还原过程写回 0。
   const savedScroll = useRef(0)
@@ -243,16 +243,6 @@ export function AttachmentsPage({
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-card">
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-table-line px-4">
-        <div className="relative">
-          <MagnifyingGlass className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="搜索文件名 / 主题 / 发件人"
-            aria-label="搜索附件"
-            className="h-8 w-[240px] pl-7 text-[12.5px]"
-          />
-        </div>
         <Select
           value={folderId || "all"}
           items={folderItems}
@@ -293,19 +283,19 @@ export function AttachmentsPage({
             ) : null}
           </SelectContent>
         </Select>
-        <ToggleGroup
-          value={[status]}
-          onValueChange={(value) => value[0] && setFilter({ status: value[0] as typeof status })}
-          aria-label="附件状态"
-          size="sm"
-          className="gap-0.5 rounded-md bg-foreground/[0.05] p-0.5"
+        <Tabs
+          value={status}
+          onValueChange={(value) => value && setFilter({ status: value as typeof status })}
+          className="contents"
         >
-          {STATUS_ITEMS.map((item) => (
-            <ToggleGroupItem key={item.value} value={item.value}>
-              {item.label}
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
+          <TabsList aria-label="附件状态">
+            {STATUS_ITEMS.map((item) => (
+              <TabsTrigger key={item.value} value={item.value}>
+                {item.label}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
         {accounts.length > 1 ? (
           <Select value={accountId || "all"} items={accountItems} onValueChange={(value) => setFilter({ accountId: value && value !== "all" ? value : "" })}>
             <SelectTrigger size="sm" className="h-8 w-[180px] text-[12.5px]" aria-label="按账户筛选">
@@ -321,22 +311,19 @@ export function AttachmentsPage({
             </SelectContent>
           </Select>
         ) : null}
-        <span className="ml-auto text-[12px] tabular-nums text-muted-foreground">共 {total} 个附件</span>
-        <Tip label="刷新">
-          <button
-            type="button"
-            onClick={refresh}
-            aria-label="刷新"
-            className="flex size-7 items-center justify-center rounded-mac-control text-mac-label-secondary transition-colors hover:bg-mac-fill-secondary hover:text-mac-label"
-          >
-            <ArrowsClockwise className={cn("size-3.5", loading && "animate-spin")} />
-          </button>
-        </Tip>
+        <SearchField
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="搜索文件名 / 主题 / 发件人"
+          aria-label="搜索附件"
+          size="lg"
+          className="ml-auto w-[240px]"
+        />
       </div>
 
       <div
         className={cn(
-          "flex h-7 shrink-0 items-center border-b border-table-line bg-card text-mac-caption text-mac-label-secondary",
+          "flex h-7 shrink-0 items-center border-b border-mac-grid bg-card text-mac-subheadline text-mac-label-secondary",
           GRID
         )}
       >
@@ -357,7 +344,7 @@ export function AttachmentsPage({
           type="button"
           onClick={() => toggleSort("size")}
           className={cn(
-            "flex items-center gap-1 text-left transition-colors hover:text-mac-label",
+            "flex items-center justify-end gap-1 text-right transition-colors hover:text-mac-label",
             sort === "size" && "font-medium text-mac-label"
           )}
         >
@@ -452,7 +439,10 @@ export function AttachmentsPage({
                   item={item}
                   status={statusOf(item, live)}
                   progress={progress[item.id]}
+                  selected={selectedId === item.id}
+                  first={virtualRow.index === 0}
                   last={virtualRow.index === items.length - 1}
+                  onSelect={() => setSelectedId(item.id)}
                   onDownload={download}
                   onOpen={open}
                   onLocate={locate}
@@ -488,7 +478,10 @@ function AttachmentRow({
   item,
   status,
   progress,
+  selected = false,
+  first = false,
   last = false,
+  onSelect,
   onDownload,
   onOpen,
   onLocate,
@@ -498,8 +491,11 @@ function AttachmentRow({
   item: AttachmentListItem
   status: RowStatus
   progress?: AttachmentProgressView
-  /** 最后一行不再画底线，交给底部状态栏的 border-t（否则两条 1px 线贴在一起变双线） */
+  selected?: boolean
+  /** 第一行 / 最后一行：高亮条与表头、底栏的间距补成和行间距一致（行间是 2+2=4px） */
+  first?: boolean
   last?: boolean
+  onSelect: () => void
   onDownload: (item: AttachmentListItem) => void
   onOpen: (item: AttachmentListItem) => void
   onLocate: (item: AttachmentListItem, action: "reveal" | "copy") => void
@@ -521,15 +517,30 @@ function AttachmentRow({
       aria-label={`${item.filename ?? "附件"}，回车打开所属邮件`}
       onKeyDown={(event) => {
         if (event.target !== event.currentTarget) return
-        if (event.key === "Enter" || event.key === " ") {
+        if (event.key === "Enter") {
           event.preventDefault()
           onOpenMessage(item.messageId)
+        } else if (event.key === " ") {
+          event.preventDefault()
+          onSelect()
         }
       }}
+      onClick={onSelect}
       className={cn(
         GRID,
-        "group h-11 cursor-default border-b border-row-line text-mac-body outline-none hover:bg-row-hover focus-visible:mac-focus-ring",
-        last && "border-b-0"
+        "group relative isolate h-11 cursor-default text-mac-body outline-none focus-visible:mac-focus-ring",
+        // hover / 选中的底色画在圆角伪元素上（对齐 Cupertino Table 的 5px 圆角高亮条），不影响文字
+        "before:pointer-events-none before:absolute before:inset-x-1.5 before:-z-10 before:rounded-[5px] before:opacity-0 before:transition-opacity before:duration-100",
+        first && last
+          ? "before:top-1 before:bottom-1"
+          : first
+            ? "before:top-1 before:bottom-0.5"
+            : last
+              ? "before:top-0.5 before:bottom-1"
+              : "before:inset-y-0.5",
+        selected
+          ? "before:bg-mac-selection before:opacity-100 [&_*]:text-white!"
+          : "before:bg-mac-content-alternate hover:before:opacity-100"
       )}
       style={style}
       onDoubleClick={() => onOpenMessage(item.messageId)}
@@ -540,7 +551,7 @@ function AttachmentRow({
           {item.filename ?? "附件"}
         </span>
       </div>
-      <span className="tabular-nums text-mac-label-secondary">{formatSize(item.size ?? 0)}</span>
+      <span className="text-right tabular-nums text-mac-label-secondary">{formatSize(item.size ?? 0)}</span>
       <div className="flex min-w-0 flex-col gap-1">
         <div className="flex items-center gap-1.5">
           {downloaded ? (

@@ -46,10 +46,10 @@ export function PurgeDialog({
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <Button variant="secondary" size="lg" disabled={busy} onClick={onCancel}>
+          <Button variant="secondary" disabled={busy} onClick={onCancel}>
             取消
           </Button>
-          <Button variant="destructive" size="lg" disabled={busy} onClick={onConfirm}>
+          <Button variant="destructive" disabled={busy} onClick={onConfirm}>
             {busy ? <CircleNotch className="size-3.5 animate-spin" /> : null}
             永久删除{target && target.count > 0 ? ` ${target.count} 封` : ""}
           </Button>

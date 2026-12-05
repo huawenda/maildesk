@@ -80,7 +80,7 @@
   --success: #127a4e;
   /* 警告态：证书不受信、部分检查失败这类「能用但要注意」的状态 */
   --warning: #9a6700;
-  --border: #dadee4;
+  --border: #d9d9d9;
   --table-line: #e9ebef;
   --row-line: #e9ebef;
   /* 已读行的实色文字阶梯（不用透明度：叠在 hover / 选中底色上颜色才可控） */
@@ -124,6 +124,12 @@
 }
 
   --radius: 10px;
+}
+
+/* 标题栏与侧栏（`mac-material-sidebar`）对齐 main 分支「黑白」主题的外壳色；
+   仅浅色生效，深色沿用 macos.css 的 `.dark` 取值（2026-12-07 用户要求）。 */
+:root:not([data-theme="graphite"]) {
+  --mac-sidebar: #fafafa;
 }
 
 /* 深色（P5 收口，2026-12-06）：内容区对齐 macOS。
@@ -314,43 +320,7 @@
   }
 }
 
-/* 右侧抽屉（发件人邮件列表）的出入场：只动 transform / opacity，120–160ms */
-@keyframes maildesk-drawer-in {
-  from {
-    transform: translateX(16px);
-    opacity: 0;
-  }
-  to {
-    transform: translateX(0);
-    opacity: 1;
-  }
-}
-
-@keyframes maildesk-drawer-out {
-  from {
-    transform: translateX(0);
-    opacity: 1;
-  }
-  to {
-    transform: translateX(16px);
-    opacity: 0;
-  }
-}
-
-.drawer-in {
-  animation: maildesk-drawer-in 160ms ease-out;
-}
-
-.drawer-out {
-  animation: maildesk-drawer-out 120ms ease-in forwards;
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .drawer-in,
-  .drawer-out {
-    animation: none;
-  }
-
   /* Cupertino 的弹层/菜单动画与组件过渡统一降级（2026-12-06 P5 无障碍审计） */
   *,
   *::before,

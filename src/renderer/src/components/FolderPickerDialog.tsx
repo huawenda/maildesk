@@ -166,20 +166,12 @@ export function FolderPickerDialog({ open, onOpenChange, accountId, onSaved }: F
               className="h-8 pl-8"
             />
           </div>
-          <button
-            type="button"
-            onClick={() => selectAll(true)}
-            className="h-8 shrink-0 rounded-lg px-2.5 text-[12px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-          >
+          <Button type="button" variant="ghost" onClick={() => selectAll(true)} className="shrink-0">
             全选
-          </button>
-          <button
-            type="button"
-            onClick={() => selectAll(false)}
-            className="h-8 shrink-0 rounded-lg px-2.5 text-[12px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-          >
+          </Button>
+          <Button type="button" variant="ghost" onClick={() => selectAll(false)} className="shrink-0">
             全不选
-          </button>
+          </Button>
         </div>
 
         <div ref={listRef} className="scrollbar-overlay min-h-[260px] flex-1 space-y-0.5 overflow-y-auto px-2 py-2">
@@ -250,12 +242,11 @@ export function FolderPickerDialog({ open, onOpenChange, accountId, onSaved }: F
             {note ?? `已选 ${selected.size} 个文件夹`}
           </span>
           <div className="flex shrink-0 items-center gap-2">
-            <Button type="button" variant="secondary" size="lg" onClick={() => onOpenChange(false)}>
+            <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
               取消
             </Button>
             <Button
               type="button"
-              size="lg"
               onClick={() => void save()}
               disabled={saving || loading || !accountId}
             >

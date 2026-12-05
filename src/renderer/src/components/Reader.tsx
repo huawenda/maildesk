@@ -22,6 +22,7 @@ import { HtmlBody } from "@/components/HtmlBody"
 import { MessageContextMenu } from "@/components/MessageContextMenu"
 import { OverlayScrollbar } from "@/components/OverlayScrollbar"
 import { Tip } from "@/components/ui/tooltip"
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
 import { ipcErrorMessage, mail } from "@/lib/ipc"
 import { summaryToMessage } from "@/lib/live"
 import { avatarColor, formatFullTime, formatSize, initials } from "@/lib/format"
@@ -198,8 +199,6 @@ export function Reader({
   const [senderOpen, setSenderOpen] = useState(false)
   /** 抽屉当前展示的发件地址：点了同一位发件人的其他邮件时保持展开 */
   const [senderAddress, setSenderAddress] = useState("")
-  // 退场动画期间保持挂载，动画结束（130ms）后再卸载
-  const [senderClosing, setSenderClosing] = useState(false)
   const [senderBusy, setSenderBusy] = useState(false)
   const [senderMessages, setSenderMessages] = useState<Message[]>([])
   const senderListRef = useRef<HTMLDivElement>(null)
@@ -212,16 +211,6 @@ export function Reader({
   const [preview, setPreview] = useState<{ attachment: Attachment; name: string; dataUrl: string } | null>(null)
   const [previewBusy, setPreviewBusy] = useState(false)
   const [previewError, setPreviewError] = useState<string | null>(null)
-
-  /** 关闭抽屉：先播 120ms 退场动画再卸载；重复调用无副作用 */
-  const closeSenderDrawer = () => {
-    if (senderClosing) return
-    setSenderClosing(true)
-    window.setTimeout(() => {
-      setSenderOpen(false)
-      setSenderClosing(false)
-    }, 120)
-  }
 
   // 订阅主进程的附件下载状态/进度：chips 与下载浮层、附件管理页共用同一套状态
   useEffect(() => {
@@ -276,16 +265,7 @@ export function Reader({
     }
   }, [])
 
-  // 抽屉：Esc 收起；换一封邮件（尤其换了发件人）时直接收起，避免看到上一位发件人的列表
-  useEffect(() => {
-    if (!senderOpen) return
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") closeSenderDrawer()
-    }
-    window.addEventListener("keydown", onKey)
-    return () => window.removeEventListener("keydown", onKey)
-  }, [senderOpen, senderClosing])
-
+  // 抽屉：换一封邮件（尤其换了发件人）时直接收起，避免看到上一位发件人的列表
   useEffect(() => {
     if (!senderOpen) return
     // 切文件夹时 items 还没回来、message 会短暂为 null：这时不要收起，避免抽屉闪一下
@@ -294,7 +274,6 @@ export function Reader({
     const address = (message.fromEmail ?? "").toLowerCase()
     if (address === senderAddress) return
     setSenderOpen(false)
-    setSenderClosing(false)
   }, [message, senderOpen, senderAddress])
 
   // 抽屉里点开另一封后，把当前这封滚进可视区
@@ -407,7 +386,6 @@ export function Reader({
   /** 抽屉：按发件地址跨文件夹拉这个人的全部邮件（复用搜索的 from 范围，再按地址精确过滤） */
   async function openSenderDrawer() {
     if (!message) return
-    setSenderClosing(false)
     setSenderOpen(true)
     setSenderBusy(true)
     const address = (message.fromEmail || "").toLowerCase()
@@ -759,84 +737,72 @@ export function Reader({
         />
       </ContextMenu>
 
-      {senderOpen ? (
-        <>
-          {/* 点抽屉外的任意位置收起（不加暗色，阅读区仍可见） */}
-          <div
-            className="fixed inset-0 z-10"
-            onMouseDown={() => closeSenderDrawer()}
-            aria-hidden="true"
-          />
-          <aside
-            className={cn(
-              "absolute inset-y-0 right-0 z-20 flex w-[320px] max-w-full flex-col bg-mac-content shadow-mac-popover",
-              senderClosing ? "drawer-out" : "drawer-in"
-            )}
-          >
-            <div className="flex h-14 shrink-0 items-center gap-3 border-b border-mac-grid px-4">
-              <span
-                className="flex size-7 shrink-0 items-center justify-center rounded-full text-[11.5px] font-semibold text-white"
-                style={{ backgroundColor: avatarColor(message.fromName || message.fromEmail) }}
-              >
-                {initials(message.fromName || message.fromEmail)}
-              </span>
-              <div className="min-w-0">
-                <div className="truncate text-[12.5px] font-medium">
-                  {message.fromName || message.fromEmail}
-                </div>
-                <div className="truncate text-[11.5px] text-mac-label-secondary">{message.fromEmail}</div>
+      <Sheet open={senderOpen} onOpenChange={(open) => { if (!open) setSenderOpen(false) }}>
+        <SheetContent side="right" className="top-[41px]!">
+          <SheetTitle className="sr-only">该发件人的全部邮件</SheetTitle>
+          <div className="flex h-14 shrink-0 items-center gap-3 border-b border-mac-grid px-4">
+            <span
+              className="flex size-7 shrink-0 items-center justify-center rounded-full text-[11.5px] font-semibold text-white"
+              style={{ backgroundColor: avatarColor(message.fromName || message.fromEmail) }}
+            >
+              {initials(message.fromName || message.fromEmail)}
+            </span>
+            <div className="min-w-0">
+              <div className="truncate text-[12.5px] font-medium">
+                {message.fromName || message.fromEmail}
               </div>
-              <span className="ml-auto shrink-0 text-[11.5px] tabular-nums text-mac-label-secondary">
-                {senderBusy ? "…" : `${senderMessages.length} 封`}
-              </span>
+              <div className="truncate text-[11.5px] text-mac-label-secondary">{message.fromEmail}</div>
             </div>
-            <div ref={senderListRef} className="scrollbar-overlay flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-1.5">
-              {senderBusy ? (
-                <div className="flex items-center justify-center gap-2 py-8 text-[12px] text-muted-foreground">
-                  <CircleNotch className="size-3.5 animate-spin" /> 正在查找…
-                </div>
-              ) : senderMessages.length === 0 ? (
-                <div className="px-3 py-8 text-center text-[12px] text-muted-foreground">没有找到其他邮件</div>
-              ) : (
-                senderMessages.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    data-current={item.id === message.id ? "true" : undefined}
-                    onClick={() => onNavigate(item)}
-                    className={cn(
-                      "flex w-full flex-col gap-1 rounded-mac-item px-3 py-2 text-left transition-colors",
-                      item.id === message.id ? "bg-row-selected" : "hover:bg-row-hover"
-                    )}
-                  >
-                    <div className="flex items-center gap-2">
-                      {item.unread ? <span className="size-1.5 shrink-0 rounded-full bg-primary" /> : null}
-                      <span
-                        className={cn(
-                          "truncate text-[12.5px]",
-                          item.unread ? "font-semibold text-foreground" : "font-medium text-ink-read"
-                        )}
-                      >
-                        {item.subject || "（无主题）"}
-                      </span>
-                    </div>
-                    {/* 抽屉里不再显示正文摘要，改为完整时间（yyyy年M月d日 周X HH:mm）；已读整行压暗一档，与列表一致 */}
-                    <div
+            <span className="ml-auto shrink-0 text-[11.5px] tabular-nums text-mac-label-secondary">
+              {senderBusy ? "…" : `${senderMessages.length} 封`}
+            </span>
+          </div>
+          <div ref={senderListRef} className="scrollbar-overlay flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-1.5">
+            {senderBusy ? (
+              <div className="flex items-center justify-center gap-2 py-8 text-[12px] text-muted-foreground">
+                <CircleNotch className="size-3.5 animate-spin" /> 正在查找…
+              </div>
+            ) : senderMessages.length === 0 ? (
+              <div className="px-3 py-8 text-center text-[12px] text-muted-foreground">没有找到其他邮件</div>
+            ) : (
+              senderMessages.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  data-current={item.id === message.id ? "true" : undefined}
+                  onClick={() => onNavigate(item)}
+                  className={cn(
+                    "flex w-full flex-col gap-1 rounded-mac-item px-3 py-2 text-left transition-colors",
+                    item.id === message.id ? "bg-row-selected" : "hover:bg-row-hover"
+                  )}
+                >
+                  <div className="flex items-center gap-2">
+                    {item.unread ? <span className="size-1.5 shrink-0 rounded-full bg-primary" /> : null}
+                    <span
                       className={cn(
-                        "text-[11px] tabular-nums",
-                        item.unread ? "text-muted-foreground" : "text-ink-faint"
+                        "truncate text-[12.5px]",
+                        item.unread ? "font-semibold text-foreground" : "font-medium text-ink-read"
                       )}
                     >
-                      {formatFullTime(item.date)}
-                    </div>
-                  </button>
-                ))
-              )}
-            </div>
-              <OverlayScrollbar target={senderListRef} />
-          </aside>
-        </>
-      ) : null}
+                      {item.subject || "（无主题）"}
+                    </span>
+                  </div>
+                  {/* 抽屉里不再显示正文摘要，改为完整时间（yyyy年M月d日 周X HH:mm）；已读整行压暗一档，与列表一致 */}
+                  <div
+                    className={cn(
+                      "text-[11px] tabular-nums",
+                      item.unread ? "text-muted-foreground" : "text-ink-faint"
+                    )}
+                  >
+                    {formatFullTime(item.date)}
+                  </div>
+                </button>
+              ))
+            )}
+          </div>
+          <OverlayScrollbar target={senderListRef} />
+        </SheetContent>
+      </Sheet>
 
       {previewOpen ? (
         <div

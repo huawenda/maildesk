@@ -38,10 +38,10 @@ export function DeleteAccountDialog({
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <Button variant="secondary" size="lg" disabled={busy} onClick={onCancel}>
+          <Button variant="secondary" disabled={busy} onClick={onCancel}>
             取消
           </Button>
-          <Button variant="destructive" size="lg" disabled={busy} onClick={onConfirm}>
+          <Button variant="destructive" disabled={busy} onClick={onConfirm}>
             {busy ? <CircleNotch className="size-3.5 animate-spin" /> : null}
             删除账户
           </Button>

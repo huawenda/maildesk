@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import { SidebarSimple, Rows, ListDashes, ArrowsClockwise, Warning, Moon, Sun } from "@phosphor-icons/react"
 import type { Density } from "@/App"
 import type { Account, ThemeName } from "@shared/types"
@@ -17,10 +17,10 @@ const CONTROL =
   "data-[popup-open]:bg-mac-fill-secondary data-[popup-open]:text-mac-label"
 
 const ICON_BUTTON = cn(CONTROL, "size-7 rounded-mac-control")
-const WINDOW_BUTTON = cn(CONTROL, "h-9 w-[46px]")
+const WINDOW_BUTTON = cn(CONTROL, "h-10 w-[46px]")
 // 关闭键单独写，不能复用带 hover:bg 的基类，否则两个 hover 背景会按 CSS 顺序打架。
 const CLOSE_BUTTON = cn(
-  "flex h-9 w-[46px] items-center justify-center text-muted-foreground transition-colors duration-[120ms]",
+  "flex h-10 w-[46px] items-center justify-center text-muted-foreground transition-colors duration-[120ms]",
   "hover:bg-close-hover hover:text-white [-webkit-app-region:no-drag]"
 )
 
@@ -85,6 +85,8 @@ interface TitleBarProps {
   syncError?: boolean
   syncHint?: string
   onOpenSyncStatus?: () => void
+  /** 文档页签：合并进标题栏时由 App 传入 */
+  tabsSlot?: ReactNode
 }
 
 export function TitleBar({
@@ -112,7 +114,8 @@ export function TitleBar({
   syncing = false,
   syncError = false,
   syncHint,
-  onOpenSyncStatus
+  onOpenSyncStatus,
+  tabsSlot
 }: TitleBarProps) {
   const [maximized, setMaximized] = useState(false)
   // 标题栏里任何浮层（☰ 账户、搜索范围）开着时，整条标题栏临时退出拖动区：
@@ -126,27 +129,36 @@ export function TitleBar({
   return (
     <div
       className={cn(
-        "relative flex h-9 shrink-0",
+        "relative flex h-10 shrink-0",
         openLayer ? "[-webkit-app-region:no-drag]" : "[-webkit-app-region:drag]"
       )}
     >
-      {/* macOS 里侧栏一直顶到标题栏：左段与侧栏同一层材质，右段才是工具栏。
-          两块都是绝对定位、互不叠加，避免侧栏材质再被标题栏材质二次叠色。 */}
+      {/* 整条标题栏与侧栏同色：左段跟侧栏宽度、右段补满，两块都用侧栏材质。
+          两块都是绝对定位、互不叠加，避免材质二次叠色。 */}
       <div
         aria-hidden
         className={cn(
-          "mac-material-sidebar pointer-events-none absolute inset-y-0 left-0 z-0 transition-[width] duration-200 motion-reduce:transition-none",
+          "mac-material-sidebar pointer-events-none absolute inset-y-0 left-0 z-0 transition-[width] duration-200 ease-out motion-reduce:transition-none",
           collapsed ? "w-0" : "w-[220px]"
         )}
       />
       <div
         aria-hidden
         className={cn(
-          "mac-material-titlebar pointer-events-none absolute inset-y-0 right-0 z-0 transition-[left] duration-200 motion-reduce:transition-none",
+          "mac-material-sidebar pointer-events-none absolute inset-y-0 right-0 z-0 transition-[left] duration-200 ease-out motion-reduce:transition-none",
           collapsed ? "left-0" : "left-[220px]"
         )}
       />
-      <div className="relative z-10 flex flex-1 items-center gap-1 pl-2">
+      <div className="relative z-10 flex flex-1 items-center gap-1">
+        {/* 左侧控件容器：展开侧栏时宽度锁到侧栏宽度，让后面的文档页签与列表左边缘对齐。
+            宽度用固定值（展开 216 / 收起 100）而不是 auto，才能和画布 gap 一起做 200ms 过渡，
+            否则收起瞬间页签会被硬拽到左边。 */}
+        <div
+          className={cn(
+            "flex shrink-0 items-center gap-1 pl-2 transition-[width] duration-200 ease-out motion-reduce:transition-none",
+            collapsed ? "w-[100px]" : "w-[216px]"
+          )}
+        >
         {/* 左上角照 OpenCode：☰ 菜单（账户切换与账户管理都收在里面）+ 侧栏开关 */}
         <AccountMenu
           accounts={accounts}
@@ -185,9 +197,10 @@ export function TitleBar({
             {density === "compact" ? <Rows className="size-4" /> : <ListDashes className="size-4" />}
           </button>
         </Tip>
+        </div>
 
-        {/* 中间常驻搜索胶囊：相对整条标题栏居中（不是相对剩余空间），其余空间仍是拖动区 */}
-        <div className="h-full flex-1" />
+        {/* 文档页签占用中间剩余空间；搜索胶囊移到它右侧 */}
+        <div className="flex h-full min-w-0 flex-1 items-center overflow-hidden">{tabsSlot}</div>
         <TitleBarSearch
           query={searchQuery}
           onQueryChange={onSearchQueryChange}

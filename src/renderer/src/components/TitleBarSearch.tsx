@@ -50,8 +50,8 @@ export function TitleBarSearch({
   }, [focusToken])
 
   return (
-    <div className="pointer-events-auto absolute left-1/2 top-1/2 w-[min(420px,calc(100vw-420px))] -translate-x-1/2 -translate-y-1/2 [-webkit-app-region:no-drag]">
-      <div className="mac-glass flex h-6 items-center rounded-full pr-1.5">
+    <div className="pointer-events-auto relative w-[240px] shrink-0 [-webkit-app-region:no-drag]">
+      <div className="flex h-6 items-center rounded-full border border-mac-border bg-card pr-1.5">
         <MagnifyingGlass className="ml-2.5 size-2.5 shrink-0 text-mac-label-secondary" />
 
         <DropdownMenu onOpenChange={onOpenChange}>

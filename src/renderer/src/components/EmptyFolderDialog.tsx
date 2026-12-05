@@ -47,12 +47,11 @@ export function EmptyFolderDialog({
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <Button variant="secondary" size="lg" disabled={busy} onClick={onCancel}>
+          <Button variant="secondary" disabled={busy} onClick={onCancel}>
             取消
           </Button>
           <Button
             variant="default"
-            size="lg"
             disabled={busy || !target || target.total === 0}
             onClick={onConfirm}
           >

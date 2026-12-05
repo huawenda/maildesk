@@ -27,12 +27,14 @@ export function DocumentTabs({
   tabs,
   active,
   onActivate,
-  onClose
+  onClose,
+  className
 }: {
   tabs: DocTab[]
   active: string
   onActivate: (id: string) => void
   onClose: (id: string) => void
+  className?: string
 }) {
   const stripRef = useRef<HTMLDivElement>(null)
   const activeRef = useRef<HTMLDivElement>(null)
@@ -87,7 +89,7 @@ export function DocumentTabs({
             if (tabs.length > 0) onActivate(tabs[tabs.length - 1].id)
           }
         }}
-        className="scrollbar-overlay flex h-11 shrink-0 items-center gap-1.5 overflow-x-auto border-b border-mac-separator px-2"
+        className={cn("scrollbar-overlay flex h-11 shrink-0 items-center gap-1.5 overflow-x-auto px-2", className)}
       >
         {tabs.map((tab) => {
           const isActive = tab.id === active
@@ -98,9 +100,10 @@ export function DocumentTabs({
               ref={isActive ? activeRef : undefined}
               role="presentation"
               className={cn(
-                "group relative flex h-7 w-[200px] shrink-0 items-center rounded-mac-item transition-colors",
+                "group relative flex h-7 w-[200px] shrink-0 items-center rounded-mac-item transition-colors [-webkit-app-region:no-drag]",
                 isActive
-                  ? "bg-mac-content shadow-[0_0_0_0.5px_var(--mac-border),0_2px_8px_rgb(0_0_0/0.08)]"
+                  ? // 描边用内描边：页签条是 overflow-x-auto，外描边会被裁掉，第一个页签的左框线就没了
+                    "bg-mac-content shadow-[inset_0_0_0_0.5px_var(--mac-border),0_2px_8px_rgb(0_0_0/0.08)]"
                   : "bg-mac-fill-quaternary hover:bg-mac-fill-tertiary"
               )}
             >

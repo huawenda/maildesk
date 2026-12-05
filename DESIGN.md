@@ -5,7 +5,7 @@ description: |
   Windows 单平台 IMAP 邮件客户端的浅色设计语言。骨架是"冷中性外壳 + 纯白悬浮画布"：
   标题栏与侧栏共用 `--background`（#F3F3F3，Win11 默认标题栏色），列表与阅读器是一整块 1px 描边、
   无阴影的白色画布（上边贴标题栏、左/右/下均贴窗口边缘，零边距；仅侧栏展开时左上角带 10px 圆角），靠明度差分层而不是靠描边堆叠。所有线条只有两档
-  （结构 #DADEE4 / 表格与行 #E9EBEF），hover 与选中全应用只有一套（#F2F4F7 / #E1F0FF）。
+  （结构 #D9D9D9 / 表格与行 #E9EBEF），hover 与选中全应用只有一套（#F2F4F7 / #E1F0FF）。
   唯一的彩色是主色 #0088FF，以及同步状态用的绿 #127A4E。浮层（菜单 / 弹窗 / 抽屉）是纯白 +
   两档软投影（elevation-menu / elevation-dialog）；画布本身无阴影，只在外圈有一根 1px `{colors.border}` 描边。
   没有深色主题，没有渐变，没有装饰性插画，动效只动 opacity / transform / width，120–200ms。
@@ -29,11 +29,11 @@ colors:
   destructive: "#c0362c"
   success: "#127a4e"           # 只给同步状态面板的「已同步」
   warning: "#9a6700"           # 诊断 / 降级提示的警告态
-  border: "#dadee4"            # 结构线：画布外框、浮层描边、控件边框
+  border: "#d9d9d9"            # 结构线：画布外框、浮层描边、控件边框
   table-line: "#e9ebef"        # 列表表格线、阅读器页头分隔、弹窗内部分隔
   row-line: "#e9ebef"          # 列表行之间的横向分割线（与 table-line 同值，2026-11-27 统一）
   row-hover: "#f2f4f7"         # 列表行 hover 底
-  row-selected: "#e1f0ff"      # 列表行选中底（浅蓝）
+  row-selected: "#e1f0ff"      # 侧栏 / 导航项选中底（浅蓝；邮件列表与附件页改用 mac-selection 蓝）
   ink-read: "#5f656d"          # 已读行的发件人 / 主题 / 日期 / 大小（实色）
   ink-faint: "#63696f"         # 已读行的摘要 / 时间（2026-12-03 从 #8b9199 压深到白底/选中底都 ≥4.5:1）
   dot-read: "#c3c8cf"          # 已读行的状态圆点（hover 提到 ink-faint）
@@ -210,14 +210,14 @@ components:
     height: "{spacing.row-compact}"
     fontSize: 12.5px
     hover: "full-bleed / 无圆角 / {colors.row-hover}"
-    selected: "full-bleed / 无圆角 / {colors.row-selected}"
+    selected: "full-bleed / 无圆角 / macOS 蓝（--mac-selection）+ 白字"
     divider: "1px {colors.row-line}，整行贯通"
   list-row-standard:
     height: "{spacing.row-standard}"
     fontSize: 14px
     fontWeight: "未读 600 / 已读 400"
     hover: "inset-x-4px / {rounded.lg} / {colors.row-hover}"
-    selected: "inset-x-4px / {rounded.lg} / {colors.row-selected}"
+    selected: "inset-x-4px / {rounded.lg} / macOS 蓝（--mac-selection）+ 白字"
     note: 无行分割线，靠 6px 行间距与底色区分
   list-group-header-compact:
     backgroundColor: "{colors.card}"
@@ -359,13 +359,13 @@ MailDesk 是一个 Windows 单平台的 IMAP 邮件客户端，设计目标是�
 - **统一约束**：所有主题只覆盖语义 token；新增主题必须满足 `docs/design-rules.md` 的「主题态可见性」（hover 与所在表面可见、选中与 hover 可分辨、同一元素不同时挂 hover 与选中）。主题入口只保留「浅色 / 深色」两项，历史主题 id 由 `normalizeTheme` 回落到这两组。
 - **邮件正文**：iframe 里的正文默认按源邮件版式渲染（可能是白底、彩色底或深色底）。深色主题下可打开 **「深色邮件正文」**（默认关闭）：逐元素覆盖浅色背景/边框与文字，**图片、背景图与视频保持原样**，不整页反色、不做滤镜；覆盖用的底色取 `{colors.card}`，与阅读器画布同色，不能写死更深/更浅的一档。这是唯一允许的正文深色化例外。
 
-交互色基本只有一套：列表/菜单/按钮的 hover `{colors.row-hover}`、选中 `{colors.row-selected}`；**侧栏文件夹项是唯一例外**——hover 用中性灰 `{colors.nav-hover}`（`#E9E9E9`，2026-11-27 用户要求：灰底上 `#F2F4F7` 既几乎看不出又偏蓝），选中仍取 `{colors.nav-selected}`（= row-selected）。标题栏里的图标键例外，用 `{colors.foreground}/10`。
+交互色基本只有一套：hover 用 `{colors.row-hover}`；**邮件列表与附件管理页的选中用 macOS 蓝（`--mac-selection`）+ 白字**，其余列表/导航项的选中仍取 `{colors.row-selected}`；**侧栏文件夹项是唯一例外**——hover 用中性灰 `{colors.nav-hover}`（`#E9E9E9`，2026-11-27 用户要求：灰底上 `#F2F4F7` 既几乎看不出又偏蓝），选中仍取 `{colors.nav-selected}`（= row-selected）。标题栏里的图标键例外，用 `{colors.foreground}/10`。
 
 **Key Characteristics:**
 - 两套主题：浅色（冷灰外壳 + 纯白画布）与深色（对齐 macOS，阅读器跟随主题）；邮件正文 iframe 始终按源邮件版式渲染，不做反色
 - 两档线条，禁止在 `border-border` 上套透明度分档
 - 已读/未读先靠字重（400/600），再用实色 ink 阶梯压暗（不用透明度）
-- 选中行文字不变白，只换底色
+- 邮件列表 / 附件页选中用 macOS 蓝底 + 白字；侧栏等导航项选中仍是浅蓝底、文字不变白
 - 动效只动 `opacity` / `transform` / `width`，120–200ms `ease-out`，绝不缩放
 - 阴影只属于浮层（弹窗 / 菜单 / 抽屉），画布和列表永远没有阴影
 
@@ -378,13 +378,13 @@ MailDesk 是一个 Windows 单平台的 IMAP 邮件客户端，设计目标是�
 - **Muted** `{colors.muted}` `#ECEEF1`：标准视图组头条底、附件 chip 底、分段控件以外的轻灰块；**输入框与下拉触发器不用它**（2026-12-04 起改用 `card` 白底 + `input` 边框，灰底会被当成禁用态）。
 
 ### 线条（两档，不可扩展）
-- **Border** `{colors.border}` `#DADEE4`：结构线。画布外框、浮层描边、控件边框、标题栏竖分隔、账户卡片轮廓。
+- **Border** `{colors.border}` `#D9D9D9`：结构线。画布外框、浮层描边、控件边框、标题栏竖分隔、账户卡片轮廓。
 - **Table line** `{colors.table-line}` `#E9EBEF`：列表内部所有表格线（列头上下的 `border-y`、列分隔、组头/行、列表↔阅读器分隔线），以及**弹窗内部的分隔线**（头部分隔、底部按钮条、设置左侧分栏、设置项之间、同步面板区块线）。
 - **Row line** `{colors.row-line}` `#E9EBEF`：仅列表行之间的横向分割线（紧凑视图，左右各内缩 8px）。
 
 ### 交互
 - **Row hover** `{colors.row-hover}` `#F2F4F7`：列表行 hover；同时是全局 `--accent`（菜单项、普通按钮 hover）。
-- **Row selected** `{colors.row-selected}` `#E1F0FF`：列表行选中（浅蓝）。选中行文字仍按已读/未读深浅，不变白。
+- **Row selected** `{colors.row-selected}` `#E1F0FF`：侧栏 / 设置左栏等导航项选中（浅蓝、文字不变白）。邮件列表与附件管理页的选中改用 macOS 蓝 `--mac-selection` + 白字。
 - **Nav hover / selected**：侧栏文件夹项 hover 用中性灰 `{colors.nav-hover}`，选中仍取 `{colors.nav-selected}`（= row-selected）；不再单独维护一套蓝。
 - **Titlebar hover**：`{colors.foreground}/10`，只给标题栏里的图标键（账户菜单、折叠、列表视图、下载、窗口三键）。
 
@@ -493,7 +493,7 @@ MailDesk 是一个 Windows 单平台的 IMAP 邮件客户端，设计目标是�
 - 不要在 `border-border` 上套 `/40` `/60` 分档，也不要用 `white/[0.0x]` 做叠层（浅色下等于没画）。
 - 不要给列表 `section` 加边框 / 阴影 / 圆角（会和画布叠成双份）；画布本身也不加阴影，除「侧栏展开时的左上角」外不加圆角。
 - 不要给弹窗加暗色遮罩或 blur（例外：首次无账户的强制添加流程用 `dimmed`）。
-- 不要把选中行文字改成白色，也不要给已读行加新的颜色（只调深浅：`ink-read` / `ink-faint` 两个 token）。
+- 邮件列表 / 附件页的选中行用 macOS 蓝底 + 白字；其余列表（侧栏、设置左栏）保持浅蓝底、文字不变白
 - 不要用透明度做已读压暗或线条分档（`foreground/65`、`border-border/60` 这类）——叠在 hover / 选中底色上会二次合成。
 - 不要让 `--row-hover` / `--accent` / `--muted` 等于所在浮层底色（深色主题里最容易犯），也不要让 hover 覆盖已选中项；否则 hover 与选中在弹窗里会直接消失。
 - 不要用 `transform: scale()` 或 `zoom` 去「适配」邮件正文（唯一例外：发件人行右侧一级图标组显式打开的 `fitWidth`，用 iframe `transform: scale` 等比缩小）。
@@ -519,7 +519,7 @@ MailDesk 是一个 Windows 单平台的 IMAP 邮件客户端，设计目标是�
 
 ```
 颜色：背景 #F3F3F3（标题栏/侧栏，Win11 标题栏色）、画布 #FFFFFF、浮面 #FFFFFF（靠 elevation-menu 投影浮起）
-线：结构 #DADEE4、表格与行 #E9EBEF —— 两档，不要用透明度分档
+线：结构 #D9D9D9、表格与行 #E9EBEF —— 两档，不要用透明度分档
 交互：列表/菜单 #F2F4F7 / #E1F0FF；侧栏 hover 用中性灰 #E9E9E9（选中同 #E1F0FF）；标题栏图标 hover foreground/10
 主色：#0088FF；危险 #C0362C；已读墨阶 #5F656D / #63696F / #C3C8CF
 圆角：6 / 8 / 10 / 16 / full；画布四角 10、上边贴标题栏

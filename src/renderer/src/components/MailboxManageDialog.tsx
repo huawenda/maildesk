@@ -255,14 +255,9 @@ export function MailboxManageDialog({
           <span className="min-w-0 flex-1 text-[11px] leading-relaxed text-muted-foreground">
             {note ?? ""}
           </span>
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={busy}
-            className="h-8 shrink-0 rounded-lg border border-border px-3 text-[12.5px] text-foreground transition-colors hover:bg-accent disabled:opacity-40"
-          >
+          <Button type="button" variant="secondary" onClick={onClose} disabled={busy}>
             关闭
-          </button>
+          </Button>
         </div>
 
         {pending ? (
@@ -277,13 +272,12 @@ export function MailboxManageDialog({
               </DialogDescription>
             </div>
             <div className="flex shrink-0 items-center justify-end gap-2 border-t border-table-line px-4 py-3">
-              <Button type="button" variant="secondary" size="lg" disabled={busy} onClick={() => setPending(null)}>
+              <Button type="button" variant="secondary" disabled={busy} onClick={() => setPending(null)}>
                 取消
               </Button>
               <Button
                 type="button"
                 variant="destructive"
-                size="lg"
                 disabled={busy}
                 onClick={() => void confirmDelete()}
               >

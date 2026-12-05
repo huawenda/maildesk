@@ -743,7 +743,7 @@ export function MessageList({
             {/* 吸顶组头条：高度 0 的 sticky 容器 + 绝对定位的实心条，不参与滚动高度 */}
             <div className="sticky top-0 z-10 h-0" aria-hidden={stickyGroup ? undefined : true}>
               {stickyGroup ? (
-                <div className={cn("absolute inset-x-0 top-0", !compact && "px-2")}>
+                <div className={cn("absolute inset-x-0 top-0 bg-card", !compact && "px-2")}>
                   <div className="h-6">
                     <GroupHeader
                       label={stickyGroup.label}
@@ -1244,7 +1244,9 @@ const MessageRow = memo(function MessageRow({
           // 行分隔线用伪元素，左右铺满到卡片左缘与右侧分隔线（2026-11-27 用户要求，与表头/组头的线对齐）；
           // hover / 选中底色同样铺满整行（2026-11-27 用户要求，不再内缩 + 圆角）
           "group isolate relative flex h-full w-full cursor-default select-none items-center text-left before:pointer-events-none before:absolute before:-z-10 before:inset-0 after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-px after:bg-row-line",
-          selected ? "before:bg-row-selected" : "hover:before:bg-row-hover"
+          selected
+            ? "before:bg-mac-selection [&_*]:text-white! [&_[data-dot]]:bg-white!"
+            : "hover:before:bg-row-hover"
         )}
       >
         {/* 读取状态与附件各占一列（Foxmail 口径），未读点与回形针不再挤在一个槽里。
@@ -1262,6 +1264,7 @@ const MessageRow = memo(function MessageRow({
             className="flex size-full items-center justify-center rounded-sm outline-none focus-visible:mac-focus-ring"
           >
             <span
+              data-dot
               className={cn(
                 "size-[9px] rounded-full transition-colors duration-[120ms]",
                 message.unread ? "bg-mac-accent" : "bg-dot-read hover:bg-ink-faint"
@@ -1348,7 +1351,9 @@ const MessageRow = memo(function MessageRow({
       onDoubleClick={() => onOpenTab?.(message.id)}
       className={cn(
         "group isolate relative flex h-full w-full cursor-default select-none items-center gap-3 pl-2 pr-3 text-left before:pointer-events-none before:absolute before:-z-10 before:inset-x-1 before:inset-y-[2px] before:rounded-lg",
-        selected ? "before:bg-row-selected" : "hover:before:bg-row-hover"
+        selected
+          ? "before:bg-mac-selection [&_*]:text-white! [&_[data-dot]]:bg-white!"
+          : "hover:before:bg-row-hover"
       )}
     >
       <span
@@ -1372,6 +1377,7 @@ const MessageRow = memo(function MessageRow({
           {/* 未读点占据行首槽位：有标记时由标记对齐文字列，名字随之后移 */}
           {message.unread ? (
             <span
+              data-dot
               className="size-1.5 shrink-0 rounded-full bg-primary"
             />
           ) : null}

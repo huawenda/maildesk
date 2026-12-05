@@ -162,10 +162,10 @@ export function TransferDialog({
         <div className="flex shrink-0 items-center justify-between gap-3 border-t border-table-line px-4 py-3">
           <span className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground">{note ?? ""}</span>
           <div className="flex shrink-0 items-center gap-2">
-            <Button type="button" variant="secondary" size="lg" disabled={busy} onClick={onClose}>
+            <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>
               取消
             </Button>
-            <Button type="button" size="lg" disabled={!canConfirm} onClick={() => void submit()}>
+            <Button type="button" disabled={!canConfirm} onClick={() => void submit()}>
               {busy ? <CircleNotch className="size-3.5 animate-spin" /> : null}
               {mode === "copy" ? "复制到这里" : targetIsLocal ? "归档到这里" : "移动到这里"}
             </Button>

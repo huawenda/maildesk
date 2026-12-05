@@ -1331,6 +1331,21 @@ export default function App() {
     />
   )
 
+  const docTabs = [
+    { id: "folder", label: folderTabLabel, title: folderTabLabel, closable: false, kind: "folder" as const },
+    ...tabs.tabs.map((tab) =>
+      tab.kind === "attachments"
+        ? { id: "attachments", label: "附件管理", title: "附件管理", closable: true, kind: "attachments" as const }
+        : {
+            id: tab.message.id,
+            label: tab.message.subject || "(无主题)",
+            title: tab.message.subject,
+            closable: true,
+            kind: "mail" as const
+          }
+    )
+  ]
+
   return (
     <div className="flex h-full flex-col overflow-hidden bg-background text-foreground">
       <TitleBar
@@ -1362,8 +1377,19 @@ export default function App() {
         onDensityChange={setDensity}
         theme={theme}
         onThemeChange={setTheme}
+        tabsSlot={
+          <DocumentTabs
+            tabs={docTabs}
+            active={tabs.activeId}
+            onActivate={activateTab}
+            onClose={closeTab}
+            className="h-full w-full shrink px-0"
+          />
+        }
       />
-      <div className="relative flex min-h-0 flex-1">
+      {/* 画布左上圆角的缺口会露出这一层的底色；它必须是侧栏色（--mac-sidebar），
+          否则露出来的是更暗的 --background，和标题栏 / 侧栏之间会出现一道色差。 */}
+      <div className="relative flex min-h-0 flex-1 bg-mac-sidebar">
         {/* 侧栏 = gap（只占位）+ 绝对定位面板（2026-11-27，对齐 shadcn Peek & Pin / OpenCode）：
             · peek 时 gap 保持 0、面板用 transform 滑入 → 画布一帧都不动；
             · 停靠/收起时动的是 gap 的宽度 → 画布右移/左移；
@@ -1456,42 +1482,18 @@ export default function App() {
             </>
           )}
         </div>
-        {/* 画布区（列表 + 阅读器）：白卡贴住窗口右、下、左三条边（2026-11-27 用户要求边距全部收成 0），
-            只保留 1px --border 勾边；侧栏展开时左上角保留圆角（贴着侧栏，圆角露背景不突兀），
-            收起时左边贴窗口，四角都取直角 */}
+        {/* 画布区（列表 + 阅读器）：文档页签已合并进标题栏，白卡从标题栏下方开始，
+            只保留 1px 上边框与左边框，侧栏展开时左上角保留圆角。 */}
         <div
           className={cn(
-            "mb-0 ml-0 mr-0 mt-0 flex min-w-0 flex-1 flex-col overflow-hidden border-t border-border bg-card",
-            // 展开态要有左边框把画布和侧栏分开（收起到贴窗口时不要，窗口边框本身就是边界）
-            !collapsed && "border-l border-border",
+            "flex min-w-0 flex-1 flex-col overflow-hidden border-t border-border bg-card",
+            // 展开态左边框把画布和侧栏分开（收起到贴窗口时不要，窗口边框本身就是边界）。
+            // 只加宽度、颜色沿用上面的 --border：`border-l border-border` 里的颜色会被 cn/tailwind-merge
+            // 视作边框色覆盖掉上边框的 --table-line，导致折叠后上框线突然变淡。
+            !collapsed && "border-l",
             collapsed ? "rounded-none" : "rounded-tl-lg"
           )}
         >
-          <DocumentTabs
-            tabs={[
-              { id: "folder", label: folderTabLabel, title: folderTabLabel, closable: false, kind: "folder" },
-              ...tabs.tabs.map((tab) =>
-                tab.kind === "attachments"
-                  ? {
-                      id: "attachments",
-                      label: "附件管理",
-                      title: "附件管理",
-                      closable: true,
-                      kind: "attachments" as const
-                    }
-                  : {
-                      id: tab.message.id,
-                      label: tab.message.subject || "(无主题)",
-                      title: tab.message.subject,
-                      closable: true,
-                      kind: "mail" as const
-                    }
-              )
-            ]}
-            active={tabs.activeId}
-            onActivate={activateTab}
-            onClose={closeTab}
-          />
           {attachmentsMounted ? (
             <div className={cn("flex min-h-0 flex-1 flex-col", !attachmentsActive && "hidden")}>
               <AttachmentsPage

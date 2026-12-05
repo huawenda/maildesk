@@ -206,30 +206,41 @@ export function AccountDialog({ open, onOpenChange, accounts, editingId, onChang
               </div>
             </div>
 
-            <div>
-              <Label>密码 / 授权码</Label>
-              <div className="relative">
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label>用户名（默认同邮箱）</Label>
                 <Input
-                  type={showPassword ? "text" : "password"}
-                  value={password}
-                  aria-label="密码或授权码"
-                  onChange={(event) => {
-                    setPassword(event.target.value)
-                    setTest({ kind: "idle" })
-                  }}
-                  placeholder={editingId ? "留空则不修改密码" : "使用 DPAPI 加密后单独存储"}
-                  autoComplete="new-password"
-                  className="pr-9"
+                  value={username}
+                  aria-label="用户名"
+                  onChange={(event) => setUsername(event.target.value)}
+                  placeholder={email || "用户名"}
                 />
-                <button
-                  type="button"
-                  aria-label={showPassword ? "隐藏密码" : "显示密码"}
-                  title={showPassword ? "隐藏密码" : "显示密码"}
-                  onClick={() => setShowPassword((value) => !value)}
-                  className="absolute right-1 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-mac-control text-mac-label-secondary transition-colors hover:bg-mac-fill-secondary hover:text-mac-label"
-                >
-                  {showPassword ? <EyeSlash className="size-4" /> : <Eye className="size-4" />}
-                </button>
+              </div>
+              <div>
+                <Label>密码 / 授权码</Label>
+                <div className="relative">
+                  <Input
+                    type={showPassword ? "text" : "password"}
+                    value={password}
+                    aria-label="密码或授权码"
+                    onChange={(event) => {
+                      setPassword(event.target.value)
+                      setTest({ kind: "idle" })
+                    }}
+                    placeholder={editingId ? "留空则不修改密码" : "使用 DPAPI 加密后单独存储"}
+                    autoComplete="new-password"
+                    className="pr-9"
+                  />
+                  <button
+                    type="button"
+                    aria-label={showPassword ? "隐藏密码" : "显示密码"}
+                    title={showPassword ? "隐藏密码" : "显示密码"}
+                    onClick={() => setShowPassword((value) => !value)}
+                    className="absolute right-1 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-mac-control text-mac-label-secondary transition-colors hover:bg-mac-fill-secondary hover:text-mac-label"
+                  >
+                    {showPassword ? <EyeSlash className="size-4" /> : <Eye className="size-4" />}
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -270,22 +281,12 @@ export function AccountDialog({ open, onOpenChange, accounts, editingId, onChang
                   </SelectContent>
                 </Select>
               </div>
-              <div>
-                <Label>用户名（默认同邮箱）</Label>
-                <Input
-                  value={username}
-                  aria-label="用户名"
-                  onChange={(event) => setUsername(event.target.value)}
-                  placeholder={email || "用户名"}
-                />
-              </div>
             </div>
 
             <div className="flex items-center gap-2">
               <Button
                 type="button"
                 variant="outline"
-                size="lg"
                 onClick={runTest}
                 disabled={test.kind === "testing" || !host || !port}
               >
@@ -314,13 +315,12 @@ export function AccountDialog({ open, onOpenChange, accounts, editingId, onChang
 
         <div className="flex shrink-0 items-center justify-end gap-2 border-t border-table-line px-4 py-3">
           {required ? null : (
-            <Button type="button" variant="secondary" size="lg" onClick={() => onOpenChange(false)}>
+            <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
               取消
             </Button>
           )}
           <Button
             type="button"
-            size="lg"
             onClick={save}
             disabled={saving || !email || !host || (!editingId && !password)}
           >

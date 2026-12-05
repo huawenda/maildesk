@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { CopySimple, FolderOpen, ArrowsClockwise } from "@phosphor-icons/react"
 import type { AccountSyncSnapshot, SyncEvent, SyncOverview, SyncState } from "@shared/types"
 import { OverlayScrollbar } from "@/components/OverlayScrollbar"
+import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { ipcErrorMessage, mail } from "@/lib/ipc"
 import { cn } from "@/lib/utils"
@@ -224,13 +225,14 @@ function AccountCard({
           </div>
         </div>
         {account.state === "error" || account.state === "disconnected" ? (
-          <button
+          <Button
             type="button"
+            variant="ghost"
             onClick={() => void mail.sync.reconnect(account.accountId).catch(() => undefined)}
-            className="flex h-6 shrink-0 items-center gap-1 rounded-md px-2 text-[11.5px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            className="shrink-0"
           >
             <ArrowsClockwise className="size-3" /> 重连
-          </button>
+          </Button>
         ) : null}
       </div>
 
@@ -519,23 +521,19 @@ export function SyncStatusDialog({ open, onOpenChange, events, folderLabel }: Sy
           <span className="text-mac-body font-semibold text-mac-label">同步状态</span>
           <span className="truncate text-mac-caption text-mac-label-secondary">{summary}</span>
           <div className="ml-auto flex shrink-0 items-center gap-1">
-            <button
-              type="button"
-              onClick={() => void copy()}
-              className="flex h-7 items-center gap-1 rounded-mac-control px-2 text-mac-subheadline text-mac-label-secondary transition-colors hover:bg-mac-fill-secondary hover:text-mac-label"
-            >
+            <Button type="button" variant="ghost" onClick={() => void copy()}>
               <CopySimple className="size-3" />
               {copied ? "已复制" : "复制诊断"}
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
+              variant="ghost"
               onClick={() => void mail.sync.now().catch(() => undefined)}
               disabled={busy}
-              className="flex h-7 items-center gap-1 rounded-mac-control px-2 text-mac-subheadline text-mac-label-secondary transition-colors hover:bg-mac-fill-secondary hover:text-mac-label disabled:cursor-default disabled:opacity-40"
             >
               <ArrowsClockwise className={cn("size-3", busy && "animate-spin text-mac-accent")} />
               立即同步
-            </button>
+            </Button>
           </div>
         </div>
 
@@ -593,13 +591,15 @@ export function SyncStatusDialog({ open, onOpenChange, events, folderLabel }: Sy
           <span className="truncate" title={logPath}>
             {logPath ? `日志 ${logPath}` : "日志路径读取中…"}
           </span>
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="sm"
             onClick={() => void mail.app.openLogFolder().catch(() => undefined)}
-            className="flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 transition-colors hover:bg-accent hover:text-foreground"
+            className="shrink-0"
           >
             <FolderOpen className="size-3" /> 打开目录
-          </button>
+          </Button>
           <span className="ml-auto shrink-0 tabular-nums">自动刷新 1s</span>
         </div>
       </DialogContent>

@@ -58,8 +58,6 @@ const PREFETCH_LIMITS: { value: string; label: string }[] = [
   { value: "10", label: "10 MB" },
   { value: "0", label: "无上限" }
 ]
-const SECONDARY_BUTTON =
-  "h-7 rounded-mac-control bg-mac-control px-3 text-mac-subheadline text-mac-label transition-colors hover:bg-mac-control-pressed"
 
 interface SettingsDialogProps {
   open: boolean
@@ -124,11 +122,20 @@ function Row({ label, hint, children }: { label: string; hint?: string; children
 }
 
 /** 一组设置：macOS 系统设置式的「小标题 + 圆角组」，行之间用 GroupedFormRow 自带的分隔线。 */
-function Section({ label, children }: { label: string; children: React.ReactNode }) {
+function Section({
+  label,
+  children,
+  className
+}: {
+  label: string
+  children: React.ReactNode
+  /** 追加到圆角组容器（例如需要各行等高的 `grid auto-rows-fr`） */
+  className?: string
+}) {
   return (
     <GroupedFormSection>
       <GroupedFormSectionTitle>{label}</GroupedFormSectionTitle>
-      <GroupedFormGroup>{children}</GroupedFormGroup>
+      <GroupedFormGroup className={className}>{children}</GroupedFormGroup>
     </GroupedFormSection>
   )
 }
@@ -257,14 +264,16 @@ export function SettingsDialog({
             <h2 className="text-[17px] font-semibold leading-6">
               {SECTIONS.find((s) => s.id === section)?.label}
             </h2>
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              size="icon"
               aria-label="关闭"
               onClick={onClose}
-              className="absolute right-4 top-4 flex size-7 items-center justify-center rounded-mac-control text-mac-label-secondary transition-colors hover:bg-mac-fill-secondary hover:text-mac-label"
+              className="absolute right-4 top-4"
             >
               <X className="size-4" />
-            </button>
+            </Button>
           </div>
 
           <div ref={bodyRef} className="scrollbar-overlay min-h-0 flex-1 overflow-y-auto px-6 pb-5 pt-3">
@@ -374,25 +383,27 @@ export function SettingsDialog({
                 <Section label="阅读">
                   <Row label="正文字号">
                     <div className="flex items-center gap-2">
-                      <button
+                      <Button
                         type="button"
+                        variant="secondary"
+                        size="icon"
                         aria-label="减小字号"
                         disabled={fontIndex === 0}
                         onClick={() => onFontSizeChange(FONT_SIZES[Math.max(0, fontIndex - 1)])}
-                        className="flex size-7 items-center justify-center rounded-mac-control bg-mac-control text-mac-label-secondary transition-colors hover:bg-mac-control-pressed hover:text-mac-label disabled:opacity-35"
                       >
                         <Minus className="size-3.5" />
-                      </button>
+                      </Button>
                       <span className="w-8 text-center text-mac-body tabular-nums">{fontSize}px</span>
-                      <button
+                      <Button
                         type="button"
+                        variant="secondary"
+                        size="icon"
                         aria-label="增大字号"
                         disabled={fontIndex === FONT_SIZES.length - 1}
                         onClick={() => onFontSizeChange(FONT_SIZES[Math.min(FONT_SIZES.length - 1, fontIndex + 1)])}
-                        className="flex size-7 items-center justify-center rounded-mac-control bg-mac-control text-mac-label-secondary transition-colors hover:bg-mac-control-pressed hover:text-mac-label disabled:opacity-35"
                       >
                         <Plus className="size-3.5" />
-                      </button>
+                      </Button>
                     </div>
                   </Row>
                   <Row label="默认显示远程图片" hint="关闭后，邮件里的外链图片先拦截，阅读时可手动放行">
@@ -417,7 +428,7 @@ export function SettingsDialog({
                     />
                   </Row>
                 </Section>
-                <Section label="系统">
+                <Section label="系统" className="grid auto-rows-fr">
                   <Row label="窗口圆角" hint="Windows 11 才有系统圆角；改动在下次启动窗口时生效">
                     <Switch
                       label="窗口圆角"
@@ -441,7 +452,7 @@ export function SettingsDialog({
                 {accounts.length === 0 ? (
                   <div className="flex flex-col items-center gap-3 py-8 text-mac-body text-mac-label-secondary">
                     <span>还没有配置账户</span>
-                    <Button type="button" size="lg" onClick={onAddAccount}>
+                    <Button type="button" onClick={onAddAccount}>
                       添加账户…
                     </Button>
                   </div>
@@ -474,7 +485,7 @@ export function SettingsDialog({
                   </div>
                 )}
                 {accounts.length > 0 ? (
-                  <Button type="button" variant="secondary" size="lg" className="mt-3" onClick={onAddAccount}>
+                  <Button type="button" variant="secondary" className="mt-3" onClick={onAddAccount}>
                     添加账户…
                   </Button>
                 ) : null}
@@ -485,9 +496,9 @@ export function SettingsDialog({
               <>
                 <Section label="同步">
                   <Row label="同步文件夹" hint="只同步勾选的文件夹，未勾选的不出现在侧栏">
-                    <button type="button" onClick={onOpenFolderPicker} className={SECONDARY_BUTTON}>
+                    <Button type="button" variant="secondary" onClick={onOpenFolderPicker}>
                       选择文件夹…
-                    </button>
+                    </Button>
                   </Row>
                 </Section>
                 <Section label="性能">
@@ -495,15 +506,15 @@ export function SettingsDialog({
                     label="高级同步参数"
                     hint="连接数、预下载范围与首屏封数；一般保持默认即可"
                   >
-                    <button
+                    <Button
                       type="button"
+                      variant="secondary"
                       onClick={() => setAdvancedOpen((open) => !open)}
                       aria-expanded={advancedOpen}
                       aria-controls="advanced-sync-params"
-                      className={SECONDARY_BUTTON}
                     >
                       {advancedOpen ? "收起" : "展开"}
-                    </button>
+                    </Button>
                   </Row>
                   {advancedOpen ? (
                     <div id="advanced-sync-params">
@@ -615,9 +626,9 @@ export function SettingsDialog({
                   >
                     <div className="flex items-center gap-3">
                       <span className="text-[12px] tabular-nums text-muted-foreground">{syncTimeLabel}</span>
-                      <button type="button" onClick={onOpenSyncStatus} className={SECONDARY_BUTTON}>
+                      <Button type="button" variant="secondary" onClick={onOpenSyncStatus}>
                         打开同步状态
-                      </button>
+                      </Button>
                     </div>
                   </Row>
                 </Section>
@@ -631,20 +642,12 @@ export function SettingsDialog({
                   版本 {version ?? "—"}
                 </div>
                 <div className="mt-4 flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={onOpenLogs}
-                    className="h-8 rounded-md bg-foreground/[0.05] px-3 text-[12.5px] text-foreground transition-colors hover:bg-foreground/[0.08]"
-                  >
+                  <Button type="button" variant="secondary" onClick={onOpenLogs}>
                     打开日志文件夹
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onOpenShortcuts}
-                    className="h-8 rounded-md bg-foreground/[0.05] px-3 text-[12.5px] text-foreground transition-colors hover:bg-foreground/[0.08]"
-                  >
+                  </Button>
+                  <Button type="button" variant="secondary" onClick={onOpenShortcuts}>
                     键盘快捷键…
-                  </button>
+                  </Button>
                 </div>
               </div>
             ) : null}

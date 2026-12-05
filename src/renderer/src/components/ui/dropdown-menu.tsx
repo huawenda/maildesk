@@ -1,5 +1,5 @@
 import * as React from "react"
-import { CheckIcon, ChevronRightIcon } from "lucide-react"
+import { CaretRight, Check } from "@phosphor-icons/react"
 import { Menu as MenuPrimitive } from "@base-ui/react/menu"
 import { cn } from "@/lib/utils"
 
@@ -129,7 +129,7 @@ function DropdownMenuCheckboxItem({
     >
       <span className="pointer-events-none absolute left-[11px] flex size-3 items-center justify-center">
         <MenuPrimitive.CheckboxItemIndicator>
-          <CheckIcon className="size-3" strokeWidth={3} />
+          <Check className="size-3" />
         </MenuPrimitive.CheckboxItemIndicator>
       </span>
       {children}
@@ -165,7 +165,7 @@ function DropdownMenuRadioItem({
     >
       <span className="pointer-events-none absolute left-[11px] flex size-3 items-center justify-center">
         <MenuPrimitive.RadioItemIndicator>
-          <CheckIcon className="size-3" strokeWidth={3} />
+          <Check className="size-3" />
         </MenuPrimitive.RadioItemIndicator>
       </span>
       {children}
@@ -235,7 +235,7 @@ function DropdownMenuSubTrigger({
       {...props}
     >
       {children}
-      <ChevronRightIcon className="ml-auto size-3" strokeWidth={2.5} />
+      <CaretRight className="ml-auto size-3" />
     </MenuPrimitive.SubmenuTrigger>
   )
 }

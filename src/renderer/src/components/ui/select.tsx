@@ -1,4 +1,4 @@
-import { CheckIcon, ChevronDownIcon, ChevronsUpDownIcon, ChevronUpIcon } from "lucide-react"
+import { CaretDown, CaretUp, CaretUpDown, Check } from "@phosphor-icons/react"
 import { Select as SelectPrimitive } from "@base-ui/react/select"
 import { cn } from "@/lib/utils"
 
@@ -50,13 +50,12 @@ function SelectTrigger({
               data-slot="select-chip"
               className="flex size-5 items-center justify-center rounded-full bg-mac-control text-mac-label"
             >
-              <ChevronsUpDownIcon className="size-3" strokeWidth={2.25} />
+              <CaretUpDown className="size-3" />
             </span>
           ) : (
             <span data-slot="select-chevrons" className="flex aspect-square h-full items-center justify-center">
-              <ChevronsUpDownIcon
+              <CaretUpDown
                 className="size-3 group-data-[size=sm]/select-trigger:size-2.5"
-                strokeWidth={2.5}
               />
             </span>
           )
@@ -129,7 +128,7 @@ function SelectItem({ className, children, ...props }: SelectPrimitive.Item.Prop
     >
       <span className="absolute left-[11px] flex size-3 items-center justify-center">
         <SelectPrimitive.ItemIndicator>
-          <CheckIcon className="size-3" strokeWidth={3} />
+          <Check className="size-3" />
         </SelectPrimitive.ItemIndicator>
       </span>
       <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
@@ -157,7 +156,7 @@ function SelectScrollUpButton({ className, ...props }: SelectPrimitive.ScrollUpA
       )}
       {...props}
     >
-      <ChevronUpIcon className="size-3" />
+      <CaretUp className="size-3" />
     </SelectPrimitive.ScrollUpArrow>
   )
 }
@@ -172,7 +171,7 @@ function SelectScrollDownButton({ className, ...props }: SelectPrimitive.ScrollD
       )}
       {...props}
     >
-      <ChevronDownIcon className="size-3" />
+      <CaretDown className="size-3" />
     </SelectPrimitive.ScrollDownArrow>
   )
 }

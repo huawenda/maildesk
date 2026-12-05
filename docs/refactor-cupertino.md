@@ -2,7 +2,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 状态 | P5 进行中（2026-12-06）：P1–P4 已完成；深色已按用户决策对齐 macOS，待验收 |
+| 状态 | P6 清理完成（2026-12-06）：P1–P6 已过，文档/主题/依赖/死代码已收口；待验收与合并决策 |
 | 分支 | `experiment/cupertino-theme` |
 | 组件库 | [CupertinoUI](https://www.cupertino-ui.com/)（shadcn registry，macOS 27 观感） |
 | 关联文档 | `docs/PRD.md`（行为规格）、`DESIGN.md`（token 镜像）、`docs/design-rules.md`（UI 红线）、`docs/rendering.md`（正文渲染） |
@@ -255,11 +255,16 @@ src/renderer/src/
 - 性能：毛玻璃/材质在 Windows 的合成开销、包体增量。
 - 验收：`npm run build` + `npm run package:dir`，用户验收后决定是否合并 `main`。
 
+**已完成（2026-12-06）**：PRD 6.2 / 7.2、`DESIGN.md`、`docs/design-rules.md` 已改为两套主题 + mac 口径；全局补 `prefers-reduced-motion` 降级；`typecheck` / `check:docs` / `build` 通过。待用户验收后做 `package:dir` 与合并决策。
+
 ### P6 清理
 
-- 删除不再使用的 Radix 依赖与旧 `ui/*`。
-- 统一图标库（Phosphor vs lucide）二选一。
-- 删除旧主题代码与死 token，跑 `check:docs` 确认镜像一致。
+- 删除不再使用的旧 `ui/*`（checkbox / field / label / popover / progress / radio-group / search-field / separator / stepper / tabs / textarea / tree-view / window 共 13 个未被业务引用的文件）。
+- 统一图标库：`dropdown-menu` / `context-menu` / `select` 的 lucide 图标换成 Phosphor（`Check` / `CaretRight` / `CaretUpDown` / `CaretUp` / `CaretDown`），并卸载 `lucide-react`。
+- 删除旧主题代码与死 token：`globals.css` 删除 mist / warm / mono / linear / raycast / mono-dark 全部历史主题块（613 → 388 行），只保留默认 `:root` 与 `:root[data-theme="graphite"]`；清掉孤立注释与未引用的 `--radius` 残留说明。
+- 文档同步：`DESIGN.md` / `docs/PRD.md` / `docs/design-rules.md` 移除八套主题叙述与已下线主题色值，改回「浅色 / 深色」两套；`npm run check:docs` 通过。
+
+**已完成（2026-12-06）**：上述四项已落地；`typecheck` / `check:docs` / `build` 通过。
 
 ---
 

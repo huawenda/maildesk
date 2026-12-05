@@ -1,5 +1,5 @@
 import * as React from "react"
-import { CheckIcon, ChevronRightIcon } from "lucide-react"
+import { CaretRight, Check } from "@phosphor-icons/react"
 import { ContextMenu as ContextMenuPrimitive } from "@base-ui/react/context-menu"
 import { cn } from "@/lib/utils"
 
@@ -127,7 +127,7 @@ function ContextMenuCheckboxItem({
     >
       <span className="pointer-events-none absolute left-[11px] flex size-3 items-center justify-center">
         <ContextMenuPrimitive.CheckboxItemIndicator>
-          <CheckIcon className="size-3" strokeWidth={3} />
+          <Check className="size-3" />
         </ContextMenuPrimitive.CheckboxItemIndicator>
       </span>
       {children}
@@ -163,7 +163,7 @@ function ContextMenuRadioItem({
     >
       <span className="pointer-events-none absolute left-[11px] flex size-3 items-center justify-center">
         <ContextMenuPrimitive.RadioItemIndicator>
-          <CheckIcon className="size-3" strokeWidth={3} />
+          <Check className="size-3" />
         </ContextMenuPrimitive.RadioItemIndicator>
       </span>
       {children}
@@ -233,7 +233,7 @@ function ContextMenuSubTrigger({
       {...props}
     >
       {children}
-      <ChevronRightIcon className="ml-auto size-3" strokeWidth={2.5} />
+      <CaretRight className="ml-auto size-3" />
     </ContextMenuPrimitive.SubmenuTrigger>
   )
 }

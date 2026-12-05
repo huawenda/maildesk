@@ -2,7 +2,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | v0.125（重构实验；2026-12-06 浅色主色对齐 macOS 蓝） |
+| 文档版本 | v0.126（重构实验；2026-12-06 P5 文档与降级收尾） |
 | 日期 | 2026-11-21 起草，2026-12-04 更新 |
 | 状态 | 实现中（界面仍按用户验收迭代） |
 | 产品代号 | MailDesk（暂定，待命名） |
@@ -608,7 +608,7 @@
 2. `components.json` 配置：`"rsc": false`、`"tsx": true`、别名 `@/components`、`@/lib/utils`。
 3. Tailwind **v4**：通过 `@tailwindcss/vite` 插件接入，入口 CSS 使用 `@import "tailwindcss"` + `@theme inline`，不再生成 `tailwind.config.js`（除非需要内容扫描例外）。
 4. 图标统一用 `@phosphor-icons/react`（2026-11-27 从 lucide 换成 Phosphor），不混用其他图标库；**全应用默认 `weight="bold"`**（`main.tsx` 的 `ICON_DEFAULTS`，用户选定），需要实心态时用 `weight="fill"`（如置顶图钉），个别图标想细一点可以单独覆盖 `weight="regular"`。
-5. **八套主题（浅色组 4 + 深色组 4）**：浅色组 = 浅色（默认，冷灰外壳）、雾青（近白冷壳 + 墨青文字 + 深青主色，**列表与阅读器画布仍为白色**）、纯白（Cupertino 系：macOS 27 蓝灰外壳 + 系统蓝 + 浅蓝选中，**画布仍为白色**）、黑白（Vercel 系：近白外壳 + 近黑主色 + 中性灰选中，**画布仍为白色**）；深色组 = 深色（`graphite`）、Linear（`linear`，近黑偏蓝画布 + `#5E6AD2` 单色主色）、Raycast（`raycast`，`#07080A` 画布 + 白色主按钮）、黑白深色（`mono-dark`，`#000000` 外壳 + `#0A0A0A` 画布 + 中性灰选中，`mono` 的墨阶镜像）。入口在 设置 → 外观 → 界面主题（**重构实验期临时只保留「浅色 / 深色」两项**，对应 `default` 与 `graphite`；雾青 / 纯白 / 黑白 / Linear / Raycast / 黑白深色的 token 仍保留在 `globals.css`，入口暂时收起，2026-12-05）。标题栏下载键右侧的**一键深浅切换**按钮固定在这两项之间跳转；历史设置若保存过其它主题，读取时按所属分组回落到 `default` / `graphite`（`normalizeTheme`）。持久化到 SQLite，不跟随系统、不引入 `next-themes`。主题只通过 `:root[data-theme="mist"]` / `:root[data-theme="warm"]`（纯白，内部 id 沿用 `warm`）/ `:root[data-theme="mono"]` / `:root[data-theme="graphite"]` / `:root[data-theme="linear"]` / `:root[data-theme="raycast"]` / `:root[data-theme="mono-dark"]` 覆盖语义 token；**阅读器页头、画布与文字跟随主题**。深色组下另有 **「深色邮件正文」可选开关（默认关闭）**：只覆盖邮件里浅色的背景、边框与文字（背景色取 `--card`，文字转浅色），**图片与背景图原样不动**；不整页反色，所以照片/插画不偏色（2026-12-03）。
+5. **两套主题（浅色 / 深色）**：入口在 设置 → 外观 → 界面主题，只有「浅色」（`default`，冷灰外壳 + 系统蓝）与「深色」（`graphite`，对齐 macOS 深色）两项；标题栏下载键右侧的**一键深浅切换**按钮在这两项之间跳转。历史设置若保存过已下线的主题 id，读取时按所属分组回落到 `default` / `graphite`（`normalizeTheme`）。持久化到 SQLite，不跟随系统、不引入 `next-themes`。主题只通过 `:root[data-theme="graphite"]` 覆盖同一批语义 token（取值直接引用 `macos.css` 的 `--mac-*`）；**阅读器页头、画布与文字跟随主题**。深色下另有 **「深色邮件正文」可选开关（默认关闭）**：只覆盖邮件里浅色的背景、边框与文字（背景色取 `--card`，文字转浅色），**图片与背景图原样不动**；不整页反色，所以照片/插画不偏色（2026-12-03）。
 6. 允许直接用 shadcn 的 **dashboard block**（如 sidebar 系列）作为起点，但需清理演示内容。
 
 ### 6.5 键盘快捷键（P0 部分）
@@ -895,6 +895,8 @@
 | v0.123 | 2026-12-06 | P4 收尾：账户表单的字段提示、Esc 键帽、密码显示按钮、测试连接结果与错误条换 mac 字号与语义色（`mac-red` / `mac-green`）；P4 页面级改造完成。 |
 | v0.124 | 2026-12-06 | P5 深色收口（用户决策「对齐 macOS」）：`:root[data-theme="graphite"]` 的语义 token 改为引用 `--mac-*`，画布/弹窗/墨阶/线条/主色/交互色与外壳统一到 macOS 深色；移除原石墨灰与 periwinkle 主色。PRD 6.2 与 DESIGN 的深色说明同步更新。 |
 | v0.125 | 2026-12-06 | 浅色主色也对齐 macOS 蓝：`--primary` / `--ring` / `--nav-count-active` 换 `#0088FF`，列表与侧栏选中的浅蓝 tint 换 `#E1F0FF`（与纯白主题一致），消除浅色下两种蓝并存。 |
+| v0.126 | 2026-12-06 | P5 收尾：`docs/design-rules.md` 重写为「浅色 / 深色两套 + mac 口径」（主题表、线条与投影、Base UI 分段控件、焦点环）；全局补 `prefers-reduced-motion` 降级；`npm run build` 通过。 |
+| v0.127 | 2026-12-06 | P6 清理：`globals.css` 删除 mist / warm / mono / linear / raycast / mono-dark 六套历史主题块（613 → 388 行），只保留默认浅色与 `graphite` 深色；删除 13 个未被引用的 `ui/*` 组件；`dropdown-menu` / `context-menu` / `select` 的 lucide 图标换 Phosphor 并卸载 `lucide-react`；`DESIGN.md` / `design-rules.md` / PRD 同步回两套主题叙述。`check:docs` 通过。 |
 | v0.109 | 2026-12-05 | 外壳接入 Cupertino（重构实验）：标题栏与侧栏改用 `mac-material-titlebar` / `mac-material-sidebar` 材质，标题栏左段与侧栏同材质、收起时缩为 0；标题栏图标键 hover 改用 mac 填充阶；搜索胶囊改 Liquid Glass；深色主题同时挂 `.dark` 供 mac 材质取深色值。 |
 | v0.108 | 2026-12-05 | 设置页改用 Cupertino `GroupedForm`（分组标题 + 圆角组 + 行），行高回到 macOS 密度（36–39px），v0.78 的 64px 统一行高作废；左侧分区导航与弹窗外壳暂未替换。 |
 | v0.107 | 2026-12-05 | 「纯白」主题对齐 CupertinoUI 的 macOS 27 light 取值：蓝灰侧栏外壳、85% 墨色、系统蓝 `#0088FF`、5/8/10% 填充阶；按项目红线把选中改为浅蓝 tint（文字不转白）、次要文字压深到 ≥4.5:1。组件仍用 shadcn/Radix，未引入 Cupertino 组件。 |
@@ -930,16 +932,16 @@
 | v0.77 | 2026-12-03 | 标题栏「列表视图」由下拉浮层（视图 → 紧凑 / 标准）改为与深浅切换同款的一键按钮：当前紧凑 / 标准之间直接互切，图标表示目标视图。 |
 | v0.76 | 2026-12-03 | 主题下拉两组首项由「默认」改名为「系统」；设置 → 外观 → 主题新增「默认浅色主题」「默认深色主题」（默认系统），标题栏一键深浅切换改为按用户设定跳转（`lightTheme` / `darkTheme`，深色组 → 默认浅色，浅色组 → 默认深色）。 |
 | v0.75 | 2026-12-03 | 设置 → 外观 → 系统新增「窗口圆角」开关（默认开）：主进程建窗时把 `windowRoundedCorners` 传给 `BrowserWindow` 的 `roundedCorners`，仅 Windows 11 生效、重启窗口后应用；不引入 FFI。 |
-| v0.74 | 2026-12-03 | 修正深色组弹窗里 hover / 选中不可见：Linear 的 `--row-hover` 与 `--popover` 同值已拉开、Raycast / 黑白深色同步提亮 `--row-hover`、`--accent`、`--muted`；黑白浅色的选中色 `#EDEDED` 太接近 hover `#F2F2F2` 压深到 `#E4E4E4`；`TransferDialog` 的文件夹行改为 `active ? bg-row-selected : hover:bg-row-hover`，避免 hover 伪类顶掉选中色。设计规范写入 `docs/design-rules.md` 的「主题态可见性」。 |
+| v0.74 | 2026-12-03 | 修正深色组弹窗里 hover / 选中不可见：Linear 的 `--row-hover` 与 `--popover` 同值已拉开、Raycast / 黑白深色同步提亮 `--row-hover`、`--accent`、`--muted`；黑白浅色的选中色与 hover 太接近，已压深拉开；`TransferDialog` 的文件夹行改为 `active ? bg-row-selected : hover:bg-row-hover`，避免 hover 伪类顶掉选中色。设计规范写入 `docs/design-rules.md` 的「主题态可见性」。 |
 | v0.73 | 2026-12-03 | 深色组新增三套主题：Linear（`linear`）、Raycast（`raycast`）、黑白深色（`mono-dark`）；「深色邮件正文」开关与标题栏一键深浅切换改为按整组判定（`isDarkTheme`），不再只认 `graphite`。 |
 | v0.72 | 2026-12-03 | 设置 → 外观 → 界面主题改为两组：浅色（默认 / 雾青 / 纯白 / 黑白）与深色（默认）；原「浅色」「深色」两个选项都改名为「默认」，取值仍是 `default` / `graphite`。 |
 | v0.71 | 2026-12-03 | 紧凑视图组头文字色从 `text-foreground/80` 改为 `text-foreground`，与未读邮件标题一致；计数仍为次要色。 |
 | v0.70 | 2026-12-03 | 移动/复制弹窗把自建文件夹的 `\Noselect` 容器作为不可选分组行显示（只在子树中有可移动文件夹时出现，筛选时隐藏）；删除 MailDesk 分组下常驻的「移到 MailDesk 会先下载正文与附件，然后删除服务器副本。」提示句。 |
-| v0.69 | 2026-12-03 | 接入「黑白」主题（`data-theme="mono"`，Vercel 系）：外壳 `#FAFAFA`、墨色/主色 `#171717`、选中 `#EDEDED`、结构线 `#D9D9D9`；列表与阅读器仍纯白。设置 → 外观 → 界面主题五选一。 |
+| v0.69 | 2026-12-03 | 接入「黑白」主题（`data-theme="mono"`，Vercel 系）：近白外壳、近黑墨/主色、中性灰选中与结构线；列表与阅读器仍纯白。设置 → 外观 → 界面主题五选一。 |
 | v0.68 | 2026-12-03 | 新增「雾青」浅色主题（`data-theme="mist"`）：近白冷壳、墨青文字、深青主色、青灰线条；列表与阅读器仍纯白。设置 → 外观 → 界面主题四选一。 |
 | v0.67 | 2026-12-03 | 所有弹层打开时不再自动聚焦第一个可聚焦项，而是先聚焦弹层容器本身（无描边）；设置、账户、移动/复制、确认层等统一生效。Tab/Esc 导航不变。 |
 | v0.66 | 2026-12-03 | 纯白主题加深线条：结构线 `#D2D2D7`、表格/行线 `#E4E4E9`，解决白底上主屏分隔线几乎不可见的问题。 |
-| v0.65 | 2026-12-03 | 用 Apple 系「纯白」替换「暖白」：外壳 `#F5F5F7`、近黑墨 `#1D1D1F`、单一 Action Blue `#0066CC`，选中 `#E8F0FB`；列表与阅读器仍纯白。内部 id 继续用 `warm`，已保存的选择不需要迁移。 |
+| v0.65 | 2026-12-03 | 用 Apple 系「纯白」替换「暖白」：外壳 `#F5F5F7`、近黑墨 `#1D1D1F`、单一 Action Blue，选中 `#E8F0FB`；列表与阅读器仍纯白。内部 id 继续用 `warm`，已保存的选择不需要迁移。 |
 | v0.64 | 2026-12-03 | 设置 → 外观 → 界面主题由分段控件改为下拉 `Select`（浅色 / 暖白 / 深色），三项并排不再挤在一行。 |
 | v0.63 | 2026-12-03 | 新增浅色系「暖白」主题（`data-theme="warm"`）：暖灰外壳、暖色 hover/选中、深绿主色；列表与阅读器画布保持 `--card` 纯白，正文 iframe 不变。设置 → 外观 → 界面主题三选一。 |
 | v0.62 | 2026-12-03 | 自动存档「范围」的 `收件箱 + 自建文件夹` 文案改为「全部」；取值仍是 `scope: "all"`，系统文件夹照旧不参与。 |

@@ -76,8 +76,9 @@ interface SettingsDialogProps {
   onStickyGroupHeadersChange: (value: boolean) => void
   showTimeNonCompact: boolean
   onShowTimeNonCompactChange: (value: boolean) => void
-  folderCount: "unread" | "total"
-  onFolderCountChange: (value: "unread" | "total") => void
+  /** 每个文件夹单独的角标口径（侧栏右键「角标显示」设置） */
+  folderCountModes: Record<string, "unread" | "total">
+  onFolderCountModesChange: (value: Record<string, "unread" | "total">) => void
   closeToTray: boolean
   onCloseToTrayChange: (value: boolean) => void
   windowRoundedCorners: boolean
@@ -157,8 +158,8 @@ export function SettingsDialog({
   onStickyGroupHeadersChange,
   showTimeNonCompact,
   onShowTimeNonCompactChange,
-  folderCount,
-  onFolderCountChange,
+  folderCountModes,
+  onFolderCountModesChange,
   closeToTray,
   onCloseToTrayChange,
   windowRoundedCorners,
@@ -367,17 +368,6 @@ export function SettingsDialog({
                       disabled={compact}
                       onChange={onShowTimeNonCompactChange}
                     />
-                  </Row>
-                  <Row label="侧栏文件夹数字" hint="侧栏文件夹右侧显示未读数还是邮件总数">
-                    <ToggleGroup
-                      value={[folderCount]}
-                      onValueChange={(value) => value[0] && onFolderCountChange(value[0] as "unread" | "total")}
-                      aria-label="侧栏文件夹数字"
-                      size="sm" className="gap-0.5 rounded-md bg-foreground/[0.05] p-0.5"
-                    >
-                      <ToggleGroupItem value="unread">未读数</ToggleGroupItem>
-                      <ToggleGroupItem value="total">全部</ToggleGroupItem>
-                    </ToggleGroup>
                   </Row>
                 </Section>
                 <Section label="阅读">

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
-import type { CSSProperties, ReactNode } from "react"
+import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from "react"
 import { useVirtualizer } from "@tanstack/react-virtual"
 import {
   ArrowSquareOut,
@@ -18,7 +18,6 @@ import {
 import type { Account, AttachmentListItem, AttachmentStateEvent } from "@shared/types"
 import { OverlayScrollbar } from "@/components/OverlayScrollbar"
 import { Tip } from "@/components/ui/tooltip"
-import { SearchField } from "@/components/ui/search-field"
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
@@ -35,7 +34,7 @@ import { formatSize } from "@/lib/format"
 import { mail } from "@/lib/ipc"
 import { cn } from "@/lib/utils"
 
-const ROW_HEIGHT = 44
+const ROW_HEIGHT = 32
 
 const attachmentIcons = {
   image: FileImage,
@@ -46,8 +45,71 @@ const attachmentIcons = {
   other: FileText
 } as const
 
-const GRID =
-  "grid grid-cols-[minmax(200px,1.6fr)_80px_130px_minmax(160px,1.3fr)_110px_130px] items-center gap-3 px-4"
+/** 表头与行共用的水平布局：文件名吃剩余空间，其余列固定宽度（可拖列分隔线调整）。
+ *  列之间不留 gap —— 分隔线与把手压在同一个像素位置上（与邮件列表紧凑表头一致）。 */
+const ROW_LAYOUT = "flex items-center px-4"
+
+/* 文件名占剩余宽度，其余列可拖动列分隔线调整（持久化到 localStorage，键与邮件列表分开） */
+interface AttachmentCols {
+  size: number
+  status: number
+  message: number
+  sender: number
+  folder: number
+  time: number
+}
+
+const COLS_KEY = "maildesk.attachmentCols"
+const NAME_MIN = 180
+/** 行左右内边距 px-4（32）：算可分配宽度时先扣掉 */
+const ROW_CHROME = 32
+const DEFAULT_COLS: AttachmentCols = {
+  size: 80,
+  status: 130,
+  message: 200,
+  sender: 130,
+  folder: 110,
+  time: 130
+}
+const COL_MIN: AttachmentCols = {
+  size: 56,
+  status: 120,
+  message: 120,
+  sender: 90,
+  folder: 80,
+  time: 110
+}
+/** 可调列从左到右的顺序：拖动某列左边缘时，宽度在它与左邻列之间转移 */
+const COL_ORDER: (keyof AttachmentCols)[] = ["size", "status", "message", "sender", "folder", "time"]
+
+const sumCols = (cols: AttachmentCols) => COL_ORDER.reduce((total, key) => total + cols[key], 0)
+
+function clampCol(key: keyof AttachmentCols, value: unknown): number {
+  const number = typeof value === "number" && Number.isFinite(value) ? value : DEFAULT_COLS[key]
+  return Math.max(COL_MIN[key], Math.round(number))
+}
+
+/** 补齐缺失的列（例如 HMR 后旧 state 里还没有新增的列），避免宽度变成 auto、表头与行错位 */
+function normalizeCols(input: Partial<AttachmentCols> | null | undefined): AttachmentCols {
+  return {
+    size: clampCol("size", input?.size),
+    status: clampCol("status", input?.status),
+    message: clampCol("message", input?.message),
+    sender: clampCol("sender", input?.sender),
+    folder: clampCol("folder", input?.folder),
+    time: clampCol("time", input?.time)
+  }
+}
+
+function readCols(): AttachmentCols {
+  try {
+    const raw = window.localStorage.getItem(COLS_KEY)
+    if (!raw) return DEFAULT_COLS
+    return normalizeCols(JSON.parse(raw) as Partial<AttachmentCols>)
+  } catch {
+    return DEFAULT_COLS
+  }
+}
 
 const STATUS_ITEMS: { value: "all" | "downloaded" | "downloading" | "missing"; label: string }[] = [
   { value: "all", label: "全部" },
@@ -99,6 +161,8 @@ export function AttachmentsPage({
   active,
   accounts,
   folders,
+  query,
+  onQueryChange,
   onOpenMessage
 }: {
   /** 页签当前是否可见：隐藏时暂停记录滚动位置，重新可见时还原 */
@@ -109,11 +173,12 @@ export function AttachmentsPage({
     server: { id: string; label: string }[]
     local: { id: string; label: string }[]
   }
+  /** 关键词由 App 持有（标题栏搜索框），附件页只负责展示结果 */
+  query: string
+  onQueryChange: (value: string) => void
   onOpenMessage: (id: string) => void
 }) {
   const {
-    query,
-    setQuery,
     status,
     accountId,
     folderId,
@@ -134,7 +199,7 @@ export function AttachmentsPage({
     live,
     refresh,
     loadMore
-  } = useAttachments()
+  } = useAttachments({ query, onQueryChange })
 
   const scrollRef = useRef<HTMLDivElement>(null)
   // 行选中：单击选中，蓝底白字（对齐 Cupertino Table 的 selected 行）；双击仍打开所属邮件
@@ -187,6 +252,93 @@ export function AttachmentsPage({
     const timer = window.setTimeout(() => setNotice(null), 3200)
     return () => window.clearTimeout(timer)
   }, [notice, setNotice])
+
+  // 列宽：把手压在分界线上，宽度在分界线两侧两列之间转移；文件名列由剩余空间反推
+  const [colsState, setCols] = useState<AttachmentCols>(readCols)
+  const cols = normalizeCols(colsState)
+  const colsRef = useRef(cols)
+  colsRef.current = cols
+  const headerRef = useRef<HTMLDivElement>(null)
+  const [resizingCol, setResizingCol] = useState<keyof AttachmentCols | null>(null)
+
+  /**
+   * 拖动 key 列左侧的分界线：宽度在它与左邻列之间转移——key 变宽多少，左邻就窄多少。
+   * 其余列（含文件名）完全不动，分界线严格跟着鼠标；左邻是文件名列时，
+   * 文件名由剩余空间反推，所以只需要改 key 自己。
+   */
+  const startColResize = (key: keyof AttachmentCols, event: ReactPointerEvent<HTMLElement>) => {
+    event.preventDefault()
+    event.stopPropagation()
+    const index = COL_ORDER.indexOf(key)
+    const leftKey = index > 0 ? COL_ORDER[index - 1] : null
+    const available = (headerRef.current?.clientWidth ?? 0) - ROW_CHROME
+    const start = { ...colsRef.current }
+    const leftWidth = leftKey ? start[leftKey] : Math.max(NAME_MIN, available - sumCols(start))
+    const minLeft = leftKey ? COL_MIN[leftKey] : NAME_MIN
+    const drag = {
+      startX: event.clientX,
+      start,
+      leftKey,
+      leftWidth,
+      // 鼠标左移为正：右列最多涨到左邻只剩最小值，最多缩到自己最小值
+      growMax: Math.max(0, leftWidth - minLeft),
+      shrinkMax: Math.max(0, start[key] - COL_MIN[key])
+    }
+    setResizingCol(key)
+    const onMove = (move: PointerEvent) => {
+      const delta = Math.max(-drag.shrinkMax, Math.min(drag.growMax, drag.startX - move.clientX))
+      const updated = { ...drag.start, [key]: drag.start[key] + delta }
+      if (drag.leftKey) updated[drag.leftKey] = drag.leftWidth - delta
+      // 拖拽期间以 ref 为准，pointerup 紧跟 move 时不会把旧值写回本地
+      colsRef.current = updated
+      setCols(updated)
+    }
+    const onEnd = () => {
+      setResizingCol(null)
+      window.localStorage.setItem(COLS_KEY, JSON.stringify(colsRef.current))
+      window.removeEventListener("pointermove", onMove)
+      window.removeEventListener("pointerup", onEnd)
+      window.removeEventListener("pointercancel", onEnd)
+    }
+    window.addEventListener("pointermove", onMove)
+    window.addEventListener("pointerup", onEnd)
+    window.addEventListener("pointercancel", onEnd)
+  }
+
+  // 窗口变窄时从右往左收固定列，保证文件名列还留得下 NAME_MIN（与列表同一策略）
+  useEffect(() => {
+    const element = headerRef.current
+    if (!element) return
+    const clampToWidth = () => {
+      const available = element.clientWidth - ROW_CHROME
+      if (available <= 0) return
+      setCols((current) => {
+        const base = normalizeCols(current)
+        let overflow = sumCols(base) - (available - NAME_MIN)
+        if (overflow <= 0) return base
+        const next = { ...base }
+        for (let i = COL_ORDER.length - 1; i >= 0 && overflow > 0; i -= 1) {
+          const item = COL_ORDER[i]
+          const cut = Math.min(next[item] - COL_MIN[item], overflow)
+          next[item] -= cut
+          overflow -= cut
+        }
+        return overflow <= 0 ? next : base
+      })
+    }
+    clampToWidth()
+    const observer = new ResizeObserver(clampToWidth)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+
+  const resetCol = (key: keyof AttachmentCols) => {
+    setCols((current) => {
+      const next = { ...normalizeCols(current), [key]: DEFAULT_COLS[key] }
+      window.localStorage.setItem(COLS_KEY, JSON.stringify(next))
+      return next
+    })
+  }
 
   const toggleSort = useCallback(
     (next: AttachmentSort) => {
@@ -311,27 +463,17 @@ export function AttachmentsPage({
             </SelectContent>
           </Select>
         ) : null}
-        <SearchField
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="搜索文件名 / 主题 / 发件人"
-          aria-label="搜索附件"
-          size="lg"
-          className="ml-auto w-[240px]"
-        />
       </div>
 
       <div
-        className={cn(
-          "flex h-7 shrink-0 items-center border-b border-mac-grid bg-card text-mac-subheadline text-mac-label-secondary",
-          GRID
-        )}
+        ref={headerRef}
+        className="flex h-7 shrink-0 items-stretch border-b border-mac-grid bg-card px-4 text-mac-subheadline text-mac-label-secondary"
       >
         <button
           type="button"
           onClick={() => toggleSort("name")}
           className={cn(
-            "flex items-center gap-1 text-left transition-colors hover:text-mac-label",
+            "col-sep flex min-w-0 flex-1 items-center gap-1 pr-2 text-left transition-colors hover:text-mac-label",
             sort === "name" && "font-medium text-mac-label"
           )}
         >
@@ -340,35 +482,96 @@ export function AttachmentsPage({
             direction === "asc" ? <CaretUp className="size-3" /> : <CaretDown className="size-3" />
           ) : null}
         </button>
-        <button
-          type="button"
-          onClick={() => toggleSort("size")}
-          className={cn(
-            "flex items-center justify-end gap-1 text-right transition-colors hover:text-mac-label",
-            sort === "size" && "font-medium text-mac-label"
-          )}
+        <div
+          className="col-sep relative flex shrink-0 items-center justify-end pr-2"
+          style={{ width: cols.size }}
         >
-          大小
-          {sort === "size" ? (
-            direction === "asc" ? <CaretUp className="size-3" /> : <CaretDown className="size-3" />
-          ) : null}
-        </button>
-        <span>状态</span>
-        <span>所属邮件</span>
-        <span>文件夹</span>
-        <button
-          type="button"
-          onClick={() => toggleSort("time")}
-          className={cn(
-            "flex items-center justify-end gap-1 text-right transition-colors hover:text-mac-label",
-            sort === "time" && "font-medium text-mac-label"
-          )}
+          <ColHandle
+            label="大小"
+            active={resizingCol === "size"}
+            onStart={(event) => startColResize("size", event)}
+            onReset={() => resetCol("size")}
+          />
+          <button
+            type="button"
+            onClick={() => toggleSort("size")}
+            className={cn(
+              "flex items-center gap-1 text-right transition-colors hover:text-mac-label",
+              sort === "size" && "font-medium text-mac-label"
+            )}
+          >
+            大小
+            {sort === "size" ? (
+              direction === "asc" ? <CaretUp className="size-3" /> : <CaretDown className="size-3" />
+            ) : null}
+          </button>
+        </div>
+        <div className="col-sep relative flex shrink-0 items-center pl-2" style={{ width: cols.status }}>
+          <ColHandle
+            label="状态"
+            active={resizingCol === "status"}
+            onStart={(event) => startColResize("status", event)}
+            onReset={() => resetCol("status")}
+          />
+          状态
+        </div>
+        <div
+          className="col-sep relative flex min-w-0 shrink-0 items-center pl-2"
+          style={{ width: cols.message }}
         >
-          时间
-          {sort === "time" ? (
-            direction === "asc" ? <CaretUp className="size-3" /> : <CaretDown className="size-3" />
-          ) : null}
-        </button>
+          <ColHandle
+            label="所属邮件"
+            active={resizingCol === "message"}
+            onStart={(event) => startColResize("message", event)}
+            onReset={() => resetCol("message")}
+          />
+          <span className="truncate">所属邮件</span>
+        </div>
+        <div
+          className="col-sep relative flex min-w-0 shrink-0 items-center pl-2"
+          style={{ width: cols.sender }}
+        >
+          <ColHandle
+            label="发件人"
+            active={resizingCol === "sender"}
+            onStart={(event) => startColResize("sender", event)}
+            onReset={() => resetCol("sender")}
+          />
+          <span className="truncate">发件人</span>
+        </div>
+        <div className="col-sep relative flex min-w-0 shrink-0 items-center pl-2" style={{ width: cols.folder }}>
+          <ColHandle
+            label="文件夹"
+            active={resizingCol === "folder"}
+            onStart={(event) => startColResize("folder", event)}
+            onReset={() => resetCol("folder")}
+          />
+          <span className="truncate">文件夹</span>
+        </div>
+        <div
+          className="relative flex shrink-0 items-center justify-end pl-2"
+          style={{ width: cols.time }}
+        >
+          <ColHandle
+            label="时间"
+            active={resizingCol === "time"}
+            onStart={(event) => startColResize("time", event)}
+            onReset={() => resetCol("time")}
+          />
+          <button
+            type="button"
+            onClick={() => toggleSort("time")}
+            className={cn(
+              "flex items-center gap-1 text-right transition-colors hover:text-mac-label",
+              sort === "time" && "font-medium text-mac-label"
+            )}
+          >
+            时间
+            {sort === "time" ? (
+              direction === "asc" ? <CaretUp className="size-3" /> : <CaretDown className="size-3" />
+            ) : null}
+          </button>
+        </div>
       </div>
 
       <div
@@ -387,13 +590,28 @@ export function AttachmentsPage({
         {loading && empty ? (
           <div className="space-y-px pt-1">
             {Array.from({ length: 6 }).map((_, index) => (
-              <div key={index} className={cn(GRID, "h-11")}>
-                <div className="h-3 w-40 rounded bg-foreground/[0.06]" />
-                <div className="h-3 w-10 rounded bg-foreground/[0.05]" />
-                <div className="h-3 w-14 rounded bg-foreground/[0.05]" />
-                <div className="h-3 w-32 rounded bg-foreground/[0.05]" />
-                <div className="h-3 w-12 rounded bg-foreground/[0.05]" />
-                <div className="h-3 w-16 rounded bg-foreground/[0.05]" />
+              <div key={index} className={cn(ROW_LAYOUT, "h-8")}>
+                <div className="flex min-w-0 flex-1">
+                  <div className="h-3 w-40 rounded bg-foreground/[0.06]" />
+                </div>
+                <div className="flex shrink-0 justify-end" style={{ width: cols.size }}>
+                  <div className="h-3 w-10 rounded bg-foreground/[0.05]" />
+                </div>
+                <div className="flex shrink-0" style={{ width: cols.status }}>
+                  <div className="h-3 w-14 rounded bg-foreground/[0.05]" />
+                </div>
+                <div className="flex min-w-0 shrink-0" style={{ width: cols.message }}>
+                  <div className="h-3 w-32 rounded bg-foreground/[0.05]" />
+                </div>
+                <div className="flex min-w-0 shrink-0" style={{ width: cols.sender }}>
+                  <div className="h-3 w-20 rounded bg-foreground/[0.05]" />
+                </div>
+                <div className="flex min-w-0 shrink-0" style={{ width: cols.folder }}>
+                  <div className="h-3 w-12 rounded bg-foreground/[0.05]" />
+                </div>
+                <div className="flex shrink-0 justify-end" style={{ width: cols.time }}>
+                  <div className="h-3 w-16 rounded bg-foreground/[0.05]" />
+                </div>
               </div>
             ))}
           </div>
@@ -437,6 +655,7 @@ export function AttachmentsPage({
                 <AttachmentRow
                   key={item.id}
                   item={item}
+                  cols={cols}
                   status={statusOf(item, live)}
                   progress={progress[item.id]}
                   selected={selectedId === item.id}
@@ -476,6 +695,7 @@ export function AttachmentsPage({
 
 function AttachmentRow({
   item,
+  cols,
   status,
   progress,
   selected = false,
@@ -489,6 +709,8 @@ function AttachmentRow({
   style
 }: {
   item: AttachmentListItem
+  /** 表头当前列宽（行与表头共用同一套取值） */
+  cols: AttachmentCols
   status: RowStatus
   progress?: AttachmentProgressView
   selected?: boolean
@@ -527,8 +749,8 @@ function AttachmentRow({
       }}
       onClick={onSelect}
       className={cn(
-        GRID,
-        "group relative isolate h-11 cursor-default text-mac-body outline-none focus-visible:mac-focus-ring",
+        ROW_LAYOUT,
+        "group relative isolate h-8 cursor-default text-mac-body outline-none focus-visible:mac-focus-ring",
         // hover / 选中的底色画在圆角伪元素上（对齐 Cupertino Table 的 5px 圆角高亮条），不影响文字
         "before:pointer-events-none before:absolute before:inset-x-1.5 before:-z-10 before:rounded-[5px] before:opacity-0 before:transition-opacity before:duration-100",
         first && last
@@ -545,15 +767,20 @@ function AttachmentRow({
       style={style}
       onDoubleClick={() => onOpenMessage(item.messageId)}
     >
-      <div className="flex min-w-0 items-center gap-2">
+      <div className="flex min-w-0 flex-1 items-center gap-2 pr-2">
         <Icon className="size-4 shrink-0 text-mac-label-secondary" />
         <span className="truncate" title={item.filename ?? "附件"}>
           {item.filename ?? "附件"}
         </span>
       </div>
-      <span className="text-right tabular-nums text-mac-label-secondary">{formatSize(item.size ?? 0)}</span>
-      <div className="flex min-w-0 flex-col gap-1">
-        <div className="flex items-center gap-1.5">
+      <span
+        className="shrink-0 pr-2 text-right tabular-nums text-mac-label-secondary"
+        style={{ width: cols.size }}
+      >
+        {formatSize(item.size ?? 0)}
+      </span>
+      <div className="relative flex min-w-0 shrink-0 items-center pl-2" style={{ width: cols.status }}>
+        <div className="flex items-center gap-1.5 whitespace-nowrap">
           {downloaded ? (
             <span className="flex items-center gap-1 text-mac-green">
               <CheckCircle className="size-3.5" /> 已下载
@@ -592,7 +819,7 @@ function AttachmentRow({
           </div>
         </div>
         {refreshing ? (
-          <div className="h-0.5 w-full overflow-hidden rounded-full bg-mac-accent/15">
+          <div className="absolute inset-x-2 bottom-1 h-0.5 overflow-hidden rounded-full bg-mac-accent/15">
             <div
               className="h-full rounded-full bg-mac-accent transition-[width] duration-150"
               style={{ width: percent === null ? "20%" : `${percent}%` }}
@@ -600,18 +827,32 @@ function AttachmentRow({
           </div>
         ) : null}
       </div>
-      <div className="min-w-0">
-        <div className="truncate" title={item.subject ?? ""}>
-          {item.subject || "(无主题)"}
-        </div>
-        <div className="truncate text-mac-caption text-mac-label-secondary">
-          {item.fromName || item.fromAddr || "—"}
-        </div>
-      </div>
-      <span className="truncate text-mac-label-secondary" title={item.folderName}>
+      <span
+        className="min-w-0 shrink-0 truncate pl-2"
+        style={{ width: cols.message }}
+        title={item.subject ?? ""}
+      >
+        {item.subject || "(无主题)"}
+      </span>
+      <span
+        className="shrink-0 truncate pl-2 text-mac-label-secondary"
+        style={{ width: cols.sender }}
+        title={item.fromName || item.fromAddr || ""}
+      >
+        {item.fromName || item.fromAddr || "—"}
+      </span>
+      <span
+        className="shrink-0 truncate pl-2 text-mac-label-secondary"
+        style={{ width: cols.folder }}
+        title={item.folderName}
+      >
         {ROLE_LABEL[item.folderRole ?? ""] ?? item.folderName}
       </span>
-      <span className="text-right tabular-nums text-mac-label-secondary" title={formatStamp(item.sentAt)}>
+      <span
+        className="shrink-0 pl-2 text-right tabular-nums text-mac-label-secondary"
+        style={{ width: cols.time }}
+        title={formatStamp(item.sentAt)}
+      >
         {formatStamp(item.sentAt)}
       </span>
     </div>
@@ -636,6 +877,40 @@ function AttachmentRow({
         <ContextMenuItem onSelect={() => onOpenMessage(item.messageId)}>打开所属邮件</ContextMenuItem>
       </ContextMenuContent>
     </ContextMenu>
+  )
+}
+
+/** 列分隔线上的拖拽把手：双击恢复该列默认宽度（与邮件列表表头同一套交互） */
+function ColHandle({
+  label,
+  active,
+  onStart,
+  onReset
+}: {
+  label: string
+  active: boolean
+  onStart: (event: ReactPointerEvent<HTMLElement>) => void
+  onReset: () => void
+}) {
+  return (
+    <span
+      role="separator"
+      aria-orientation="vertical"
+      title={`拖动调整「${label}」列宽，双击恢复默认`}
+      onPointerDown={onStart}
+      onDoubleClick={(event) => {
+        event.stopPropagation()
+        onReset()
+      }}
+      className="group/col absolute inset-y-0 -left-[2px] w-[6px] cursor-col-resize touch-none"
+    >
+      <span
+        className={cn(
+          "absolute inset-y-0 left-[1px] w-px bg-transparent transition-colors group-hover/col:bg-mac-accent/70",
+          active && "bg-mac-accent"
+        )}
+      />
+    </span>
   )
 }
 

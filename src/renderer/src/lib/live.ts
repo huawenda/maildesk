@@ -76,9 +76,10 @@ export function navFolders(folders: Folder[]): NavFolder[] {
 
   const idByPath = new Map(folders.map((folder) => [folder.path, folder.id]))
   // 不做同名合并：服务器上的普通目录和带 special-use 的系统箱子可能是两个不同邮箱
+  // 自建文件夹按本地 sort_order（拖拽排序写库）排，没有人为顺序时回落到路径排序
   const custom = folders
     .filter((folder) => folder.role === null)
-    .sort((a, b) => a.path.localeCompare(b.path, "zh-Hans-CN"))
+    .sort((a, b) => a.sortOrder - b.sortOrder || a.path.localeCompare(b.path, "zh-Hans-CN"))
     .map((folder): NavFolder => {
       const segments = folder.path.split("/")
       const depth = segments.length - 1
@@ -96,29 +97,26 @@ export function navFolders(folders: Folder[]): NavFolder[] {
 
   // 顶层自建文件夹统一收进「其他文件夹」分组：服务器给了 \Noselect 容器就用它，
   // 没给就造一个虚拟分组（id 固定、selectable=false，永远不会被选中）。
+  // 只要容器存在就按「容器 → 子项」渲染：容器的 sort_order 只影响它和其他姊妹分组的相对位置，
+  // 不能因为数值大小把容器排到子项后面（2026-12-07 用户反馈的排序 bug）。
   const container = custom.find((item) => !item.selectable && item.depth === 0 && item.parentId === null)
   const topLevel = custom.filter((item) => item.depth === 0 && item.selectable)
-
-  return withDivider(
-    topLevel.length === 0
-      ? [...system, ...custom]
-      : (() => {
-          const group: NavFolder = container ?? {
-            id: "custom-group",
-            label: "其他文件夹",
-            icon: "folder",
-            depth: 0,
-            selectable: false,
-            parentId: null
-          }
-          const topIds = new Set(topLevel.map((item) => item.id))
-          const grouped = custom.map((item) => (topIds.has(item.id) ? { ...item, depth: 1, parentId: group.id } : item))
-          const children = grouped.filter((item) => item.parentId === group.id)
-          const rest = grouped.filter((item) => item.id !== group.id && item.parentId !== group.id)
-          return [...system, group, ...children, ...rest]
-        })(),
-    system.length
-  )
+  if (!container && topLevel.length === 0) {
+    return withDivider([...system, ...custom], system.length)
+  }
+  const group: NavFolder = container ?? {
+    id: "custom-group",
+    label: "其他文件夹",
+    icon: "folder",
+    depth: 0,
+    selectable: false,
+    parentId: null
+  }
+  const topIds = new Set(topLevel.map((item) => item.id))
+  const grouped = custom.map((item) => (topIds.has(item.id) ? { ...item, depth: 1, parentId: group.id } : item))
+  const children = grouped.filter((item) => item.parentId === group.id)
+  const rest = grouped.filter((item) => item.id !== group.id && item.parentId !== group.id)
+  return withDivider([...system, group, ...children, ...rest], system.length)
 }
 
 /**

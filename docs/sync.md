@@ -361,7 +361,8 @@ Manager (单例)
   （序列号，覆盖服务端全部邮件，包括尚未回溯到本地的），再一次性把本地行标已读并刷新计数；
   `emptyFolder`（邮箱管理页的永久删除）用 `messageDelete("1:*")` 永久清空，复查剩余 UID、必要时按 UID 补删，
   确认服务器为空后才清本地库（`dropMessageCaches` + 清行 + 重置回溯游标），失败不动本地；
-  侧栏的「清空文件夹」不走它，而是 `trashAllFolder` → 复用 `moveMessages` 把整箱邮件 MOVE 到垃圾箱（可恢复）。
+  侧栏的「清空文件夹」不走它，而是 `trashAllFolder` → 复用 `moveMessages` 把整箱邮件 MOVE 到垃圾箱（可恢复）；
+  MailDesk 本地文件夹同样支持（目标账户自己的 `role='trash'` 文件夹，即 `local-trash`），走本地→本地改行，不联网。
 
 ## 11. 实时性与定时器
 
@@ -417,7 +418,8 @@ Manager (单例)
   本地→本地直接 `moveMessageRow`（合成负数 UID）；服务端→本地走 `engine.moveToLocalFolder`（正文 + 全部附件
   先落本地 → 删服务器副本 → 写 `archived_at`，失败整封跳过）；本地→服务端走 `engine.moveToServerFolder`
   （`sync/eml.ts` 用缓存重建 MIME → `APPEND`，成功用返回 UID 改行并清 `archived_at`，无 UID 则交给对账）；
-  服务端→服务端沿用原 MOVE。本地账户没有引擎，`deleteMessages` 对本地行直接删库 + 清附件缓存。
+  服务端→服务端沿用原 MOVE。本地账户没有引擎：非永久删除先把本地行移进本地「已删除」（`local-trash`，可复原），
+  永久删除、或本来就在「已删除」里的邮件才删库 + 清附件缓存。
 - **复制**（2026-12-02）：`messages:copy` 走 `manager.copyMessages`，同四路——本地→本地复制行 + 复制附件缓存；
   服务端→本地先缓存正文/附件再 `duplicateMessage`；本地→服务端 APPEND 后用返回 UID 在本地建镜像；
   服务端→服务端 IMAP `COPY`，按 COPYUID 建本地镜像（没有 COPYUID 就交给对账）。源邮件与服务器副本都不动。
@@ -610,3 +612,4 @@ FTS5 的触发器挂在 `message` 的 INSERT/DELETE/UPDATE 上；删文件夹必
 | 2026-12-02 | 新增复制：`messages:copy` / `manager.copyMessages`，本地复制行 + 附件缓存、服务端 COPY、本地→服务端 APPEND 后建镜像；右键「移动到…」改为 移动/复制 两项 + 目标文件夹弹窗 |
 | 2026-12-03 | 服务器健康诊断下线：删除 `net/diagnostics.ts`、`ServerDiagnosticsDialog`、`diagnostics:run / cancel / progress / copy` 通道与 `Diagnostic*` 类型，设置 → 同步不再有入口；`docs/diagnostics.md` 仅作历史记录保留 |
 | 2026-12-04 | 标题栏下载浮层下线（渲染层删除 `DownloadsPopover` 与标题栏触发键），主进程下载管理器与 `attachments:downloads / clear-downloads / reveal` 通道保留。附件管理页新增「下载中」筛选：`manager.listAttachments` 在 `status = "downloading"` 时把进行中（`downloading` + `prefetching`）的附件 id 集合传给 `db/attachments.ts` 与库内行取交集，空集合不查库直接返回空页 |
+| 2026-12-07 | MailDesk 本地回收站（迁移 v14）：新增 `local-trash`（`role='trash'`）。`trashAllFolder` 不再拒绝本地文件夹（搬进本地已删除，走 `moveMessages` 本地→本地）；`manager.deleteMessages` 对本地账户的非永久删除改为先移进本地已删除，永久删除 / 已在已删除里的才删库；本地「已删除」的「永久删除全部」由渲染层取 id 列表后走永久删除 |

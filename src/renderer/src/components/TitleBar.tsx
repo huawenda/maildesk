@@ -75,6 +75,10 @@ interface TitleBarProps {
   searchScope: SearchScope
   onSearchScopeChange: (scope: SearchScope) => void
   searchFocusToken: number
+  /** 搜索目标：附件管理页签用独立关键词，范围下拉只对邮件搜索生效 */
+  searchMode?: "mail" | "attachments"
+  attachmentQuery?: string
+  onAttachmentQueryChange?: (value: string) => void
   density: Density
   onDensityChange: (density: Density) => void
   /** 界面主题；标题栏窗口三键左侧的深浅切换按钮直接改这一项 */
@@ -107,6 +111,9 @@ export function TitleBar({
   searchScope,
   onSearchScopeChange,
   searchFocusToken,
+  searchMode = "mail",
+  attachmentQuery,
+  onAttachmentQueryChange,
   density,
   onDensityChange,
   theme,
@@ -207,6 +214,9 @@ export function TitleBar({
           scope={searchScope}
           onScopeChange={onSearchScopeChange}
           focusToken={searchFocusToken}
+          mode={searchMode}
+          attachmentQuery={attachmentQuery}
+          onAttachmentQueryChange={onAttachmentQueryChange}
           onOpenChange={layerOnOpenChange("search-scope")}
         />
 

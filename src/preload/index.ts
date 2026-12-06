@@ -20,6 +20,7 @@ const api: MailApi = {
     list: (accountId) => ipcRenderer.invoke(CH.foldersList, accountId),
     scan: (accountId) => ipcRenderer.invoke(CH.foldersScan, accountId),
     setEnabled: (accountId, paths) => ipcRenderer.invoke(CH.foldersSetEnabled, accountId, paths),
+    reorder: (ids) => ipcRenderer.invoke(CH.foldersReorder, ids),
     markRead: (folderId) => ipcRenderer.invoke(CH.foldersMarkRead, folderId),
     empty: (folderId) => ipcRenderer.invoke(CH.foldersEmpty, folderId),
     trashAll: (folderId) => ipcRenderer.invoke(CH.foldersTrashAll, folderId),

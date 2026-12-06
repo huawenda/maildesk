@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import { CircleNotch, Folder, Trash } from "@phosphor-icons/react"
+import { Archive, CircleNotch, Folder, HardDrives, PaperPlaneTilt, Trash, Tray } from "@phosphor-icons/react"
 import type { Folder as FolderRow, FolderUsage } from "@shared/types"
-import { OverlayScrollbar } from "@/components/OverlayScrollbar"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { useFocusTrap } from "@/hooks/use-focus-trap"
@@ -21,8 +20,12 @@ const ROLE_LABEL: Record<string, string> = {
 const displayName = (folder: FolderRow): string =>
   (folder.role && ROLE_LABEL[folder.role]) || folder.name || folder.path
 
+/** MailDesk 本地账户的固定 id（迁移 v13 建） */
+const LOCAL_ACCOUNT_ID = "maildesk-local"
+
 type ManageRow =
-  | { kind: "group"; key: string; label: string }
+  | { kind: "group"; key: string; label: string; icon?: "folder" | "archive" | "drive" }
+  | { kind: "divider"; key: string }
   | { kind: "folder"; key: string; folder: FolderRow; label: string; depth: number }
 
 interface MailboxManageDialogProps {
@@ -31,37 +34,49 @@ interface MailboxManageDialogProps {
   accountEmail?: string | null
   /** 该账户的全部文件夹（含未启用），用来给统计行配名字与层级 */
   folders: FolderRow[]
+  /** MailDesk 本地账户的文件夹：单独成组统计，占用同样能清空 */
+  localFolders: FolderRow[]
   onClose: () => void
   /** 永久删除该文件夹的全部邮件（服务器 + 本地），失败返回 null */
   onEmptyFolder: (folderId: string, label: string) => Promise<{ deleted: number; failed: number } | null>
+  /** 永久删除本地文件夹里的全部邮件（只动本地库），失败返回 null */
+  onEmptyLocalFolder: (folderId: string, label: string) => Promise<{ deleted: number; failed: number } | null>
 }
 
 /**
  * 邮箱管理：按文件夹列出本地邮件数与占用（邮件本体 + 附件），并支持一键清空某个文件夹。
  * 本体只统计正文列（有 HTML 取 HTML、否则纯文本），正文未缓存时按「整封 − 附件」估算；
  * 附件按服务器声明的解码尺寸叠加，与本地是否已缓存无关。
+ * 列表分两个账户组（服务端账户 / MailDesk），与「移动到文件夹」同口径（2026-12-07 用户要求）。
  */
 export function MailboxManageDialog({
   open,
   accountId,
   accountEmail,
   folders,
+  localFolders,
   onClose,
-  onEmptyFolder
+  onEmptyFolder,
+  onEmptyLocalFolder
 }: MailboxManageDialogProps) {
   const [usage, setUsage] = useState<FolderUsage[]>([])
   const [loading, setLoading] = useState(false)
   const [note, setNote] = useState<string | null>(null)
-  const [pending, setPending] = useState<{ folder: FolderRow; label: string; count: number; bytes: number } | null>(null)
+  const [pending, setPending] = useState<{
+    folder: FolderRow
+    label: string
+    count: number
+    bytes: number
+    local: boolean
+  } | null>(null)
   const [busy, setBusy] = useState(false)
-  const listRef = useRef<HTMLDivElement>(null)
 
   const load = (id: string) => {
     setLoading(true)
     setNote(null)
-    return mail.folders
-      .usage(id)
-      .then((rows) => setUsage(rows))
+    // 服务端账户与 MailDesk 本地账户一起统计：本地组也要显示数量与占用
+    return Promise.all([mail.folders.usage(id), mail.folders.usage(LOCAL_ACCOUNT_ID)])
+      .then(([server, local]) => setUsage([...server, ...local]))
       .catch((error) => setNote(ipcErrorMessage(error)))
       .finally(() => setLoading(false))
   }
@@ -76,8 +91,8 @@ export function MailboxManageDialog({
   const usageOf = useMemo(() => new Map(usage.map((item) => [item.folderId, item])), [usage])
 
   /**
-   * 统计行：系统文件夹平铺，自建文件夹统一收进「其他文件夹」分组标题下（分组行不可选中、
-   * 不显示统计与删除按钮）。没有 \\Noselect 容器时用虚拟分组，和侧栏的层级口径一致。
+   * 统计行：两个账户组（服务端账户 / MailDesk）。服务端组里系统文件夹平铺、自建文件夹收进
+   * 「其他文件夹」分组标题下；MailDesk 组的本地文件夹直接平铺，占用同样可以清空。
    */
   const rows = useMemo<ManageRow[]>(() => {
     // 未启用的文件夹只有真的存了邮件才露出来：公司邮箱动辄上百个空目录，全列出来没法看
@@ -95,27 +110,45 @@ export function MailboxManageDialog({
     const custom = visible
       .filter((folder) => folder.role === null)
       .sort((a, b) => a.path.localeCompare(b.path, "zh-Hans-CN"))
-    if (custom.length === 0) return system
 
-    const container = custom.find((folder) => segmentsOf(folder).length === 1 && children(folder).length > 0)
-    const group: ManageRow = {
-      kind: "group",
-      key: container?.id ?? "custom-group",
-      label: container ? displayName(container) : "其他文件夹"
+    const serverRows: ManageRow[] = [
+      { kind: "group", key: "account", label: accountEmail ?? "服务端账户", icon: "drive" },
+      ...system
+    ]
+
+    if (custom.length > 0) {
+      const container = custom.find((folder) => segmentsOf(folder).length === 1 && children(folder).length > 0)
+      serverRows.push({
+        kind: "group",
+        key: container?.id ?? "custom-group",
+        label: container ? displayName(container) : "其他文件夹"
+      })
+      serverRows.push(
+        ...custom
+          .filter((folder) => folder.id !== container?.id)
+          .map((folder) => ({
+            kind: "folder" as const,
+            folder,
+            label: displayName(folder),
+            depth: Math.max(1, segmentsOf(folder).length - 1),
+            key: folder.id
+          }))
+      )
     }
 
-    const rest: ManageRow[] = custom
-      .filter((folder) => folder.id !== container?.id)
-      .map((folder) => ({
+    return [
+      ...serverRows,
+      { kind: "divider", key: "local-divider" },
+      { kind: "group", key: "local-account", label: "MailDesk", icon: "archive" },
+      ...localFolders.map((folder) => ({
         kind: "folder" as const,
         folder,
-        label: displayName(folder),
-        depth: Math.max(1, segmentsOf(folder).length - 1),
+        label: folder.name,
+        depth: 0,
         key: folder.id
       }))
-
-    return [...system, group, ...rest]
-  }, [folders, usageOf])
+    ]
+  }, [folders, usageOf, localFolders, accountEmail])
 
   const folderCount = rows.filter((row) => row.kind === "folder").length
 
@@ -130,7 +163,10 @@ export function MailboxManageDialog({
     if (!pending) return
     setBusy(true)
     try {
-      const result = await onEmptyFolder(pending.folder.id, pending.label)
+      // 本地文件夹只动本地库；服务端文件夹走「服务器 + 本地」永久删除
+      const result = pending.local
+        ? await onEmptyLocalFolder(pending.folder.id, pending.label)
+        : await onEmptyFolder(pending.folder.id, pending.label)
       if (result) {
         setPending(null)
         if (accountId) await load(accountId)
@@ -167,35 +203,44 @@ export function MailboxManageDialog({
           <span className="shrink-0 tabular-nums">总占用 {formatSize(totalBytes)}</span>
         </div>
 
-        <div className="relative flex min-h-0 flex-1 flex-col">
-          <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_72px_88px_36px] items-center gap-2 border-b border-table-line py-1.5 pl-[38px] pr-4 text-mac-caption font-medium text-mac-label-secondary">
+        {/* 与「移动到文件夹」同一套列表规则：最小 220px / 最大 55vh，溢出时内部滚动（2026-12-07 用户要求） */}
+        <div className="flex flex-col">
+          <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_72px_88px_36px] items-center gap-2 border-b border-table-line py-1.5 pl-[34px] pr-4 text-mac-caption font-medium text-mac-label-secondary">
             <span>文件夹</span>
             <span className="text-right">数量</span>
             <span className="text-right">占用</span>
             <span />
           </div>
 
-          <div
-            ref={listRef}
-            className="scrollbar-overlay flex min-h-[220px] max-h-[52vh] flex-1 flex-col gap-0.5 overflow-y-auto px-2 py-1"
-          >
+          <div className="scrollbar-overlay flex max-h-[55vh] min-h-[220px] flex-col gap-0.5 overflow-y-auto px-2 py-2">
             {loading && rows.length === 0 ? (
-              <div className="flex h-[220px] items-center justify-center gap-2 text-mac-body text-mac-label-secondary">
+              <div className="flex h-[220px] shrink-0 items-center justify-center gap-2 text-mac-body text-mac-label-secondary">
                 <CircleNotch className="size-4 animate-spin" /> 正在统计…
               </div>
             ) : rows.length === 0 ? (
-              <div className="flex h-[220px] items-center justify-center text-mac-body text-mac-label-secondary">
+              <div className="flex h-[220px] shrink-0 items-center justify-center text-mac-body text-mac-label-secondary">
                 没有可统计的文件夹
               </div>
             ) : (
               rows.map((row) => {
+                if (row.kind === "divider") {
+                  // 与「移动到文件夹」同款：账户组之间一条内缩的 --border 分隔线
+                  return <div key={row.key} className="mx-2 my-2 h-px shrink-0 bg-border" aria-hidden />
+                }
                 if (row.kind === "group") {
+                  const GroupIcon = row.icon === "drive" ? HardDrives : row.icon === "archive" ? Archive : Folder
+                  // 账户组标题用 11px 小标题；「其他文件夹」是文件夹级分组，字号与文件夹行一致（2026-12-07 用户要求）
+                  const accountHeader = row.icon === "drive" || row.icon === "archive"
                   return (
                     <div
                       key={row.key}
-                      className="flex h-7 items-center gap-2 px-2 text-mac-callout font-medium text-mac-label"
+                      className={cn(
+                        // gap-2 与文件夹行一致：图标都在 12px，文字都在 34px（和列头「文件夹」同一条竖线）
+                        "mb-1 flex shrink-0 items-center gap-2 px-3 py-1 font-medium text-muted-foreground",
+                        accountHeader ? "text-[11px]" : "text-mac-body"
+                      )}
                     >
-                      <Folder className="size-3.5 shrink-0 text-mac-label-secondary" />
+                      <GroupIcon className="size-3.5" />
                       <span className="truncate">{row.label}</span>
                     </div>
                   )
@@ -205,23 +250,29 @@ export function MailboxManageDialog({
                 const count = stat?.count ?? 0
                 const bytes = stat?.bytes ?? 0
                 const depth = Math.min(3, row.depth)
+                const isLocal = localFolders.some((item) => item.id === folder.id)
+                const RowIcon =
+                  folder.id === "local-inbox" ? Tray : folder.id === "local-sent" ? PaperPlaneTilt : Folder
                 return (
                   <div
                     key={row.key}
-                    className="group grid h-8 grid-cols-[minmax(0,1fr)_72px_88px_36px] items-center gap-2 rounded-mac-item pr-2 text-mac-body transition-colors hover:bg-row-hover"
-                    style={{ paddingLeft: 8 + depth * 14 }}
+                    className="group grid h-8 shrink-0 grid-cols-[minmax(0,1fr)_72px_88px_36px] items-center gap-2 rounded-mac-item pr-2 text-mac-body transition-colors hover:bg-row-hover"
+                    // 与「移动到文件夹」同口径：12px 起步（和组标题图标对齐），每级缩进 16px
+                    style={{ paddingLeft: 12 + depth * 16 }}
                   >
                     <span className="flex min-w-0 items-center gap-2">
-                      <Folder
+                      <RowIcon
                         className={cn(
                           "size-3.5 shrink-0",
-                          folder.role === "inbox" ? "text-mac-accent" : "text-mac-label-secondary"
+                          folder.role === "inbox" || folder.id === "local-inbox"
+                            ? "text-mac-accent"
+                            : "text-mac-label-secondary"
                         )}
                       />
                       <span className="truncate" title={folder.path}>
                         {row.label}
                       </span>
-                      {!folder.enabled ? (
+                      {!folder.enabled && !isLocal ? (
                         <span className="shrink-0 rounded bg-mac-fill-tertiary px-1 py-px text-[10px] text-mac-label-secondary">
                           未同步
                         </span>
@@ -238,7 +289,7 @@ export function MailboxManageDialog({
                       title={`删除「${row.label}」的全部邮件`}
                       aria-label={`删除「${row.label}」的全部邮件`}
                       disabled={count === 0}
-                      onClick={() => setPending({ folder, label: row.label, count, bytes })}
+                      onClick={() => setPending({ folder, label: row.label, count, bytes, local: isLocal })}
                       className="flex size-6 items-center justify-center justify-self-end rounded text-muted-foreground/70 transition-colors hover:bg-destructive/10 hover:text-destructive disabled:pointer-events-none disabled:opacity-30"
                     >
                       <Trash className="size-3.5" />
@@ -248,7 +299,6 @@ export function MailboxManageDialog({
               })
             )}
           </div>
-          <OverlayScrollbar target={listRef} />
         </div>
 
         <div className="flex shrink-0 items-center justify-between gap-3 border-t border-table-line px-4 py-3">
@@ -267,8 +317,8 @@ export function MailboxManageDialog({
             </div>
             <div className="flex-1 px-4 py-4">
               <DialogDescription className="text-[12.5px] leading-relaxed">
-                将永久删除「{pending.label}」中的 {pending.count} 封邮件（服务器与本地，
-                约 {formatSize(pending.bytes)}），此操作不可恢复。
+                将永久删除「{pending.label}」中的 {pending.count} 封邮件（
+                {pending.local ? "仅本地" : "服务器与本地"}，约 {formatSize(pending.bytes)}），此操作不可恢复。
               </DialogDescription>
             </div>
             <div className="flex shrink-0 items-center justify-end gap-2 border-t border-table-line px-4 py-3">

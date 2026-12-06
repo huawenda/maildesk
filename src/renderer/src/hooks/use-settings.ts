@@ -28,7 +28,7 @@ export function useSettings() {
   const [groupHeadersNonCompact, setGroupHeadersNonCompact] = useState<boolean>(true)
   const [stickyGroupHeaders, setStickyGroupHeaders] = useState<boolean>(true)
   const [showTimeNonCompact, setShowTimeNonCompact] = useState<boolean>(true)
-  const [folderCount, setFolderCount] = useState<"unread" | "total">("unread")
+  const [folderCountModes, setFolderCountModes] = useState<Record<string, "unread" | "total">>({})
   const [closeToTray, setCloseToTray] = useState<boolean>(false)
   const [windowRoundedCorners, setWindowRoundedCorners] = useState<boolean>(true)
   // 阅读器「适配宽度」：localStorage 镜像一份，首帧不闪
@@ -58,7 +58,7 @@ export function useSettings() {
         setGroupHeadersNonCompact(settings.groupHeadersNonCompact)
         setStickyGroupHeaders(settings.stickyGroupHeaders)
         setShowTimeNonCompact(settings.showTimeNonCompact)
-        setFolderCount(settings.folderCount)
+        setFolderCountModes(settings.folderCountModes)
         setCloseToTray(settings.closeToTray)
         setWindowRoundedCorners(settings.windowRoundedCorners)
         setFitWidth(settings.fitWidth)
@@ -149,8 +149,8 @@ export function useSettings() {
 
   useEffect(() => {
     if (!ready.current) return
-    persist({ folderCount })
-  }, [folderCount, persist])
+    persist({ folderCountModes })
+  }, [folderCountModes, persist])
 
   useEffect(() => {
     if (!ready.current) return
@@ -207,8 +207,8 @@ export function useSettings() {
     setStickyGroupHeaders,
     showTimeNonCompact,
     setShowTimeNonCompact,
-    folderCount,
-    setFolderCount,
+    folderCountModes,
+    setFolderCountModes,
     fitWidth,
     setFitWidth,
     closeToTray,

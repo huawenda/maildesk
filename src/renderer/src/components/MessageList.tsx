@@ -1,6 +1,21 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type Ref } from "react"
 import { useVirtualizer } from "@tanstack/react-virtual"
-import { CaretDown, CaretUp, CaretRight, Tray, CircleNotch, Paperclip, Archive, X } from "@phosphor-icons/react"
+import {
+  ArrowsDownUp,
+  CaretDown,
+  CaretRight,
+  CaretUp,
+  CircleNotch,
+  Copy,
+  Envelope,
+  EnvelopeOpen,
+  FolderSimple,
+  Paperclip,
+  Trash,
+  Tray,
+  Archive,
+  X
+} from "@phosphor-icons/react"
 import { avatarColor, formatCompactTime, formatListTime, initials } from "@/lib/format"
 import type { Message } from "@/lib/message"
 import { groupByDay, groupBySize, type ListRow } from "@/lib/grouping"
@@ -658,7 +673,7 @@ export function MessageList({
               <span className="font-medium tabular-nums text-foreground">
                 {searchTotal ?? messages.length}
               </span>{" "}
-              封 · {searchScopeLabel ?? "全部字段"}
+              封 · {searchScopeLabel ?? "全部"}
             </span>
           )}
           {!searchBusy && (searchTotal ?? messages.length) > messages.length ? (
@@ -1011,36 +1026,67 @@ function GroupHeader({
 }) {
   const menu =
     ids.length > 0 ? (
-      <ContextMenuContent className="w-44">
-        <ContextMenuItem onSelect={onToggle}>{collapsed ? "展开本组" : "折叠本组"}</ContextMenuItem>
-        <ContextMenuItem onSelect={onToggleAll ?? onToggle}>展开 / 折叠所有组</ContextMenuItem>
+      // 菜单项统一带图标（与邮件行右键菜单同口径）；宽度固定 208px，保证「移到已删除（本组全部）」不换行
+      <ContextMenuContent className="w-52 whitespace-nowrap">
+        <ContextMenuItem onSelect={onToggle}>
+          {collapsed ? (
+            <CaretRight className="size-3.5 text-mac-label-secondary" />
+          ) : (
+            <CaretDown className="size-3.5 text-mac-label-secondary" />
+          )}
+          {collapsed ? "展开本组" : "折叠本组"}
+        </ContextMenuItem>
+        <ContextMenuItem onSelect={onToggleAll ?? onToggle}>
+          <ArrowsDownUp className="size-3.5 text-mac-label-secondary" />
+          展开 / 折叠所有组
+        </ContextMenuItem>
         <ContextMenuSeparator />
         {onSetReadMany ? (
           <>
-            <ContextMenuItem onSelect={() => onSetReadMany(ids, true)}>全部标为已读</ContextMenuItem>
-            <ContextMenuItem onSelect={() => onSetReadMany(ids, false)}>全部标为未读</ContextMenuItem>
+            <ContextMenuItem onSelect={() => onSetReadMany(ids, true)}>
+              <EnvelopeOpen className="size-3.5 text-mac-label-secondary" />
+              全部标为已读
+            </ContextMenuItem>
+            <ContextMenuItem onSelect={() => onSetReadMany(ids, false)}>
+              <Envelope className="size-3.5 text-mac-label-secondary" />
+              全部标为未读
+            </ContextMenuItem>
           </>
         ) : null}
         {onRequestTransfer ? (
           <ContextMenuSub>
-            <ContextMenuSubTrigger>移动到…</ContextMenuSubTrigger>
-            <ContextMenuSubContent className="w-48">
-              <ContextMenuItem onSelect={() => onRequestTransfer("move", ids)}>移动到文件夹…</ContextMenuItem>
-              <ContextMenuItem onSelect={() => onRequestTransfer("copy", ids)}>复制到文件夹…</ContextMenuItem>
+            <ContextMenuSubTrigger>
+              <FolderSimple className="size-3.5 text-mac-label-secondary" />
+              移动到…
+            </ContextMenuSubTrigger>
+            <ContextMenuSubContent className="w-48 whitespace-nowrap">
+              <ContextMenuItem onSelect={() => onRequestTransfer("move", ids)}>
+                <FolderSimple className="size-3.5 text-mac-label-secondary" />
+                移动到文件夹…
+              </ContextMenuItem>
+              <ContextMenuItem onSelect={() => onRequestTransfer("copy", ids)}>
+                <Copy className="size-3.5 text-mac-label-secondary" />
+                复制到文件夹…
+              </ContextMenuItem>
             </ContextMenuSubContent>
           </ContextMenuSub>
         ) : null}
         {onDeleteMany ? (
-          <ContextMenuItem
-            onSelect={() =>
-              permanentDelete && onRequestPurge
-                ? onRequestPurge(ids, label)
-                : onDeleteMany(ids)
-            }
-            className={permanentDelete ? "text-destructive" : undefined}
-          >
-            {permanentDelete ? "永久删除本组全部邮件" : "移到已删除（本组全部）"}
-          </ContextMenuItem>
+          // 删除类动作统一危险色，并与上面的操作之间画一条分隔线（与邮件行右键菜单同口径）
+          <>
+            <ContextMenuSeparator />
+            <ContextMenuItem
+              variant="destructive"
+              onSelect={() =>
+                permanentDelete && onRequestPurge
+                  ? onRequestPurge(ids, label)
+                  : onDeleteMany(ids)
+              }
+            >
+              <Trash className="size-3.5" />
+              {permanentDelete ? "永久删除本组全部邮件" : "移到已删除（本组全部）"}
+            </ContextMenuItem>
+          </>
         ) : null}
       </ContextMenuContent>
     ) : null

@@ -5,7 +5,7 @@ import { summaryToMessage } from "@/lib/live"
 import type { Message } from "@/lib/message"
 
 const SCOPE_LABELS: Record<SearchScope, string> = {
-  all: "全部字段",
+  all: "全部",
   from: "发件人",
   to: "收件人",
   subject: "标题",

@@ -60,6 +60,9 @@
 - 迁移 v13 增加 `account.kind` 与 `folder.local`：`maildesk-local` 是 `kind='local'` 的隐藏账户，
   它的文件夹 `local=1`，归档邮件搬进来后 `folder_id` 指向本地收件箱。`listAccounts` 只返回 `kind='imap'`，
   ☰ / 设置 / 同步引擎都看不到本地账户；本地文件夹也不参与 `refreshFolders` 的服务器清单对比。
+- 迁移 v14 增加本地回收站 `local-trash`（`role='trash'`）：本地文件夹的「清空文件夹…」与非永久删除都把邮件移进这里
+  （可复原），在「已删除」里删除才是永久删库。`listLocalFolders` 用 `CASE WHEN role='trash' THEN 1 ELSE 0 END`
+  排序，保证它恒排本地分组最后；收件箱 / 已发送 / 已删除都禁止重命名与删除。
 - 内嵌 cid 图在同步时转成 data URL 写进 `body_html`（迁移 v9 / v10）；仍带 `cid:` 的正文说明是旧缓存，
   由启动时的 `bodyBackfillLoop` 重取。
 
@@ -115,5 +118,8 @@
 | v11 | `attachment.cached_at`：缓存落盘时间，附件管理页据此筛选已下载；LRU 与懒校验清空 |
 | v12 | `message.archived_at`：本地归档时间。归档=正文与附件先落本地、再删服务器副本；非空的行不参与对账删除，附件缓存不参与 LRU。`idx_message_archived` 支撑候选查询 |
 | v13 | `account.kind`（`imap` / `local`）与 `folder.local`：建隐藏的 MailDesk 本地账户 `maildesk-local`，固定收件箱 / 已发送两个本地文件夹；归档邮件搬进本地收件箱，本地文件夹不参与同步与对账 |
+| v14 | 本地回收站：新增固定本地文件夹 `local-trash`（「已删除」，`role='trash'`）。本地文件夹的清空与非永久删除把邮件移进这里，永久删除才删行 |
+| v15 | 修复 `folder.sort_order` 膨胀：旧 `upsertFolder` 每次刷新给自建文件夹叠加 50，长期同步后容器「其他文件夹」被顶到几千、拖拽排序后排到子文件夹后面。按账户把 `role IS NULL` 的文件夹重排成紧凑的 0..n-1 |
+| v16 | v15 的关联子查询 UPDATE 在 SQLite 里会边读边改同一张表，结果不确定（可能留下重复序号）。改为先用窗口函数算好排名写进临时表，再回写 `sort_order`：父级目录排最前，其余按原 `sort_order` / `path` 保持相对顺序 |
 | — | 2026-11-29 | 无 schema 变更：`listMessages` / `searchMessages` 改用 `SUMMARY_COLUMNS` 只取摘要列，不再 `SELECT *` 读整段 `body_html`（切文件夹提速） |
 | — | 2026-12-04 | 无 schema 变更：`folderUsage`（邮箱管理）体积口径改为「邮件本体 + 附件」——`LEFT JOIN` 聚合每封邮件的 `attachment.size`（`size IS NOT NULL`）后与本体字节相加；本体口径不变（有缓存正文取 `body_html` / `body_text` 的 UTF-8 字节，无缓存按 `RFC822.SIZE − 附件` 估算） |

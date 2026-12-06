@@ -21,6 +21,7 @@ export const CH = {
   foldersList: "folders:list",
   foldersScan: "folders:scan",
   foldersSetEnabled: "folders:set-enabled",
+  foldersReorder: "folders:reorder",
   foldersMarkRead: "folders:mark-read",
   foldersEmpty: "folders:empty",
   foldersTrashAll: "folders:trash-all",

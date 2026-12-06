@@ -248,8 +248,8 @@ export interface Settings {
   stickyGroupHeaders: boolean
   /** 标准视图的列表日期后是否补 HH:mm（紧凑始终带时间） */
   showTimeNonCompact: boolean
-  /** 侧栏文件夹角标显示未读数还是邮件总数 */
-  folderCount: "unread" | "total"
+  /** 每个文件夹单独设置的角标口径（未读数 / 邮件总数）；没有记录时按未读数 */
+  folderCountModes: Record<string, "unread" | "total">
   /** 点窗口关闭键时最小化到托盘，而不是退出应用 */
   closeToTray: boolean
   /** 窗口使用系统圆角（Windows 11 生效；只读于建窗时，改动需重启窗口） */
@@ -433,6 +433,8 @@ export interface MailApi {
     scan(accountId: string): Promise<Folder[]>
     /** 保存勾选：paths 为要启用的路径，其余隐藏；收件箱强制启用 */
     setEnabled(accountId: string, paths: string[]): Promise<Folder[]>
+    /** 侧栏自建文件夹拖拽排序：按给定 id 顺序重写 sort_order */
+    reorder(ids: string[]): Promise<void>
     /** 整箱标为已读（本地 + 服务器一次 STORE） */
     markRead(folderId: string): Promise<{ updated: number }>
     /** 清空文件夹：把其中的邮件全部移到「已删除」（可恢复） */

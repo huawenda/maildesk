@@ -32,6 +32,7 @@ import {
   deleteLocalFolder,
   listLocalFolders,
   renameLocalFolder,
+  reorderCustomFolders,
   setFolderSelection
 } from "../db/folders"
 import {
@@ -213,6 +214,12 @@ export function registerIpc(): void {
     // 新勾选的文件夹要立刻开始同步；不阻塞弹窗返回
     void syncNow(accountId).catch(() => undefined)
     return folders
+  })
+
+  // 侧栏自建文件夹拖拽排序：只改本地 sort_order，不联网
+  ipcMain.handle(CH.foldersReorder, (_event, raw: unknown) => {
+    const ids = parse(z.array(idSchema).max(500), raw)
+    reorderCustomFolders(ids)
   })
 
   // 文件夹右键：整箱标已读 / 清空（永久）。

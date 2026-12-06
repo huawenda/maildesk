@@ -14,7 +14,7 @@ export const DEFAULT_SETTINGS: Settings = {
   groupHeadersNonCompact: true,
   stickyGroupHeaders: true,
   showTimeNonCompact: true,
-  folderCount: "unread",
+  folderCountModes: {},
   closeToTray: false,
   windowRoundedCorners: true,
   fitWidth: false,

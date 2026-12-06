@@ -76,6 +76,8 @@ export default function App() {
   const [folderTick, setFolderTick] = useState(0)
   // 侧栏角标以本地库为准（和列表未读态同源），fileId -> 未读数
   const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({})
+  // 附件管理页的搜索关键词：与邮件搜索共用标题栏胶囊，但各自独立记忆
+  const [attachmentQuery, setAttachmentQuery] = useState("")
   const [localFolders, setLocalFolders] = useState<Folder[]>([])
   const [unreadTick, setUnreadTick] = useState(0)
   const itemsRef = useRef<Message[]>(seedMessages)
@@ -131,8 +133,8 @@ export default function App() {
     setStickyGroupHeaders,
     showTimeNonCompact,
     setShowTimeNonCompact,
-    folderCount,
-    setFolderCount,
+    folderCountModes,
+    setFolderCountModes,
     closeToTray,
     setCloseToTray,
     windowRoundedCorners,
@@ -530,9 +532,13 @@ export default function App() {
     [live]
   )
 
-  // 搜索结果是跨文件夹的：永久删除与否要看这封邮件自己所在的文件夹，而不是列表当前选中的箱子
+  // 搜索结果是跨文件夹的：永久删除与否要看这封邮件自己所在的文件夹，而不是列表当前选中的箱子。
+  // MailDesk 本地「已删除」（role = trash）同口径。
   const inTrash = live
-    ? liveFolders.find((folder) => folder.id === (search.active ? selected?.folderId : folderId))?.role === "trash"
+    ? (
+        liveFolders.find((folder) => folder.id === (search.active ? selected?.folderId : folderId)) ??
+        localFolders.find((folder) => folder.id === (search.active ? selected?.folderId : folderId))
+      )?.role === "trash"
     : false
 
   // 一次性操作反馈（PRD 6.6）：成功用中性样式，只有失败才红色警告；3.5s 后自动消失
@@ -712,13 +718,16 @@ export default function App() {
 
   const restoreMessage = useCallback(
     (id: string) => {
-      if (!inboxFolderId) {
+      // MailDesk 本地「已删除」里的邮件复原到本地收件箱，其余一律回服务器收件箱
+      const localTrashId = localFolders.find((folder) => folder.role === "trash")?.id
+      const target = folderId === localTrashId ? "local-inbox" : inboxFolderId
+      if (!target) {
         showNotice("复原失败 · 找不到收件箱")
         return
       }
-      moveMessage(id, inboxFolderId)
+      moveMessage(id, target)
     },
-    [inboxFolderId, moveMessage, showNotice]
+    [folderId, localFolders, inboxFolderId, moveMessage, showNotice]
   )
 
   const deleteIds = useCallback(
@@ -803,6 +812,23 @@ export default function App() {
     }
   }, [live, liveFolders, folderId, activeAccountId, tabs, showNotice])
 
+  /** MailDesk 本地「已删除」右键：先确认，再永久删除其中的本地邮件 */
+  const requestEmptyLocalTrash = useCallback(
+    async (id: string) => {
+      try {
+        const list = await mail.messages.list(id)
+        if (list.length === 0) {
+          showNotice("已删除是空的", "neutral")
+          return
+        }
+        setPurgeTarget({ label: "已删除", count: list.length, ids: list.map((item) => item.id) })
+      } catch (error) {
+        showNotice("读取已删除失败 · " + describeIpcError(error))
+      }
+    },
+    [showNotice]
+  )
+
   /** 分组右键「永久删除组内全部邮件」：先确认，再走同一条永久删除 */
   const requestPurgeMany = useCallback(
     (ids: string[], label: string) => {
@@ -848,15 +874,19 @@ export default function App() {
     [live, search, showNotice]
   )
 
-  /** 普通文件夹右键「清空文件夹」：先弹确认，再永久删除服务器与本地邮件 */
+  /** 文件夹右键「清空文件夹」：先弹确认，再把邮件移到「已删除」（服务端与 MailDesk 本地通用） */
   const requestEmptyFolder = useCallback(
     (id: string) => {
-      const folder = liveFolders.find((item) => item.id === id)
+      const folder =
+        liveFolders.find((item) => item.id === id) ?? localFolders.find((item) => item.id === id)
       if (!folder) return
-      const label = navList.find((item) => item.id === id)?.label ?? folder.name
+      const label =
+        navList.find((item) => item.id === id)?.label ??
+        localFolders.find((item) => item.id === id)?.name ??
+        folder.name
       setEmptyTarget({ id, label, total: folder.totalCount })
     },
-    [liveFolders, navList]
+    [liveFolders, localFolders, navList]
   )
 
   /**
@@ -920,6 +950,39 @@ export default function App() {
         showNotice(
           result.failed > 0
             ? `已删除 ${result.deleted} 封，${result.failed} 封被服务器拒绝`
+            : `已清空「${label}」（${result.deleted} 封）`,
+          result.failed > 0 ? "error" : "neutral"
+        )
+        return result
+      } catch (error) {
+        showNotice("删除失败 · " + describeIpcError(error))
+        return null
+      }
+    },
+    [tabs, activeAccountId, folderId, showNotice]
+  )
+
+  /** 邮箱管理里的本地文件夹删除：只动本地库（永久删行 + 清附件缓存），不碰任何服务器 */
+  const emptyLocalFolderFromManager = useCallback(
+    async (id: string, label: string) => {
+      try {
+        const list = await mail.messages.list(id)
+        if (list.length === 0) return { deleted: 0, failed: 0 }
+        const ids = list.map((item) => item.id)
+        const result = await mail.messages.remove(ids, true)
+        tabs.remove(new Set(ids))
+        folderCacheRef.current.delete(`${activeAccountId ?? ""}|${id}`)
+        if (folderId === id) {
+          setItems([])
+          setSelectedId(null)
+          setSelectedIds([])
+        }
+        setRefreshTick((tick) => tick + 1)
+        setFolderTick((tick) => tick + 1)
+        setUnreadTick((tick) => tick + 1)
+        showNotice(
+          result.failed > 0
+            ? `已删除 ${result.deleted} 封，${result.failed} 封失败`
             : `已清空「${label}」（${result.deleted} 封）`,
           result.failed > 0 ? "error" : "neutral"
         )
@@ -1373,6 +1436,9 @@ export default function App() {
         searchScope={search.scope}
         onSearchScopeChange={search.setScope}
         searchFocusToken={search.focusToken}
+        searchMode={attachmentsActive ? "attachments" : "mail"}
+        attachmentQuery={attachmentQuery}
+        onAttachmentQueryChange={setAttachmentQuery}
         density={density}
         onDensityChange={setDensity}
         theme={theme}
@@ -1433,7 +1499,16 @@ export default function App() {
                 0
               )
             }}
-            countMode={folderCount}
+            countModeOf={(id) => folderCountModes[id] ?? "unread"}
+            onSetCountMode={(id, mode) =>
+              setFolderCountModes((current) => {
+                const next = { ...current }
+                // 未读数是默认口径，不占存储
+                if (mode === "unread") delete next[id]
+                else next[id] = mode
+                return next
+              })
+            }
             onSelectFolder={(id) => {
               switchFolder(id)
               // 抽屉式侧栏里选完箱子就收回去，别挡着列表（2026-11-27）
@@ -1442,6 +1517,23 @@ export default function App() {
             onManageFolders={() => setFolderPickerOpen(true)}
             onMarkAllRead={(id) => void markFolderRead(id)}
             onEmptyFolder={requestEmptyFolder}
+            onReorderFolders={(ids) => {
+              // 先乐观更新本地顺序（和写库用同一套 100+index），松手即落位，不等 IPC 回来；
+              // 写库失败再拉一次真实顺序把它纠正回来
+              setLiveFolders((current) =>
+                current.map((folder) => {
+                  const index = ids.indexOf(folder.id)
+                  return index >= 0 ? { ...folder, sortOrder: 100 + index } : folder
+                })
+              )
+              void mail.folders
+                .reorder(ids)
+                .then(() => setFolderTick((tick) => tick + 1))
+                .catch((error) => {
+                  showNotice("排序保存失败 · " + describeIpcError(error))
+                  setFolderTick((tick) => tick + 1)
+                })
+            }}
             onManageMailbox={() => setMailboxOpen(true)}
             onOpenArchive={() => setArchiveOpen(true)}
             attachmentsActive={tabs.activeId === "attachments"}
@@ -1453,6 +1545,7 @@ export default function App() {
             onCreateLocalFolder={() => setNewLocalFolderOpen(true)}
             onRenameLocalFolder={(folder) => setLocalFolderAction({ mode: "rename", folder })}
             onDeleteLocalFolder={(folder) => setLocalFolderAction({ mode: "delete", folder })}
+            onEmptyLocalTrash={(id) => void requestEmptyLocalTrash(id)}
             onSelectLabel={(label) => {
               setActiveLabel((current) => (current === label ? null : label))
               search.setQuery("")
@@ -1500,6 +1593,8 @@ export default function App() {
                 active={attachmentsActive}
                 accounts={accounts}
                 folders={attachmentFolders}
+                query={attachmentQuery}
+                onQueryChange={setAttachmentQuery}
                 onOpenMessage={openMessageById}
               />
             </div>
@@ -1600,8 +1695,8 @@ export default function App() {
         onStickyGroupHeadersChange={setStickyGroupHeaders}
         showTimeNonCompact={showTimeNonCompact}
         onShowTimeNonCompactChange={setShowTimeNonCompact}
-        folderCount={folderCount}
-        onFolderCountChange={setFolderCount}
+        folderCountModes={folderCountModes}
+        onFolderCountModesChange={setFolderCountModes}
         closeToTray={closeToTray}
         onCloseToTrayChange={setCloseToTray}
         windowRoundedCorners={windowRoundedCorners}
@@ -1665,8 +1760,10 @@ export default function App() {
         accountId={activeAccountId}
         accountEmail={selfAccount?.email}
         folders={liveFolders}
+        localFolders={localFolders}
         onClose={() => setMailboxOpen(false)}
         onEmptyFolder={emptyFolderFromManager}
+        onEmptyLocalFolder={emptyLocalFolderFromManager}
       />
 
       <ArchiveDialog

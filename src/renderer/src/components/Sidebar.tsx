@@ -1,5 +1,5 @@
-import { Fragment, useRef, useState } from "react"
-import { Pulse, Archive, CaretDown, CaretRight, ClockCounterClockwise, EnvelopeSimple, HardDrives, NotePencil, Folder, Folders, Tray, ArrowsClockwise, Paperclip, PaperPlaneTilt, Plus, Gear, ShieldWarning, Trash } from "@phosphor-icons/react"
+import { Fragment, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react"
+import { Pulse, Archive, Broom, CaretDown, CaretRight, ClockCounterClockwise, EnvelopeOpen, EnvelopeSimple, HardDrives, Hash, NotePencil, Folder, Folders, PencilSimple, Tray, ArrowsClockwise, Paperclip, PaperPlaneTilt, Plus, Gear, ShieldWarning, Trash } from "@phosphor-icons/react"
 import { OverlayScrollbar } from "@/components/OverlayScrollbar"
 import type { Folder as FolderRow } from "@shared/types"
 import type { NavFolder } from "@/lib/live"
@@ -8,6 +8,12 @@ import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
+  ContextMenuRadioGroup,
+  ContextMenuRadioItem,
+  ContextMenuSeparator,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
   ContextMenuTrigger
 } from "@/components/ui/context-menu"
 import { readStored, store } from "@/lib/preferences"
@@ -33,8 +39,10 @@ interface SidebarProps {
   activeLabel: string | null
   unreadOf: (id: string) => number
   totalOf: (id: string) => number
-  /** 角标口径：未读数或总邮件数 */
-  countMode: "unread" | "total"
+  /** 角标口径：每个文件夹可单独设置（未读数 / 邮件总数），没有记录时按未读数 */
+  countModeOf: (id: string) => "unread" | "total"
+  /** 右键「角标显示」：保存某个文件夹的口径 */
+  onSetCountMode: (id: string, mode: "unread" | "total") => void
   onSelectFolder: (id: string) => void
   onSelectLabel: (label: string) => void
   /** 打开「选择要显示的文件夹」弹窗 */
@@ -43,6 +51,8 @@ interface SidebarProps {
   onMarkAllRead: (folderId: string) => void
   /** 文件夹右键：清空文件夹（普通文件夹；已删除仍走 onEmptyTrash） */
   onEmptyFolder: (folderId: string) => void
+  /** 自建文件夹拖拽排序：按新顺序的 id 数组写库 */
+  onReorderFolders: (ids: string[]) => void
   /** 账户标题右键：打开邮箱管理 */
   onManageMailbox: () => void
   /** 账户标题右键：打开自动存档设置 */
@@ -54,9 +64,11 @@ interface SidebarProps {
   localFolders: FolderRow[]
   /** 新建本地文件夹 */
   onCreateLocalFolder: () => void
-  /** 本地文件夹右键：重命名 / 删除（收件箱、已发送只能重命名） */
+  /** 本地文件夹右键：重命名 / 删除（收件箱、已发送、已删除不能） */
   onRenameLocalFolder: (folder: FolderRow) => void
   onDeleteLocalFolder: (folder: FolderRow) => void
+  /** 本地「已删除」右键：清空已删除 */
+  onEmptyLocalTrash?: (folderId: string) => void
   showLabels: boolean
   syncing: boolean
   syncLabel: string
@@ -81,12 +93,14 @@ export function Sidebar({
   activeLabel,
   unreadOf,
   totalOf,
-  countMode,
+  countModeOf,
+  onSetCountMode,
   onSelectFolder,
   onSelectLabel,
   onManageFolders,
   onMarkAllRead,
   onEmptyFolder,
+  onReorderFolders,
   onManageMailbox,
   onOpenArchive,
   attachmentsActive,
@@ -95,6 +109,7 @@ export function Sidebar({
   onCreateLocalFolder,
   onRenameLocalFolder,
   onDeleteLocalFolder,
+  onEmptyLocalTrash,
   showLabels,
   syncing,
   syncLabel,
@@ -132,6 +147,149 @@ export function Sidebar({
   }
 
   // 默认（系统）文件夹与自建文件夹之间不再画分割线（2026-12-02 用户要求）：只靠「其他文件夹」分组标题区分
+
+  /** 角标样式按口径区分：未读数 = 纯数字；邮件总数 = 浅底圆角 chip（2026-12-07 用户要求） */
+  const countClass = (id: string, active: boolean) =>
+    cn(
+      "ml-auto tabular-nums",
+      countModeOf(id) === "total"
+        ? cn(
+            "rounded-[4px] px-1 text-[10.5px] leading-[15px]",
+            active ? "bg-foreground/10 text-mac-label" : "bg-foreground/[0.06] text-mac-label-secondary"
+          )
+        : cn("text-[11px]", active ? "text-mac-label" : "text-mac-label-secondary")
+    )
+
+  /** 文件夹右键的「角标显示」子菜单：每个文件夹单独决定显示未读数还是邮件总数 */  const countMenu = (id: string) => (
+    <ContextMenuSub>
+      <ContextMenuSubTrigger>
+        <Hash className="size-3.5 text-mac-label-secondary" />
+        角标显示
+      </ContextMenuSubTrigger>
+      <ContextMenuSubContent className="w-36">
+        <ContextMenuRadioGroup
+          value={countModeOf(id)}
+          onValueChange={(value) => onSetCountMode(id, value as "unread" | "total")}
+        >
+          <ContextMenuRadioItem value="unread">未读数</ContextMenuRadioItem>
+          <ContextMenuRadioItem value="total">邮件总数</ContextMenuRadioItem>
+        </ContextMenuRadioGroup>
+      </ContextMenuSubContent>
+    </ContextMenuSub>
+  )
+
+  // —— 自建文件夹拖拽排序（2026-12-07 用户要求）——
+  // 只允许同一父级下的自建文件夹互换顺序；拖动时被拖项跟随指针，其余项按目标位置让位，
+  // 松手后一次性提交新顺序（写库后由 App 刷新文件夹，排序立即落位）。
+  const DRAG_SLOT = 29 // 行高 h-7(28) + gap-px(1)
+  type DragState = {
+    ids: string[]
+    parentId: string | null
+    id: string
+    index: number
+    target: number
+    dy: number
+    startY: number
+    active: boolean
+    /** 松手后的过渡态：保持最终位移，等 folders 真正换成新顺序再清掉，
+     *  否则会先弹回原位、等 IPC 回来再跳到新位置（用户反馈的“跑回去再弹跳”）。 */
+    settling?: boolean
+    nextIds?: string[]
+  }
+  const dragRef = useRef<DragState | null>(null)
+  const settleTimer = useRef<number | null>(null)
+  const suppressClick = useRef(false)
+  const [drag, setDrag] = useState<DragState | null>(null)
+
+  const dragBegin = (event: ReactPointerEvent<HTMLButtonElement>, item: NavFolder) => {
+    if (event.button !== 0 || dragRef.current?.settling) return
+    suppressClick.current = false
+    const siblings = folders
+      .filter((other) => other.parentId === item.parentId && other.selectable && other.icon === "folder")
+      .map((other) => other.id)
+    const index = siblings.indexOf(item.id)
+    if (index < 0 || siblings.length < 2) return
+    const next: DragState = {
+      ids: siblings,
+      parentId: item.parentId,
+      id: item.id,
+      index,
+      target: index,
+      dy: 0,
+      startY: event.clientY,
+      active: false
+    }
+    dragRef.current = next
+    event.currentTarget.setPointerCapture(event.pointerId)
+    setDrag(next)
+  }
+
+  const dragMove = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const current = dragRef.current
+    if (!current || current.settling) return
+    const dy = event.clientY - current.startY
+    const active = current.active || Math.abs(dy) > 4
+    const target = Math.max(0, Math.min(current.ids.length - 1, current.index + Math.round(dy / DRAG_SLOT)))
+    const next = { ...current, dy, active, target }
+    dragRef.current = next
+    setDrag(next)
+  }
+
+  const dragEnd = () => {
+    const current = dragRef.current
+    if (!current || current.settling) return
+    // 拖完不要触发选中（click 在 pointerup 之后才派发）
+    suppressClick.current = true
+    if (!current.active || current.target === current.index) {
+      dragRef.current = null
+      setDrag(null)
+      return
+    }
+    const nextIds = [...current.ids]
+    const [moved] = nextIds.splice(current.index, 1)
+    nextIds.splice(current.target, 0, moved)
+    // 先从指针位置滑进目标槽位，等 folders 换成新顺序后再一次性清掉位移（无闪跳）
+    const settled: DragState = {
+      ...current,
+      dy: (current.target - current.index) * DRAG_SLOT,
+      settling: true,
+      nextIds
+    }
+    dragRef.current = settled
+    setDrag(settled)
+    onReorderFolders(nextIds)
+    if (settleTimer.current) window.clearTimeout(settleTimer.current)
+    // 兜底：保存失败 / 顺序没变化时最多等 800ms，避免行一直悬在半空
+    settleTimer.current = window.setTimeout(() => {
+      dragRef.current = null
+      setDrag(null)
+    }, 800)
+  }
+
+  // 新顺序已经落到 folders 上时，本帧就直接按「没有拖拽」渲染：
+  // 否则 DOM 已经换序、行上的 transform 还残留一帧，会出现闪一下的跳动。
+  const orderApplied =
+    Boolean(drag?.settling && drag.nextIds) &&
+    folders
+      .filter((item) => item.parentId === drag?.parentId && item.selectable && item.icon === "folder")
+      .map((item) => item.id)
+      .join("|") === (drag?.nextIds ?? []).join("|")
+  const viewDrag = orderApplied ? null : drag
+
+  // 顺序到位后清掉过渡态（视觉上已经由 viewDrag 撤掉，这里只回收状态）
+  useEffect(() => {
+    if (!orderApplied) return
+    if (settleTimer.current) window.clearTimeout(settleTimer.current)
+    dragRef.current = null
+    setDrag(null)
+  }, [orderApplied])
+
+  useEffect(
+    () => () => {
+      if (settleTimer.current) window.clearTimeout(settleTimer.current)
+    },
+    []
+  )
 
   return (
     <aside className="mac-material-sidebar flex h-full w-[220px] shrink-0 flex-col px-2.5 pb-2 pt-2.5">
@@ -204,59 +362,98 @@ export function Sidebar({
           }
 
           const active = folder.id === folderId && !activeLabel && !attachmentsActive
-          const count = countMode === "unread" ? unreadOf(folder.id) : totalOf(folder.id)
+          const count = countModeOf(folder.id) === "total" ? totalOf(folder.id) : unreadOf(folder.id)
+          // 只有自建文件夹（服务端 role = null 且可选）支持拖拽排序
+          const reorderable = folder.selectable && folder.icon === "folder"
+          const dragActive = viewDrag?.active ? viewDrag : null
+          const dragIndex = dragActive ? dragActive.ids.indexOf(folder.id) : -1
+          const isDragged = dragActive?.id === folder.id
+          let dragOffset = 0
+          if (dragActive && !isDragged && dragIndex >= 0) {
+            if (dragIndex > dragActive.index && dragIndex <= dragActive.target) dragOffset = -DRAG_SLOT
+            else if (dragIndex < dragActive.index && dragIndex >= dragActive.target) dragOffset = DRAG_SLOT
+          }
           const row = (
             <button
                 title={folder.label}
                 aria-current={active ? "true" : undefined}
-                onClick={() => onSelectFolder(folder.id)}
+                onClick={() => {
+                  // 刚拖完的那次 click 不算选中
+                  if (suppressClick.current) {
+                    suppressClick.current = false
+                    return
+                  }
+                  onSelectFolder(folder.id)
+                }}
                 // 右键非当前文件夹时先切到它（与邮件行一致，2026-12-04 用户要求）
                 onContextMenu={() => {
                   if (!active) onSelectFolder(folder.id)
                 }}
+                onPointerDown={reorderable ? (event) => dragBegin(event, folder) : undefined}
+                onPointerMove={reorderable ? dragMove : undefined}
+                onPointerUp={reorderable ? dragEnd : undefined}
+                onPointerCancel={reorderable ? dragEnd : undefined}
                 className={cn(
                   "flex h-7 shrink-0 items-center gap-2.5 rounded-md pl-[30px] pr-2 text-[12px] transition-colors",
                   active
                     ? "bg-mac-sidebar-selection font-bold text-mac-label"
-                    : "text-mac-label hover:bg-mac-fill-quaternary"
+                    : "text-mac-label hover:bg-mac-fill-quaternary",
+                  // 让位动画：被拖项跟着指针（关掉过渡），其他项 150ms 平移；
+                  // 松手后的 settling 阶段被拖项也从指针位置滑进目标槽位
+                  isDragged && dragActive && "relative z-20 bg-mac-sidebar-selection",
+                  isDragged && dragActive && !dragActive.settling && "transition-none",
+                  isDragged && dragActive?.settling && "transition-transform duration-150 ease-out",
+                  dragOffset !== 0 && "transition-transform duration-150 ease-out"
                 )}
-                style={{ paddingLeft: 30 + indent }}
+                style={{
+                  paddingLeft: 30 + indent,
+                  transform: isDragged && dragActive
+                    ? `translateY(${dragActive.settling ? (dragActive.target - dragActive.index) * DRAG_SLOT : dragActive.dy}px)`
+                    : dragOffset !== 0
+                      ? `translateY(${dragOffset}px)`
+                      : undefined,
+                  touchAction: reorderable ? "none" : undefined
+                }}
               >
                 <Icon className={cn("size-[15px] shrink-0", active ? "text-primary" : "text-mac-label-secondary")} />
                 <span className="truncate">{folder.label}</span>
                 {count || active ? (
-                  <span
-                    className={cn(
-                      "ml-auto text-[11px] tabular-nums",
-                      active ? "text-mac-label" : "text-mac-label-secondary"
-                    )}
-                  >
-                    {count}
-                  </span>
+                  <span className={countClass(folder.id, active)}>{count}</span>
                 ) : null}
             </button>
           )
           const isTrash = trashFolderId !== undefined && folder.id === trashFolderId && onEmptyTrash
-          const trashLabel = "永久删除全部" + (trashCount ? "（" + trashCount + " 封）" : "")
+          const trashLabel = "清空已删除" + (trashCount ? "（" + trashCount + " 封）" : "")
           const emptyLabel = "清空文件夹…"
           return (
             <Fragment key={folder.id}>
               <ContextMenu>
                 <ContextMenuTrigger asChild>{row}</ContextMenuTrigger>
                 <ContextMenuContent className="w-48">
-                  <ContextMenuItem
-                    disabled={unreadOf(folder.id) === 0}
-                    onSelect={() => onMarkAllRead(folder.id)}
-                  >
-                    全部标为已读
-                  </ContextMenuItem>
+                  {/* 已删除文件夹只保留「清空已删除」：清理时标已读没有意义（2026-12-07 用户要求） */}
+                  {!isTrash ? (
+                    <ContextMenuItem
+                      disabled={unreadOf(folder.id) === 0}
+                      onSelect={() => onMarkAllRead(folder.id)}
+                    >
+                      <EnvelopeOpen className="size-3.5 text-mac-label-secondary" />
+                      全部标为已读
+                    </ContextMenuItem>
+                  ) : null}
+                  {countMenu(folder.id)}
+                  {/* 清空 / 永久删除这类破坏性动作统一压到菜单最底部（2026-12-07 用户要求） */}
+                  <ContextMenuSeparator />
                   {isTrash ? (
-                    <ContextMenuItem onSelect={onEmptyTrash}>{trashLabel}</ContextMenuItem>
+                    <ContextMenuItem variant="destructive" onSelect={onEmptyTrash}>
+                      <Trash className="size-3.5" />
+                      {trashLabel}
+                    </ContextMenuItem>
                   ) : (
                     <ContextMenuItem
                       disabled={totalOf(folder.id) === 0}
                       onSelect={() => onEmptyFolder(folder.id)}
                     >
+                      <Broom className="size-3.5 text-mac-label-secondary" />
                       {emptyLabel}
                     </ContextMenuItem>
                   )}
@@ -297,13 +494,17 @@ export function Sidebar({
             {localExpanded
               ? localFolders.map((folder) => {
                   const active = folder.id === folderId && !activeLabel && !attachmentsActive
-                  const count = countMode === "unread" ? unreadOf(folder.id) : totalOf(folder.id)
+                  const count = countModeOf(folder.id) === "total" ? totalOf(folder.id) : unreadOf(folder.id)
                   const Icon = folder.id === "local-sent"
                     ? PaperPlaneTilt
                     : folder.id === "local-inbox"
                       ? Tray
-                      : Folder
+                      : folder.id === "local-trash"
+                        ? Trash
+                        : Folder
                   const fixed = folder.id === "local-inbox" || folder.id === "local-sent"
+                  // 「已删除」是本地回收站：右键只有清空已删除
+                  const isLocalTrash = folder.role === "trash"
                   const row = (
                     <button
                       type="button"
@@ -323,26 +524,53 @@ export function Sidebar({
                       />
                       <span className="truncate">{folder.name}</span>
                       {count ? (
-                        <span
-                          className={cn(
-                            "ml-auto text-[11px] tabular-nums",
-                            active ? "text-mac-label" : "text-mac-label-secondary"
-                          )}
-                        >
-                          {count}
-                        </span>
+                        <span className={countClass(folder.id, active)}>{count}</span>
                       ) : null}
                     </button>
                   )
-                  // 收件箱/已发送是归档默认入口：既不重命名也不删除，右键无菜单
-                  return fixed ? (
-                    <Fragment key={folder.id}>{row}</Fragment>
+                  // 固定入口：收件箱/已发送不能重命名/删除，只提供「清空文件夹…」（2026-12-07 用户要求）；
+                  // 「已删除」是回收站，只提供「清空已删除」。
+                  return fixed || isLocalTrash ? (
+                    <ContextMenu key={folder.id}>
+                      <ContextMenuTrigger asChild>{row}</ContextMenuTrigger>
+                      <ContextMenuContent className="w-48">
+                        {countMenu(folder.id)}
+                        <ContextMenuSeparator />
+                        {isLocalTrash ? (
+                          // 回收站为空时不禁用（否则红字看起来能点、实际没有 hover）：
+                          // 与服务端「已删除」一致，点了只给一句「已删除是空的」
+                          <ContextMenuItem
+                            variant="destructive"
+                            onSelect={() => onEmptyLocalTrash?.(folder.id)}
+                          >
+                            <Trash className="size-3.5" />
+                            {"清空已删除" + (totalOf(folder.id) ? "（" + totalOf(folder.id) + " 封）" : "")}
+                          </ContextMenuItem>
+                        ) : (
+                          <ContextMenuItem
+                            disabled={totalOf(folder.id) === 0}
+                            onSelect={() => onEmptyFolder(folder.id)}
+                          >
+                            <Broom className="size-3.5 text-mac-label-secondary" />
+                            清空文件夹…
+                          </ContextMenuItem>
+                        )}
+                      </ContextMenuContent>
+                    </ContextMenu>
                   ) : (
                     <ContextMenu key={folder.id}>
                       <ContextMenuTrigger asChild>{row}</ContextMenuTrigger>
                       <ContextMenuContent className="w-40">
-                        <ContextMenuItem onSelect={() => onRenameLocalFolder(folder)}>重命名</ContextMenuItem>
-                        <ContextMenuItem onSelect={() => onDeleteLocalFolder(folder)}>删除</ContextMenuItem>
+                        <ContextMenuItem onSelect={() => onRenameLocalFolder(folder)}>
+                          <PencilSimple className="size-3.5 text-mac-label-secondary" />
+                          重命名
+                        </ContextMenuItem>
+                        {countMenu(folder.id)}
+                        <ContextMenuSeparator />
+                        <ContextMenuItem variant="destructive" onSelect={() => onDeleteLocalFolder(folder)}>
+                          <Trash className="size-3.5" />
+                          删除
+                        </ContextMenuItem>
                       </ContextMenuContent>
                     </ContextMenu>
                   )

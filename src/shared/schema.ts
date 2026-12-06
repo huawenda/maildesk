@@ -33,7 +33,7 @@ export const settingsSchema = z.object({
   groupHeadersNonCompact: z.boolean(),
   stickyGroupHeaders: z.boolean(),
   showTimeNonCompact: z.boolean(),
-  folderCount: z.enum(["unread", "total"]),
+  folderCountModes: z.record(z.string(), z.enum(["unread", "total"])),
   closeToTray: z.boolean(),
   windowRoundedCorners: z.boolean(),
   fitWidth: z.boolean(),

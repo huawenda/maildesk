@@ -47,15 +47,20 @@ export function listFolders(accountId?: string): Folder[] {
   return rows.map(toFolder)
 }
 
-/** MailDesk 本地账户里用户可见的文件夹（收件箱 / 已发送 / 自建） */
+/** MailDesk 本地账户里用户可见的文件夹（收件箱 / 已发送 / 已删除 / 自建）。
+ *  「已删除」固定排最后，新建的自建文件夹排在它前面。 */
 export function listLocalFolders(): Folder[] {
-  return all<FolderRow>("SELECT * FROM folder WHERE local = 1 ORDER BY sort_order ASC, name ASC").map(toFolder)
+  return all<FolderRow>(
+    "SELECT * FROM folder WHERE local = 1 ORDER BY CASE WHEN role = 'trash' THEN 1 ELSE 0 END, sort_order ASC, name ASC"
+  ).map(toFolder)
 }
 
 export const LOCAL_ACCOUNT_ID = "maildesk-local"
 /** 迁移 v13 建的固定本地文件夹：归档默认搬进这里 */
 export const LOCAL_INBOX_ID = "local-inbox"
 export const LOCAL_SENT_ID = "local-sent"
+/** 迁移 v14 建的本地回收站：清空本地文件夹时邮件移到这里 */
+export const LOCAL_TRASH_ID = "local-trash"
 
 /** 新建本地文件夹；同名（本地范围内）直接复用，避免侧栏出现两个「参考资料」 */
 export function createLocalFolder(name: string): Folder {
@@ -81,14 +86,14 @@ export function createLocalFolder(name: string): Folder {
   return toFolder(get<FolderRow>("SELECT * FROM folder WHERE id = ?", id) as FolderRow)
 }
 
-/** 重命名本地文件夹：只改本地库；收件箱/已发送是默认入口，不允许改名 */
+/** 重命名本地文件夹：只改本地库；收件箱/已发送/已删除是固定入口，不允许改名 */
 export function renameLocalFolder(id: string, name: string): Folder {
   const label = name.trim().slice(0, 60)
   if (!label) throw new Error("文件夹名不能为空")
   const folder = get<FolderRow>("SELECT * FROM folder WHERE id = ? AND local = 1", id)
   if (!folder) throw new Error("只能重命名本地文件夹")
-  if (id === LOCAL_INBOX_ID || id === LOCAL_SENT_ID) {
-    throw new Error("收件箱和已发送不能重命名")
+  if (id === LOCAL_INBOX_ID || id === LOCAL_SENT_ID || id === LOCAL_TRASH_ID) {
+    throw new Error("固定文件夹不能重命名")
   }
   const clash = get<FolderRow>("SELECT * FROM folder WHERE local = 1 AND name = ? AND id <> ?", label, id)
   if (clash) throw new Error("已存在同名文件夹")
@@ -99,12 +104,12 @@ export function renameLocalFolder(id: string, name: string): Folder {
   return toFolder(get<FolderRow>("SELECT * FROM folder WHERE id = ?", id) as FolderRow)
 }
 
-/** 删除本地文件夹（连同里面的邮件）；收件箱/已发送是固定入口，不允许删 */
+/** 删除本地文件夹（连同里面的邮件）；收件箱/已发送/已删除是固定入口，不允许删 */
 export function deleteLocalFolder(id: string): { deleted: number } {
   const folder = get<FolderRow>("SELECT * FROM folder WHERE id = ? AND local = 1", id)
   if (!folder) throw new Error("只能删除本地文件夹")
-  if (folder.id === LOCAL_INBOX_ID || folder.id === LOCAL_SENT_ID) {
-    throw new Error("收件箱和已发送不能删除")
+  if (folder.id === LOCAL_INBOX_ID || folder.id === LOCAL_SENT_ID || folder.id === LOCAL_TRASH_ID) {
+    throw new Error("固定文件夹不能删除")
   }
   const row = get<{ c: number }>("SELECT COUNT(*) AS c FROM message WHERE folder_id = ?", id)
   run("DELETE FROM message WHERE folder_id = ?", id)
@@ -120,6 +125,15 @@ export function getFolder(id: string): Folder | null {
 export function findFolderByPath(accountId: string, path: string): Folder | null {
   const row = get<FolderRow>("SELECT * FROM folder WHERE account_id = ? AND path = ?", accountId, path)
   return row ? toFolder(row) : null
+}
+
+/** 侧栏自建文件夹拖拽排序：按给定顺序重写 sort_order（只动 role IS NULL 的自建文件夹）。
+ *  基准从 100 起，避免和系统文件夹的 ROLE_ORDER 撞在一起；refresh 时 upsertFolder 会在此基础上继续偏移。 */
+export function reorderCustomFolders(ids: string[]): void {
+  const unique = [...new Set(ids)]
+  unique.forEach((id, index) => {
+    run("UPDATE folder SET sort_order = ? WHERE id = ? AND role IS NULL", 100 + index, id)
+  })
 }
 
 /** 同步完成后回写 UIDVALIDITY / UIDNEXT / 游标（upsertFolder 不碰这几列）。 */
@@ -164,8 +178,11 @@ export function setFolderEnabled(id: string, enabled: boolean): void {
   run("UPDATE folder SET enabled = ? WHERE id = ?", enabled ? 1 : 0, id)
 }
 
-/** 供 M3 同步写入；role 为 null 的普通文件夹排在系统文件夹之后。 */export function upsertFolder(folder: Folder): void {
-  const sortOrder = folder.role ? (ROLE_ORDER[folder.role] ?? 10) : 50 + folder.sortOrder
+/** 供 M3 同步写入；role 为 null 的普通文件夹排在系统文件夹之后。 */
+export function upsertFolder(folder: Folder): void {
+  // 自建文件夹保留库里已有的 sort_order（拖拽排序写进去的值），不要再叠加偏移——
+  // 旧写法 `50 + existing` 每次刷新都会再加 50，最终把容器顶到子文件夹后面。
+  const sortOrder = folder.role ? (ROLE_ORDER[folder.role] ?? 10) : folder.sortOrder
   run(
     `INSERT INTO folder (id, account_id, path, name, delimiter, role, uid_validity, uid_next,
        last_synced_uid, total_count, unread_count, sort_order, backfill_uid, enabled, local)

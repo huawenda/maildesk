@@ -192,5 +192,50 @@ export const MIGRATIONS: string[] = [
     total_count = (SELECT COUNT(*) FROM message m WHERE m.folder_id = folder.id),
     unread_count = (SELECT COUNT(*) FROM message m WHERE m.folder_id = folder.id AND m.is_read = 0)
   WHERE local = 1;
+  `,
+  // v14：MailDesk 本地「已删除」文件夹（回收站）。本地文件夹右键「清空文件夹…」把邮件移进这里
+  // （可恢复），在「已删除」里删除 = 永久删除。role='trash' 让删除/复原逻辑识别它。
+  `
+  INSERT INTO folder (id, account_id, path, name, delimiter, role, uid_validity, uid_next,
+    last_synced_uid, total_count, unread_count, sort_order, backfill_uid, enabled, local)
+  SELECT 'local-trash', 'maildesk-local', '/Trash', '已删除', '/', 'trash', NULL, NULL, 0, 0, 0, 2, NULL, 1, 1
+  WHERE NOT EXISTS (SELECT 1 FROM folder WHERE id = 'local-trash');
+  `,
+  // v15：修复 sort_order 膨胀。旧 upsertFolder 每次刷新都给自建文件夹叠加 50，长期同步后
+  // 容器「其他文件夹」被顶到几千，拖拽排序后反而排到子文件夹后面。
+  // 这里按账户把自建文件夹重排成紧凑的 0..n-1：父级目录（path 不含 /）排在同级子项之前，
+  // 其余保持原有相对顺序（同值时按 path）。
+  `
+  UPDATE folder SET sort_order = (
+    SELECT COUNT(*) FROM folder AS others
+    WHERE others.role IS NULL
+      AND others.account_id = folder.account_id
+      AND (
+        (instr(others.path, '/') > 0) < (instr(folder.path, '/') > 0)
+        OR (
+          (instr(others.path, '/') > 0) = (instr(folder.path, '/') > 0)
+          AND (
+            others.sort_order < folder.sort_order
+            OR (others.sort_order = folder.sort_order AND others.path < folder.path)
+          )
+        )
+      )
+  )
+  WHERE role IS NULL;
+  `,
+  // v16：v15 的关联子查询 UPDATE 在 SQLite 里会边读边改（同一张表），结果不确定、可能留下重复序号。
+  // 改为先算好排名再回写：父级目录（path 不含 /）排最前，其余按原 sort_order、path 保持相对顺序。
+  `
+  CREATE TEMP TABLE _folder_order AS
+  SELECT id,
+         ROW_NUMBER() OVER (
+           PARTITION BY account_id
+           ORDER BY (instr(path, '/') > 0), sort_order, path
+         ) - 1 AS ord
+  FROM folder WHERE role IS NULL;
+  UPDATE folder SET sort_order = (
+    SELECT ord FROM _folder_order WHERE _folder_order.id = folder.id
+  ) WHERE role IS NULL;
+  DROP TABLE _folder_order;
   `
 ]

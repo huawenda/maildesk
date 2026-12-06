@@ -25,8 +25,17 @@ export interface AttachmentProgressView {
  *   当前页里存在的行（Map 按 attachmentId），不整页重取。
  * - 同步事件（新邮件 / 对账新增）触发一次防抖静默刷新。
  */
-export function useAttachments() {
-  const [query, setQuery] = useState("")
+export function useAttachments({
+  query: controlledQuery,
+  onQueryChange
+}: {
+  /** 关键词由外部（标题栏搜索框）持有：附件页与邮件列表共用同一个搜索胶囊 */
+  query?: string
+  onQueryChange?: (value: string) => void
+} = {}) {
+  const [innerQuery, setInnerQuery] = useState("")
+  const query = controlledQuery ?? innerQuery
+  const setQuery = onQueryChange ?? setInnerQuery
   const [status, setStatus] = useState<AttachmentListStatus>("all")
   const [accountId, setAccountId] = useState("")
   const [folderId, setFolderId] = useState("")

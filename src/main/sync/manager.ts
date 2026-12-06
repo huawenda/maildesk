@@ -569,11 +569,11 @@ export async function markFolderRead(folderId: string): Promise<{ updated: numbe
   return engine.markFolderRead(folderId)
 }
 
-/** 侧栏文件夹右键：清空文件夹——把邮件全部移到「已删除」（可恢复），不永久删除。 */
+/** 侧栏文件夹右键：清空文件夹——把邮件全部移到「已删除」（可恢复），不永久删除。
+ *  本地文件夹同样适用：移到 MailDesk 本地「已删除」（SQL 改行，不联网）。 */
 export async function trashAllFolder(folderId: string): Promise<{ moved: number; failed: number }> {
   const folder = getFolder(folderId)
   if (!folder) throw ipcError("not-found", "folder")
-  if (folder.local) throw ipcError("unsupported", "本地文件夹请直接删除文件夹")
   const trash = listFolders(folder.accountId).find((item) => item.role === "trash")
   if (!trash || trash.id === folder.id) {
     throw ipcError("unsupported", "这个账户没有可用的「已删除」文件夹")
@@ -738,8 +738,26 @@ export async function deleteMessages(
   let deleted = 0
   let failed = 0
   for (const [accountId, group] of groupByAccount(ids)) {
-    // MailDesk 本地账户没有引擎：归档邮件只存在本地，删除就是删库 + 清附件缓存
+    // MailDesk 本地账户没有引擎：归档邮件只存在本地。
+    // 非永久删除先进本地「已删除」（回收站，可复原），永久删除才真正删库 + 清附件缓存。
     if (accountId === LOCAL_ACCOUNT_ID) {
+      const trash = permanent ? null : listFolders(LOCAL_ACCOUNT_ID).find((item) => item.role === "trash")
+      if (trash) {
+        const locators = messageLocators(group)
+        const already = locators.filter((item) => item.folderId === trash.id).map((item) => item.id)
+        const rest = locators.filter((item) => item.folderId !== trash.id).map((item) => item.id)
+        if (rest.length > 0) {
+          const moved = await moveMessages(rest, trash.id)
+          deleted += moved.moved
+          failed += moved.failed
+        }
+        if (already.length > 0) {
+          dropMessageCaches(already)
+          deleteMessageRows(already)
+          deleted += already.length
+        }
+        continue
+      }
       dropMessageCaches(group)
       deleteMessageRows(group)
       deleted += group.length

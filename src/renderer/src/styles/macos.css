@@ -75,9 +75,9 @@
   --mac-separator: rgb(0 0 0 / 0.05);
   --mac-grid: rgb(0 0 0 / 0.1);
   --mac-border: rgb(0 0 0 / 0.1);
-  /* 侧栏材质：macOS vibrancy 的蓝灰底；透明度调低到 0.72，
-     让外壳背板（`.app-backdrop`）的光晕能透过 backdrop blur 形成毛玻璃层次（2026-12-07） */
-  --mac-sidebar: rgb(223 230 238 / 0.72);
+  /* 侧栏材质：中性浅石墨灰（Finder 口径），去掉蓝调；
+     0.80 的透明度仍能让外壳背板（`.app-backdrop`）透出一点明暗层次（2026-12-07 用户要求） */
+  --mac-sidebar: rgb(230 231 234 / 0.80);
   --mac-sidebar-selection: rgb(0 0 0 / 0.06);
   --mac-sidebar-label-inactive: #878787;
   --mac-titlebar: rgb(255 255 255 / 0.92);

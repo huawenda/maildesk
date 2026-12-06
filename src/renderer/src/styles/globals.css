@@ -127,7 +127,7 @@
 }
 
 /* 浅色外壳回到 macOS 口径（2026-12-07 用户要求）：标题栏与侧栏都用 macos.css 里的
-   `--mac-sidebar`（带一点蓝调的半透明灰，Finder / Mail 观感），不再覆盖成近白 #fafafa；
+   `--mac-sidebar`（中性浅石墨灰的半透明材质，Finder 观感），不再覆盖成近白 #fafafa；
    深色仍沿用 macos.css 的 `.dark` 取值。 */
 
 /* 深色（P5 收口，2026-12-06）：内容区对齐 macOS。
@@ -308,8 +308,8 @@
 @layer utilities {
   .app-backdrop {
     background:
-      radial-gradient(1100px 560px at 12% -10%, rgb(120 160 255 / 0.18), transparent 62%),
-      radial-gradient(900px 520px at 96% 2%, rgb(167 139 250 / 0.16), transparent 66%),
+      radial-gradient(1100px 560px at 12% -10%, rgb(120 160 255 / 0.07), transparent 62%),
+      radial-gradient(900px 520px at 96% 2%, rgb(167 139 250 / 0.05), transparent 66%),
       var(--background);
   }
 

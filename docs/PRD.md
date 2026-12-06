@@ -899,6 +899,7 @@
 | v0.124 | 2026-12-06 | P5 深色收口（用户决策「对齐 macOS」）：`:root[data-theme="graphite"]` 的语义 token 改为引用 `--mac-*`，画布/弹窗/墨阶/线条/主色/交互色与外壳统一到 macOS 深色；移除原石墨灰与 periwinkle 主色。PRD 6.2 与 DESIGN 的深色说明同步更新。 |
 | v0.125 | 2026-12-06 | 浅色主色也对齐 macOS 蓝：`--primary` / `--ring` / `--nav-count-active` 换 `#0088FF`，列表与侧栏选中的浅蓝 tint 换 `#E1F0FF`（与纯白主题一致），消除浅色下两种蓝并存。 |
 | v0.126 | 2026-12-06 | P5 收尾：`docs/design-rules.md` 重写为「浅色 / 深色两套 + mac 口径」（主题表、线条与投影、Base UI 分段控件、焦点环）；全局补 `prefers-reduced-motion` 降级；`npm run build` 通过。 |
+| v0.213 | 2026-12-07 | 侧栏 / 标题栏材质去蓝紫：`--mac-sidebar` 换成中性浅石墨灰 `rgb(230 231 234 / 0.80)`（Finder 口径），`.app-backdrop` 的两处光晕降到 7% / 5%；外壳与纯白画布的明度差更干净，蓝色只保留在选中 / 未读 / 主按钮，深色主题不变。 |
 | v0.212 | 2026-12-07 | 字体方案退回系统微软雅黑：`--font-macos` 去掉 Noto Sans SC / MiSans / HarmonyOS Sans SC，`DATE_FONT` 同步，`src/renderer/src/assets/fonts/` 三个字体目录与 `@import` 一并删除（约 21MB）。DESIGN 与 PRD 已写明「不内置字体文件」，避免以后重复尝试。 |
 | v0.211 | 2026-12-07 | 再加入思源黑体 / Noto Sans SC（OFL，约 4.3MB / 101 片可变 woff2）作对比，字族栈改为「Segoe UI → Noto Sans SC → MiSans → HarmonyOS Sans SC」，缺字逐级回落；`DATE_FONT` 与 DESIGN 同步。 |
 | v0.210 | 2026-12-07 | 加入 MiSans VF 作为对照字体：同样以可变字重 woff2 分片内置（约 4.3MB / 56 片，含 `LICENSE.pdf`），字族栈改为「Segoe UI → MiSans → HarmonyOS Sans SC」，MiSans 缺字自动回落到 HarmonyOS；`DATE_FONT` 与 DESIGN 同步，两套字体随时可通过 `--font-macos` 的一行顺序切换。 |

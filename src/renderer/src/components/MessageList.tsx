@@ -37,17 +37,19 @@ import type { SearchScope } from "@/components/TitleBarSearch"
 
 
 const ROW_HEIGHT: Record<Density, number> = {
-  // 紧凑视图是 Foxmail 式表格式单行，行高贴近 Foxmail 的 26px
-  compact: 26,
+  // 紧凑视图是 Foxmail 式表格式单行；行高 27px（2026-12-07 用户指定）
+  compact: 27,
   standard: 60
 }
 
 /** 日期分组条高度（紧凑视图全宽表格） */
 const GROUP_HEIGHT = 24
+/** 紧凑视图组头条上方的留白：与上一组最后一行拉开一档（2026-12-07 用户指定 8px） */
+const COMPACT_GROUP_GAP = 8
 /** 标准视图里组头条下方留 6px（与组内第一封 / 下一个组头）；
  *  上方不再额外加上边距——上一项自己的 6px 下间距就是组与组之间的呼吸。
- *  紧凑视图两者都不留（2026-11-27 用户要求）：组头条 24px 紧贴上一封邮件，
- *  组与组之间改用 1px 分隔线区分。 */
+ *  紧凑视图不留下方间距（2026-11-27）：组头条下方用 1px 分隔线分界，
+ *  与上一组最后一行的间距改由 COMPACT_GROUP_GAP 留在组头上方（2026-12-07）。 */
 const GROUP_BOTTOM_GAP = 6
 /** 标准视图里邮件行之间的间距，必须和组头条到第一封邮件的 6px 一致 */
 const ROW_GAP = 6
@@ -422,7 +424,7 @@ export function MessageList({
   const rowHeight = density === "standard" ? (standardThreeLines ? 72 : 60) : ROW_HEIGHT[density]
   const showSnippet = !compact && standardThreeLines
   const grouped = compact || groupHeadersNonCompact
-  const groupRowHeight = compact ? GROUP_HEIGHT : GROUP_HEIGHT + GROUP_BOTTOM_GAP
+  const groupRowHeight = compact ? GROUP_HEIGHT + COMPACT_GROUP_GAP : GROUP_HEIGHT + GROUP_BOTTOM_GAP
   // 行高是内容高度，槽位再额外加行间距；紧凑视图是表格，不加
   const rowSlot = compact ? rowHeight : rowHeight + ROW_GAP
 
@@ -505,7 +507,8 @@ export function MessageList({
         else break
       }
       // 组头条本身还在视口里时不重复画一条；滚过去之后才吸顶
-      const next = active && top > active.start + 2 ? active : null
+      // （紧凑视图组头条上方有 COMPACT_GROUP_GAP，阈值跟着加上，避免吸顶条和静态条错位）
+      const next = active && top > active.start + (compact ? COMPACT_GROUP_GAP : 0) + 2 ? active : null
       const nextKey = next?.key ?? null
       if (nextKey !== stickyKeyRef.current) {
         stickyKeyRef.current = nextKey
@@ -515,7 +518,7 @@ export function MessageList({
     update()
     element.addEventListener("scroll", update, { passive: true })
     return () => element.removeEventListener("scroll", update)
-  }, [groupAnchors, grouped, stickyGroupHeaders])
+  }, [groupAnchors, grouped, stickyGroupHeaders, compact])
 
   // 这三个函数必须稳定：inline 箭头函数每次渲染都是新对象，virtualizer 会因此重跑
   // 内部 effect / 测量，滚动时额外掉帧
@@ -560,23 +563,22 @@ export function MessageList({
       {compact && messages.length > 0 ? (
         <div
           ref={headerRef}
-          className="flex h-7 shrink-0 items-stretch border-b border-table-line bg-card text-mac-caption text-mac-label-secondary"
+          className="flex h-7 shrink-0 items-stretch border-b border-table-line bg-card text-mac-subheadline text-mac-label-secondary"
           style={{ paddingRight: gutter }}
         >
-          <span className={cn("col-sep flex shrink-0 items-center justify-center", COL_STATUS)}>
+          <span className={cn("relative flex shrink-0 items-center justify-center", COL_STATUS)}>
             <span className="size-[9px] rounded-full bg-muted-foreground/45" />
-          </span>
-          <span className={cn("col-sep flex shrink-0 items-center justify-center", COL_ATTACH)}>
-            <Paperclip className="size-3 opacity-70" />
+            {/* 不可拖拽的边界也用短线（2026-12-07 用户要求，全列头统一断线） */}
+            <span className="absolute right-0 top-1/2 h-2.5 w-px -translate-y-1/2 rounded-full bg-mac-grid" />
           </span>
           <span
-            className="col-sep flex shrink-0 items-center pl-2"
+            className="flex shrink-0 items-center pl-2"
             style={{ width: cols.sender }}
           >
             发件人
           </span>
-          {/* 发件人列左边界挨着固定的 18px 附件列，动不了；发件人的宽度用它与主题之间的分隔线调（向右拖变宽） */}
-          <span className="col-sep relative flex min-w-0 flex-1 items-center pl-2">
+          {/* 可拖拽的分界线用把手上的短线标示（2026-12-07 用户要求），不再画贯通列高的分隔线 */}
+          <span className="relative flex min-w-0 flex-1 items-center pl-2">
             <ColHandle
               label="发件人"
               active={resizingCol === "sender"}
@@ -586,7 +588,7 @@ export function MessageList({
             <span className="truncate">主题</span>
           </span>
           <span
-            className="col-sep relative flex shrink-0 items-center justify-end gap-0.5 whitespace-nowrap pr-1.5"
+            className="relative flex shrink-0 items-center justify-end gap-0.5 whitespace-nowrap pr-1.5"
             style={{ width: cols.date }}
           >
             <ColHandle
@@ -639,7 +641,7 @@ export function MessageList({
           </span>
           {showFolder ? (
             <span
-              className="col-sep-l relative flex shrink-0 items-center justify-end px-2"
+              className="relative flex shrink-0 items-center justify-end px-2"
               style={{ width: cols.folder }}
             >
               <ColHandle
@@ -651,6 +653,11 @@ export function MessageList({
               文件夹
             </span>
           ) : null}
+          {/* 附件 / 存档标记列固定在最后一列（2026-12-07 用户要求） */}
+          <span className={cn("relative flex shrink-0 items-center justify-center", COL_ATTACH)}>
+            <span className="absolute left-0 top-1/2 h-2.5 w-px -translate-y-1/2 rounded-full bg-mac-grid" />
+            <Paperclip className="size-3 opacity-70" />
+          </span>
         </div>
       ) : null}
 
@@ -683,7 +690,7 @@ export function MessageList({
                 <button
                   type="button"
                   onClick={onExpandSearch}
-                  className="rounded px-1.5 py-0.5 text-[11px] text-mac-accent transition-colors hover:bg-mac-accent/10"
+                  className="rounded px-1.5 py-0.5 text-mac-subheadline text-mac-accent transition-colors hover:bg-mac-accent/10"
                 >
                   显示全部 {searchTotal} 封
                 </button>
@@ -695,7 +702,7 @@ export function MessageList({
 
       {/* 多选条：把「选了几封、能做什么、怎么退出」放在列表顶部，避免盲删（2026-12-03） */}
       {selectedIds && selectedIds.length > 1 ? (
-        <div className="flex h-8 shrink-0 items-center gap-2 border-b border-table-line bg-card px-2 text-[11.5px]">
+        <div className="flex h-8 shrink-0 items-center gap-2 border-b border-table-line bg-card px-2 text-mac-subheadline">
           <span className="font-medium tabular-nums">已选择 {selectedIds.length} 封</span>
           <div className="ml-auto flex items-center gap-1">
             {onSetReadMany ? (
@@ -921,9 +928,8 @@ const VirtualRow = memo(function VirtualRow({
       <div
         className={cn(
           "absolute inset-x-0 top-0",
-          compact ? "" : "pb-1.5",
-          // 紧凑视图不留间距，组头条下方用 1px 分隔线把它和组内邮件分开（2026-11-27 用户要求）
-          compact && "border-b border-table-line"
+          // 紧凑视图组头条上方留一档间距；标准视图的间距留在下方
+          compact ? "pt-1.5" : "pb-1.5"
         )}
         style={{ height, transform: `translateY(${start}px)` }}
       >
@@ -1129,19 +1135,21 @@ function GroupHeader({
           aria-expanded={!collapsed}
           title={collapsed ? "展开本组" : "收起本组"}
           className={cn(
-            "flex h-full w-full items-center gap-1 px-2 text-left text-mac-subheadline font-semibold text-mac-label transition-colors",
+            "flex h-full w-full items-center gap-1 px-2 text-left text-mac-callout font-semibold text-mac-label transition-colors",
             // 紧凑视图是无底色的纯文字组头条（QQ 邮箱口径，2026-11-24 用户指定）；吸顶时必须实底，否则下方行会透上来
-            floating ? "bg-card" : "bg-transparent hover:bg-row-hover",
-            // 吸顶条自己补一根下缘线：静态组头那根挂在虚拟行容器上，吸顶条是另一个元素（2026-11-27）
-            floating && "border-b border-table-line"
+            floating ? "bg-card" : "bg-transparent hover:bg-row-hover"
           )}
         >
-          {/* 展开/折叠都用左侧小箭头提示（2026-11-27 用户要求展开态也画） */}
-          {collapsed ? <CaretRight className="size-3 shrink-0 opacity-70" /> : <CaretDown className="size-3 shrink-0 opacity-70" />}
+          {/* 展开/折叠箭头放在组头右侧（2026-12-07 用户要求），左侧直接留给组名 */}
           <span>
             {label}
             <span className="tabular-nums text-muted-foreground">（{count} 封）</span>
           </span>
+          {collapsed ? (
+            <CaretRight className="size-3 shrink-0 opacity-70" />
+          ) : (
+            <CaretDown className="size-3 shrink-0 opacity-70" />
+          )}
         </button>
       </ContextMenuTrigger>
       {menu}
@@ -1175,7 +1183,8 @@ function ColHandle({
     >
       <span
         className={cn(
-          "absolute inset-y-0 left-[1px] w-px bg-transparent transition-colors group-hover/col:bg-mac-accent/70",
+          // 短线：默认就可见（10px 圆头短线），悬停 / 拖动时变主色
+          "absolute left-[1px] top-1/2 h-2.5 w-px -translate-y-1/2 rounded-full bg-mac-grid transition-colors group-hover/col:bg-mac-accent/70",
           active && "bg-mac-accent"
         )}
       />
@@ -1287,9 +1296,9 @@ const MessageRow = memo(function MessageRow({
         onClick={(event) => onSelect(message.id, event.ctrlKey || event.metaKey, event.shiftKey)}
         onDoubleClick={() => onOpenTab?.(message.id)}
         className={cn(
-          // 行分隔线用伪元素，左右铺满到卡片左缘与右侧分隔线（2026-11-27 用户要求，与表头/组头的线对齐）；
-          // hover / 选中底色同样铺满整行（2026-11-27 用户要求，不再内缩 + 圆角）
-          "group isolate relative flex h-full w-full cursor-default select-none items-center text-left before:pointer-events-none before:absolute before:-z-10 before:inset-0 after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-px after:bg-row-line",
+          // 行分隔线用伪元素，左右内缩 8px：不与列表左右框线相交（2026-12-07 用户要求）；
+          // hover / 选中改成内缩圆角块（对齐附件页 Cupertino Table 的高亮条），不再通栏（2026-12-07）
+          "group isolate relative flex h-full w-full cursor-default select-none items-center text-left before:pointer-events-none before:absolute before:-z-10 before:inset-x-1.5 before:inset-y-[2px] before:rounded-[5px] after:pointer-events-none after:absolute after:inset-x-2 after:bottom-0 after:h-px after:bg-row-line",
           selected
             ? "before:bg-mac-selection [&_*]:text-white! [&_[data-dot]]:bg-white!"
             : "hover:before:bg-row-hover"
@@ -1318,14 +1327,10 @@ const MessageRow = memo(function MessageRow({
             />
           </button>
         </span>
-        <span className={cn("flex shrink-0 items-center justify-center gap-1", COL_ATTACH)}>
-          {message.archived ? <Archive className={cn("size-3", mutedText)} aria-label="已存档（仅本地）" /> : null}
-          {message.hasAttachments ? <Paperclip className={cn("size-3", mutedText)} /> : null}
-        </span>
         <span
           title={sender}
           className={cn(
-            "shrink-0 truncate pl-2 text-[12.5px]",
+            "shrink-0 truncate pl-2 text-mac-callout",
             read ? "text-ink-read" : "text-foreground",
             message.unread && !selected && "font-medium"
           )}
@@ -1340,7 +1345,7 @@ const MessageRow = memo(function MessageRow({
         <span
           title={message.subject || "（无主题）"}
           className={cn(
-            "min-w-0 flex-1 truncate pl-2 text-[12.5px]",
+            "min-w-0 flex-1 truncate pl-2 text-mac-callout",
             message.unread ? "font-semibold" : "font-normal",
             subjectText
           )}
@@ -1356,13 +1361,13 @@ const MessageRow = memo(function MessageRow({
           )}
         </span>
         <span
-          className={cn("shrink-0 overflow-hidden whitespace-nowrap pr-1.5 text-right text-[12.5px] tabular-nums", subjectText)}
+          className={cn("shrink-0 overflow-hidden whitespace-nowrap pr-1.5 text-right text-mac-callout tabular-nums", subjectText)}
           style={{ width: cols.date }}
         >
           {formatCompactTime(message.date, dateWithWeekday)}
         </span>
         <span
-          className={cn("shrink-0 overflow-hidden whitespace-nowrap pr-2 text-right text-[12.5px] tabular-nums", subjectText)}
+          className={cn("shrink-0 overflow-hidden whitespace-nowrap pr-2 text-right text-mac-callout tabular-nums", subjectText)}
           style={{ width: cols.size }}
         >
           {formatSize(message.size)}
@@ -1370,12 +1375,17 @@ const MessageRow = memo(function MessageRow({
         {folderName === undefined ? null : (
           <span
             title={folderName}
-            className={cn("shrink-0 truncate px-2 text-right text-[11.5px]", mutedText)}
+            className={cn("shrink-0 truncate px-2 text-right text-mac-subheadline", mutedText)}
             style={{ width: cols.folder }}
           >
             {folderName}
           </span>
         )}
+        {/* 附件 / 存档标记固定在最后一列（2026-12-07 用户要求） */}
+        <span className={cn("flex shrink-0 items-center justify-center gap-1", COL_ATTACH)}>
+          {message.archived ? <Archive className={cn("size-3", mutedText)} aria-label="已存档（仅本地）" /> : null}
+          {message.hasAttachments ? <Paperclip className={cn("size-3", mutedText)} /> : null}
+        </span>
       </div>
     )
   }
@@ -1405,7 +1415,7 @@ const MessageRow = memo(function MessageRow({
       <span
         className={cn(
           "flex shrink-0 items-center justify-center rounded-full font-semibold text-white",
-          compact ? "size-6 text-[10.5px]" : "size-7 text-[11.5px]",
+          compact ? "size-6 text-mac-subheadline" : "size-7 text-mac-subheadline",
           read && "opacity-60"
         )}
         style={{ backgroundColor: avatarColor(sender) }}
@@ -1430,7 +1440,7 @@ const MessageRow = memo(function MessageRow({
           <span
             className={cn(
               "truncate font-medium",
-              compact ? "text-[12.5px]" : "text-[13px]",
+              compact ? "text-mac-callout" : "text-mac-body",
               read ? "text-ink-read" : "text-foreground"
             )}
           >
@@ -1440,7 +1450,7 @@ const MessageRow = memo(function MessageRow({
               sender
             )}
           </span>
-          <span className={cn("ml-auto shrink-0 tabular-nums", compact ? "text-[11.5px]" : "text-[12px]", mutedText)}>
+          <span className={cn("ml-auto shrink-0 tabular-nums", compact ? "text-mac-subheadline" : "text-mac-callout", mutedText)}>
             {formatListTime(message.date, { withTime: showTime })}
           </span>
         </div>
@@ -1449,7 +1459,7 @@ const MessageRow = memo(function MessageRow({
           <span
             className={cn(
               "truncate",
-              compact ? "text-[13px] leading-[18px]" : "text-[14px] leading-5",
+              compact ? "text-mac-body leading-[18px]" : "text-[14px] leading-5",
               message.unread ? "font-semibold" : "font-normal",
               read ? "text-ink-read" : "text-foreground"
             )}
@@ -1469,7 +1479,7 @@ const MessageRow = memo(function MessageRow({
 
         {showSnippet ? (
           <div className="flex items-center gap-2">
-            <span className={cn("truncate", compact ? "text-[12px]" : "text-[13px]", mutedText)}>
+            <span className={cn("truncate", compact ? "text-mac-callout" : "text-mac-body", mutedText)}>
               {highlightIn("snippet") ? (
                 <Highlighted text={message.snippet} query={highlightQuery as string} selected={selected} />
               ) : (
@@ -1533,9 +1543,9 @@ function EmptyList({
     return (
       <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center text-muted-foreground">
         <CircleNotch className="size-8 animate-spin text-mac-accent/70" />
-        <span className="text-[13px]">首次同步进行中</span>
-        {syncHint ? <span className="text-[12px] opacity-80 tabular-nums">{syncHint}</span> : null}
-        <span className="text-[11.5px] opacity-60">首次同步会把整个邮箱下载到本地，可以先做别的</span>
+        <span className="text-mac-body">首次同步进行中</span>
+        {syncHint ? <span className="text-mac-callout opacity-80 tabular-nums">{syncHint}</span> : null}
+        <span className="text-mac-subheadline opacity-60">首次同步会把整个邮箱下载到本地，可以先做别的</span>
       </div>
     )
   }
@@ -1543,15 +1553,15 @@ function EmptyList({
     return (
       <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center text-muted-foreground">
         <Tray className="size-8 opacity-40" />
-        <span className="text-[13px]">还没有配置账户</span>
-        <span className="text-[12px] opacity-70">点标题栏左上角的 ☰ 菜单 →「添加账户…」添加你的 IMAP 邮箱</span>
+        <span className="text-mac-body">还没有配置账户</span>
+        <span className="text-mac-callout opacity-70">点标题栏左上角的 ☰ 菜单 →「添加账户…」添加你的 IMAP 邮箱</span>
       </div>
     )
   }
   return (
     <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center text-muted-foreground">
       <Tray className="size-8 opacity-40" />
-      <span className="text-[13px]">{searching ? "没有匹配的邮件" : "这个文件夹还是空的"}</span>
+      <span className="text-mac-body">{searching ? "没有匹配的邮件" : "这个文件夹还是空的"}</span>
     </div>
   )
 }

@@ -400,7 +400,7 @@ export function AttachmentsPage({
           items={folderItems}
           onValueChange={(value) => setFilter({ folderId: value && value !== "all" ? value : "" })}
         >
-          <SelectTrigger size="sm" className="h-8 w-[160px] text-[12.5px]" aria-label="按文件夹筛选">
+          <SelectTrigger size="sm" className="h-8 w-[160px] text-mac-callout" aria-label="按文件夹筛选">
             <SelectValue />
           </SelectTrigger>
           <SelectContent style={{ maxHeight: "min(360px, calc(100vh - 120px))" }}>
@@ -450,7 +450,7 @@ export function AttachmentsPage({
         </Tabs>
         {accounts.length > 1 ? (
           <Select value={accountId || "all"} items={accountItems} onValueChange={(value) => setFilter({ accountId: value && value !== "all" ? value : "" })}>
-            <SelectTrigger size="sm" className="h-8 w-[180px] text-[12.5px]" aria-label="按账户筛选">
+            <SelectTrigger size="sm" className="h-8 w-[180px] text-mac-callout" aria-label="按账户筛选">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -616,12 +616,12 @@ export function AttachmentsPage({
             ))}
           </div>
         ) : failed && empty ? (
-          <div className="flex h-full flex-col items-center justify-center gap-3 text-[13px] text-muted-foreground">
+          <div className="flex h-full flex-col items-center justify-center gap-3 text-mac-body text-muted-foreground">
             <span>加载失败</span>
             <button
               type="button"
               onClick={refresh}
-              className="h-8 rounded-md bg-foreground/[0.05] px-3 text-[12.5px] text-foreground transition-colors hover:bg-foreground/[0.08]"
+              className="h-8 rounded-md bg-foreground/[0.05] px-3 text-mac-callout text-foreground transition-colors hover:bg-foreground/[0.08]"
             >
               重试
             </button>
@@ -629,7 +629,7 @@ export function AttachmentsPage({
         ) : empty ? (
           <div className="flex h-full flex-col items-center justify-center gap-3 text-muted-foreground">
             <Paperclip className="size-8 opacity-40" />
-            <div className="text-[13px]">
+            <div className="text-mac-body">
               {accounts.length === 0
                 ? "还没有配置账户"
                 : filtered

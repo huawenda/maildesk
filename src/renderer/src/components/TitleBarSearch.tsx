@@ -88,7 +88,7 @@ export function TitleBarSearch({
                 <DropdownMenuContent align="start" sideOffset={6} anchor={shellRef} className="w-32">
                   <DropdownMenuRadioGroup value={scope} onValueChange={(value) => onScopeChange(value as SearchScope)}>
                     {SCOPES.map((item) => (
-                      <DropdownMenuRadioItem key={item.id} value={item.id} className="text-[12.5px]">
+                      <DropdownMenuRadioItem key={item.id} value={item.id} className="text-mac-callout">
                         {item.label}
                       </DropdownMenuRadioItem>
                     ))}
@@ -108,7 +108,7 @@ export function TitleBarSearch({
           placeholder={placeholder}
           aria-label={attachmentMode ? "搜索附件" : "搜索邮件"}
           className={cn(
-            "h-full min-w-0 flex-1 bg-transparent pl-2 pr-2 text-[12px] text-mac-label outline-none",
+            "h-full min-w-0 flex-1 bg-transparent pl-2 pr-2 text-mac-callout text-mac-label outline-none",
             "placeholder:text-mac-label-secondary"
           )}
           onKeyDown={(event) => {

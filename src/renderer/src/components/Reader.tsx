@@ -410,7 +410,7 @@ export function Reader({
       <section className="flex flex-1 items-center justify-center bg-card text-muted-foreground">
         <div className="flex flex-col items-center gap-2">
           <Envelope className="size-10 opacity-40" />
-          <span className="text-[13px]">选择一封邮件开始阅读</span>
+          <span className="text-mac-body">选择一封邮件开始阅读</span>
         </div>
       </section>
     )
@@ -429,14 +429,14 @@ export function Reader({
             className="scrollbar-native min-h-0 flex-1 overflow-auto [scrollbar-gutter:stable]"
           >
             <article className="flex min-h-full w-full select-text flex-col px-6 pb-4 pt-5">
-              <h2 className="text-[22px] font-semibold leading-[30px] tracking-[-0.01em]">
+              <h2 className="text-mac-title-1 font-semibold leading-[30px] tracking-[-0.01em]">
                 {message.subject || "（无主题）"}
               </h2>
 
               {/* 头像与右侧两行（姓名/图标、邮箱/时间）整体垂直居中，不要顶对齐 */}
               <div className="mt-4 flex items-center gap-3">
                 <span
-                  className="flex size-8 shrink-0 items-center justify-center rounded-full text-[12px] font-semibold text-white"
+                  className="flex size-8 shrink-0 items-center justify-center rounded-full text-mac-callout font-semibold text-white"
                   style={{ backgroundColor: avatarColor(message.fromName || message.fromEmail) }}
                 >
                   {initials(message.fromName || message.fromEmail)}
@@ -537,7 +537,7 @@ export function Reader({
                               ) : null}
                               {moveTargets.some((folder) => !folder.local) ? (
                                 <DropdownMenuLabel
-                                  className="truncate px-2 py-1 text-[11px] font-medium text-muted-foreground"
+                                  className="truncate px-2 py-1 text-mac-subheadline font-medium text-muted-foreground"
                                   title={ownEmail}
                                 >
                                   {ownEmail || "当前账户"}
@@ -556,9 +556,9 @@ export function Reader({
                               {moveTargets.some((folder) => folder.local) ? (
                                 <>
                                   <DropdownMenuSeparator />
-                                  <DropdownMenuLabel className="flex items-center justify-between px-2 py-1 text-[11px] font-medium text-muted-foreground">
+                                  <DropdownMenuLabel className="flex items-center justify-between px-2 py-1 text-mac-subheadline font-medium text-muted-foreground">
                                     <span>MailDesk</span>
-                                    <span className="text-[10.5px] font-normal">会删服务器副本</span>
+                                    <span className="text-mac-subheadline font-normal">会删服务器副本</span>
                                   </DropdownMenuLabel>
                                   {moveTargets
                                     .filter((folder) => folder.local)
@@ -592,10 +592,10 @@ export function Reader({
                     </div>
                   </div>
                   <div className="mt-0.5 flex items-center gap-3">
-                    <span className="min-w-0 truncate text-[12.5px] text-muted-foreground">
+                    <span className="min-w-0 truncate text-mac-callout text-muted-foreground">
                       {message.fromEmail}
                     </span>
-                    <span className="ml-auto shrink-0 text-[12px] tabular-nums text-muted-foreground">
+                    <span className="ml-auto shrink-0 text-mac-callout tabular-nums text-muted-foreground">
                       {formatFullTime(message.date)}
                     </span>
                   </div>
@@ -607,7 +607,7 @@ export function Reader({
               {message.labels.length > 0 || message.attachments.length > 0 ? (
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                   {message.labels.map((label) => (
-                    <span key={label} className="flex h-5 items-center rounded-full bg-primary/15 px-2 text-[11.5px] text-primary">
+                    <span key={label} className="flex h-5 items-center rounded-full bg-primary/15 px-2 text-mac-subheadline text-primary">
                       {label}
                     </span>
                   ))}
@@ -644,7 +644,7 @@ export function Reader({
                   {hiddenCount > 0 ? (
                     <button
                       onClick={() => setShowAllAttachments(true)}
-                      className="flex h-9 items-center rounded-lg border border-dashed border-border px-3 text-[11.5px] text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+                      className="flex h-9 items-center rounded-lg border border-dashed border-border px-3 text-mac-subheadline text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
                     >
                       +{hiddenCount} 个附件
                     </button>
@@ -695,14 +695,14 @@ export function Reader({
                 </div>
               ) : bodyState === "error" ? (
                 <div className="w-full flex-1 pb-5 pt-4">
-                  <div className={cn("rounded-lg border border-border bg-muted/40 p-4 text-[12.5px] leading-relaxed text-muted-foreground", wideBody ? null : "max-w-[900px]")}>
+                  <div className={cn("rounded-lg border border-border bg-muted/40 p-4 text-mac-callout leading-relaxed text-muted-foreground", wideBody ? null : "max-w-[900px]")}>
                     <div className="font-medium text-foreground">正文尚未下载</div>
                     <div className="mt-1 break-words">{bodyError || "读取失败，请稍后重试"}</div>
                     {onRetryBody ? (
                       <button
                         type="button"
                         onClick={onRetryBody}
-                        className="mt-2.5 h-7 rounded-md border border-border px-2.5 text-[12px] text-foreground transition-colors hover:bg-accent"
+                        className="mt-2.5 h-7 rounded-md border border-border px-2.5 text-mac-callout text-foreground transition-colors hover:bg-accent"
                       >
                         重试
                       </button>
@@ -742,28 +742,28 @@ export function Reader({
           <SheetTitle className="sr-only">该发件人的全部邮件</SheetTitle>
           <div className="flex h-14 shrink-0 items-center gap-3 border-b border-mac-grid px-4">
             <span
-              className="flex size-7 shrink-0 items-center justify-center rounded-full text-[11.5px] font-semibold text-white"
+              className="flex size-7 shrink-0 items-center justify-center rounded-full text-mac-subheadline font-semibold text-white"
               style={{ backgroundColor: avatarColor(message.fromName || message.fromEmail) }}
             >
               {initials(message.fromName || message.fromEmail)}
             </span>
             <div className="min-w-0">
-              <div className="truncate text-[12.5px] font-medium">
+              <div className="truncate text-mac-callout font-medium">
                 {message.fromName || message.fromEmail}
               </div>
-              <div className="truncate text-[11.5px] text-mac-label-secondary">{message.fromEmail}</div>
+              <div className="truncate text-mac-subheadline text-mac-label-secondary">{message.fromEmail}</div>
             </div>
-            <span className="ml-auto shrink-0 text-[11.5px] tabular-nums text-mac-label-secondary">
+            <span className="ml-auto shrink-0 text-mac-subheadline tabular-nums text-mac-label-secondary">
               {senderBusy ? "…" : `${senderMessages.length} 封`}
             </span>
           </div>
           <div ref={senderListRef} className="scrollbar-overlay flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-1.5">
             {senderBusy ? (
-              <div className="flex items-center justify-center gap-2 py-8 text-[12px] text-muted-foreground">
+              <div className="flex items-center justify-center gap-2 py-8 text-mac-callout text-muted-foreground">
                 <CircleNotch className="size-3.5 animate-spin" /> 正在查找…
               </div>
             ) : senderMessages.length === 0 ? (
-              <div className="px-3 py-8 text-center text-[12px] text-muted-foreground">没有找到其他邮件</div>
+              <div className="px-3 py-8 text-center text-mac-callout text-muted-foreground">没有找到其他邮件</div>
             ) : (
               senderMessages.map((item) => (
                 <button
@@ -773,14 +773,17 @@ export function Reader({
                   onClick={() => onNavigate(item)}
                   className={cn(
                     "flex w-full flex-col gap-1 rounded-mac-item px-3 py-2 text-left transition-colors",
-                    item.id === message.id ? "bg-row-selected" : "hover:bg-row-hover"
+                    // 当前邮件与列表选中行同一口径：实色 mac-selection + 白字
+                    item.id === message.id
+                      ? "bg-mac-selection [&_*]:text-white! [&_[data-dot]]:bg-white!"
+                      : "hover:bg-row-hover"
                   )}
                 >
                   <div className="flex items-center gap-2">
-                    {item.unread ? <span className="size-1.5 shrink-0 rounded-full bg-primary" /> : null}
+                    {item.unread ? <span data-dot className="size-1.5 shrink-0 rounded-full bg-primary" /> : null}
                     <span
                       className={cn(
-                        "truncate text-[12.5px]",
+                        "truncate text-mac-callout",
                         item.unread ? "font-semibold text-foreground" : "font-medium text-ink-read"
                       )}
                     >
@@ -790,7 +793,7 @@ export function Reader({
                   {/* 抽屉里不再显示正文摘要，改为完整时间（yyyy年M月d日 周X HH:mm）；已读整行压暗一档，与列表一致 */}
                   <div
                     className={cn(
-                      "text-[11px] tabular-nums",
+                      "text-mac-subheadline tabular-nums",
                       item.unread ? "text-muted-foreground" : "text-ink-faint"
                     )}
                   >
@@ -814,9 +817,9 @@ export function Reader({
             if (event.target === event.currentTarget) closePreview()
           }}
         >
-          <div className="max-w-[70vw] truncate text-[12.5px] text-white/70">{preview?.name ?? "图片预览"}</div>
+          <div className="max-w-[70vw] truncate text-mac-callout text-white/70">{preview?.name ?? "图片预览"}</div>
           {previewBusy ? <CircleNotch className="size-6 animate-spin text-white/70" /> : null}
-          {previewError ? <div className="text-[12.5px] text-destructive">{previewError}</div> : null}
+          {previewError ? <div className="text-mac-callout text-destructive">{previewError}</div> : null}
           {preview ? (
             <img
               src={preview.dataUrl}
@@ -828,14 +831,14 @@ export function Reader({
             <button
               disabled={!preview}
               onClick={() => preview && void saveAttachment(preview.attachment)}
-              className="flex h-7 items-center gap-1.5 rounded-md bg-white/10 px-3 text-[12.5px] text-white transition-colors hover:bg-white/20 disabled:opacity-50"
+              className="flex h-7 items-center gap-1.5 rounded-md bg-white/10 px-3 text-mac-callout text-white transition-colors hover:bg-white/20 disabled:opacity-50"
             >
               <DownloadSimple className="size-3.5" />
               保存
             </button>
             <button
               onClick={closePreview}
-              className="flex h-7 items-center gap-1.5 rounded-md bg-white/10 px-3 text-[12.5px] text-white transition-colors hover:bg-white/20"
+              className="flex h-7 items-center gap-1.5 rounded-md bg-white/10 px-3 text-mac-callout text-white transition-colors hover:bg-white/20"
             >
               <X className="size-3.5" />
               关闭
@@ -937,7 +940,7 @@ function AttachmentChip({
           >
             {active ? (
               progress !== undefined ? (
-                <span className="text-[10px] leading-none tabular-nums">{progress}%</span>
+                <span className="text-mac-caption leading-none tabular-nums">{progress}%</span>
               ) : (
                 <CircleNotch className="size-3.5 animate-spin" />
               )
@@ -948,12 +951,12 @@ function AttachmentChip({
             )}
           </span>
           <span className="flex min-w-0 flex-col">
-            <span className="max-w-[220px] truncate text-[12px] leading-[14px] text-mac-label">
+            <span className="max-w-[220px] truncate text-mac-callout leading-[14px] text-mac-label">
               {attachment.name}
             </span>
             <span
               className={cn(
-                "text-[10.5px] leading-[13px] tabular-nums",
+                "text-mac-subheadline leading-[13px] tabular-nums",
                 failed
                   ? "text-mac-red"
                   : done
@@ -1027,8 +1030,8 @@ function ContactSection({ label, contacts }: { label: string; contacts: Contact[
   return (
     <section className="mt-2.5 first:mt-0">
       <div className="mb-1 flex items-baseline gap-1.5">
-        <span className="text-[11px] font-medium text-muted-foreground">{label}</span>
-        <span className="text-[10.5px] tabular-nums text-muted-foreground/70">{contacts.length}</span>
+        <span className="text-mac-subheadline font-medium text-muted-foreground">{label}</span>
+        <span className="text-mac-subheadline tabular-nums text-muted-foreground/70">{contacts.length}</span>
       </div>
       <div ref={listRef} className="scrollbar-overlay max-h-[260px] overflow-y-auto">
         {/* 每行只放一位收件人：姓名与地址同一行，长文本各自省略（title 里给完整值） */}
@@ -1042,17 +1045,17 @@ function ContactSection({ label, contacts }: { label: string; contacts: Contact[
               {contact.name ? (
                 <>
                   {/* 姓名保持完整、不省略；地址带尖括号，只有超长地址会在括号内省略 */}
-                  <span className="shrink-0 whitespace-nowrap text-[11.5px] leading-[1.4] text-foreground/90">
+                  <span className="shrink-0 whitespace-nowrap text-mac-subheadline leading-[1.4] text-foreground/90">
                     {contact.name}
                   </span>
-                  <span className="flex min-w-0 flex-1 items-baseline text-[10.5px] leading-[1.4] text-muted-foreground">
+                  <span className="flex min-w-0 flex-1 items-baseline text-mac-subheadline leading-[1.4] text-muted-foreground">
                     <span className="shrink-0">&lt;</span>
                     <span className="truncate">{contact.address}</span>
                     <span className="shrink-0">&gt;</span>
                   </span>
                 </>
               ) : (
-                <span className="flex min-w-0 items-baseline text-[11.5px] leading-[1.4] text-foreground/90">
+                <span className="flex min-w-0 items-baseline text-mac-subheadline leading-[1.4] text-foreground/90">
                   <span className="shrink-0">&lt;</span>
                   <span className="truncate">{contact.address}</span>
                   <span className="shrink-0">&gt;</span>
@@ -1088,7 +1091,7 @@ function Recipients({ message, ownName, ownEmail }: { message: Message; ownName?
   const summary = summarizeContacts(to, "发给") + (cc.length > 0 ? ` · 抄送 ${cc.length} 人` : "")
 
   return (
-    <div className="mt-2 text-[12px] text-muted-foreground">
+    <div className="mt-2 text-mac-callout text-muted-foreground">
       <button
         onClick={() => setOpen((value) => !value)}
         className="flex max-w-full items-center gap-1 rounded transition-colors hover:text-foreground"
@@ -1100,11 +1103,11 @@ function Recipients({ message, ownName, ownEmail }: { message: Message; ownName?
       {open ? (
         <div className="mt-1.5 rounded-lg bg-muted/50 px-2.5 py-2">
           <div className="flex items-baseline gap-1.5">
-            <span className="shrink-0 text-[11px] font-medium text-muted-foreground">发件人</span>
-            <span className="min-w-0 truncate text-[11.5px] text-foreground/90">
+            <span className="shrink-0 text-mac-subheadline font-medium text-muted-foreground">发件人</span>
+            <span className="min-w-0 truncate text-mac-subheadline text-foreground/90">
               {message.fromName || message.fromEmail}
             </span>
-            <span className="min-w-0 truncate text-[11px] text-muted-foreground">
+            <span className="min-w-0 truncate text-mac-subheadline text-muted-foreground">
               &lt;{message.fromEmail}&gt;
             </span>
           </div>

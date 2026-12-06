@@ -674,12 +674,12 @@ export function HtmlBody({
   return (
     <div>
       {prepared.blocked > 0 && !allowed ? (
-        <div className="flex items-center gap-2 border-b border-border bg-muted px-3 py-1.5 text-[12px] text-muted-foreground">
+        <div className="flex items-center gap-2 border-b border-border bg-muted px-3 py-1.5 text-mac-callout text-muted-foreground">
           <ImageBroken className="size-3.5 shrink-0" />
           <span>已拦截 {prepared.blocked} 张远程图片</span>
           <button
             onClick={() => setAllowed(true)}
-            className="ml-auto rounded px-1.5 py-0.5 text-[12px] font-medium text-primary transition-colors hover:bg-primary/10"
+            className="ml-auto rounded px-1.5 py-0.5 text-mac-callout font-medium text-primary transition-colors hover:bg-primary/10"
           >
             显示图片
           </button>

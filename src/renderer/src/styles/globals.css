@@ -126,11 +126,9 @@
   --radius: 10px;
 }
 
-/* 标题栏与侧栏（`mac-material-sidebar`）对齐 main 分支「黑白」主题的外壳色；
-   仅浅色生效，深色沿用 macos.css 的 `.dark` 取值（2026-12-07 用户要求）。 */
-:root:not([data-theme="graphite"]) {
-  --mac-sidebar: #fafafa;
-}
+/* 浅色外壳回到 macOS 口径（2026-12-07 用户要求）：标题栏与侧栏都用 macos.css 里的
+   `--mac-sidebar`（带一点蓝调的半透明灰，Finder / Mail 观感），不再覆盖成近白 #fafafa；
+   深色仍沿用 macos.css 的 `.dark` 取值。 */
 
 /* 深色（P5 收口，2026-12-06）：内容区对齐 macOS。
    外壳材质已经在 macos.css 的 .dark 里，这里把列表 / 阅读器 / 弹窗的语义 token
@@ -302,6 +300,25 @@
 .scrollbar-native:hover::-webkit-scrollbar-thumb:vertical:hover,
 .scrollbar-native[data-scrolling="true"]::-webkit-scrollbar-thumb:vertical:hover {
   background-color: color-mix(in oklab, var(--color-foreground) 40%, transparent);
+}
+
+/* 外壳背板（2026-12-07）：一层极淡的蓝紫光晕。侧栏 / 标题栏的 `mac-material-*`
+   是半透明 + backdrop blur，背后只有纯色时看起来就是实色；铺上这层之后，
+   模糊与透明度就能透出明暗层次，模拟 macOS vibrancy（应用内方案，不开窗口透明）。 */
+@layer utilities {
+  .app-backdrop {
+    background:
+      radial-gradient(1100px 560px at 12% -10%, rgb(120 160 255 / 0.18), transparent 62%),
+      radial-gradient(900px 520px at 96% 2%, rgb(167 139 250 / 0.16), transparent 66%),
+      var(--background);
+  }
+
+  :root[data-theme="graphite"] .app-backdrop {
+    background:
+      radial-gradient(1100px 560px at 12% -10%, rgb(70 105 180 / 0.2), transparent 62%),
+      radial-gradient(900px 520px at 96% 2%, rgb(115 85 175 / 0.16), transparent 66%),
+      var(--background);
+  }
 }
 
 /* 浮层投影（画布本身仍然无阴影、无描边）：1px 贴合线 + 大范围软扩散，

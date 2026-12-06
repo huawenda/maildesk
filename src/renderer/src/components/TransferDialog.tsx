@@ -83,7 +83,7 @@ export function TransferDialog({
         onClick={() => setSelected(id)}
         style={{ paddingLeft: 12 + depth * 16 }}
         className={cn(
-          "flex h-8 w-full shrink-0 items-center gap-2 rounded-md pr-2 text-left text-[12.5px] transition-colors",
+          "flex h-8 w-full shrink-0 items-center gap-2 rounded-md pr-2 text-left text-mac-callout transition-colors",
           blocked
             ? "cursor-default text-muted-foreground/50"
             : active
@@ -93,7 +93,7 @@ export function TransferDialog({
       >
         <Icon className={cn("size-3.5 shrink-0", active ? "text-primary" : "text-muted-foreground")} />
         <span className="truncate">{label}</span>
-        {blocked ? <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">当前</span> : null}
+        {blocked ? <span className="ml-auto shrink-0 text-mac-subheadline text-muted-foreground">当前</span> : null}
       </button>
     )
   }
@@ -102,7 +102,7 @@ export function TransferDialog({
     <div
       key={folder.id}
       style={{ paddingLeft: 12 + folder.depth * 16 }}
-      className="flex h-8 w-full shrink-0 items-center gap-2 rounded-md pr-2 text-[12.5px] text-muted-foreground"
+      className="flex h-8 w-full shrink-0 items-center gap-2 rounded-md pr-2 text-mac-callout text-muted-foreground"
     >
       <Folder className="size-3.5 shrink-0" />
       <span className="truncate">{folder.label}</span>
@@ -119,17 +119,17 @@ export function TransferDialog({
       <DialogContent showCloseButton className="w-[min(420px,calc(100vw-48px))]">
         <div className="flex h-12 shrink-0 flex-col justify-center border-b border-table-line px-4 pr-10">
           <DialogTitle>{mode === "move" ? "移动邮件" : "复制邮件"}</DialogTitle>
-          <span className="mt-1 text-[11px] text-muted-foreground">
+          <span className="mt-1 text-mac-subheadline text-muted-foreground">
             共 {request.ids.length} 封 · 选择目标文件夹
           </span>
         </div>
 
         <div className="scrollbar-overlay flex max-h-[55vh] min-h-[220px] flex-col gap-0.5 overflow-y-auto px-2 py-2">
           {noFolders ? (
-            <div className="px-3 py-8 text-center text-[12px] text-muted-foreground">没有可选的文件夹</div>
+            <div className="px-3 py-8 text-center text-mac-callout text-muted-foreground">没有可选的文件夹</div>
           ) : null}
           {serverRows.length > 0 ? (
-            <div className="mb-1 flex shrink-0 items-center gap-1.5 px-3 py-1 text-[11px] font-medium text-muted-foreground">
+            <div className="mb-1 flex shrink-0 items-center gap-1.5 px-3 py-1 text-mac-subheadline font-medium text-muted-foreground">
               <HardDrives className="size-3.5" />
               <span className="truncate">{accountEmail ?? "服务端账户"}</span>
             </div>
@@ -144,7 +144,7 @@ export function TransferDialog({
             <div className="mx-2 my-2 h-px shrink-0 bg-border" aria-hidden />
           ) : null}
           {localFolders.length > 0 ? (
-            <div className="mb-1 flex shrink-0 items-center gap-1.5 px-3 py-1 text-[11px] font-medium text-muted-foreground">
+            <div className="mb-1 flex shrink-0 items-center gap-1.5 px-3 py-1 text-mac-subheadline font-medium text-muted-foreground">
               <Archive className="size-3.5" />
               <span>MailDesk</span>
             </div>
@@ -159,8 +159,8 @@ export function TransferDialog({
           )}
         </div>
 
-        <div className="flex shrink-0 items-center justify-between gap-3 border-t border-table-line px-4 py-3">
-          <span className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground">{note ?? ""}</span>
+        <div className="flex shrink-0 items-center justify-between gap-3 border-t border-table-line bg-mac-fill-tertiary px-4 py-3">
+          <span className="min-w-0 flex-1 truncate text-mac-subheadline text-muted-foreground">{note ?? ""}</span>
           <div className="flex shrink-0 items-center gap-2">
             <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>
               取消

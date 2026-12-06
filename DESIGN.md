@@ -49,7 +49,7 @@ colors:
 typography:
   font-sans:
     fontFamily: "Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI, system-ui, sans-serif"
-    note: 全应用唯一字族，中文走雅黑
+    note: 全应用唯一字族，中文走系统雅黑
   font-mono:
     fontFamily: "Cascadia Code, JetBrains Mono, ui-monospace, monospace"
   subject-xl:
@@ -59,7 +59,7 @@ typography:
     letterSpacing: -0.01em
     use: 阅读器邮件主题
   dialog-title:
-    fontSize: 13.5px
+    fontSize: 13px
     fontWeight: 500
     lineHeight: 1
     use: 弹窗标题、分组标题
@@ -80,11 +80,11 @@ typography:
     fontWeight: 400
     use: 邮箱地址、列表列头、chip、时间
   caption-xs:
-    fontSize: 11px
+    fontSize: 11.5px
     fontWeight: 400
     use: 侧栏计数角标、面板里的辅助信息
   nav-item:
-    fontSize: 12px
+    fontSize: 12.5px
     use: 侧栏文件夹名（选中 700，未选中 400）
   button-label:
     fontSize: 12.5px
@@ -397,19 +397,21 @@ MailDesk 是一个 Windows 单平台的 IMAP 邮件客户端，设计目标是�
 
 ## Typography
 
-唯一字族 `{typography.font-sans}`（Segoe UI Variable Text → Segoe UI → Microsoft YaHei UI）。没有衬线、没有展示字、没有斜体。
+唯一字族 `{typography.font-sans}`（Segoe UI Variable Text → Segoe UI → Microsoft YaHei UI）。**不内置字体文件**：2026-12-07 试过内置 HarmonyOS Sans SC / MiSans / Noto Sans SC 三款，最终按用户要求全部退回系统雅黑，字体资源目录也已删除；不要为了「像 macOS」再把字体塞进仓库。没有衬线、没有展示字、没有斜体。
 
 | Token | 字号 / 字重 / 行高 | 用途 |
 |---|---|---|
 | `{typography.subject-xl}` | 22 / 600 / 30 | 阅读器邮件主题 |
 | `{typography.sender-md}` | 14 / 500 | 发件人姓名、标准视图主题 |
-| `{typography.dialog-title}` | 13.5 / 500 | 弹窗标题、分组标题 |
+| `{typography.dialog-title}` | 13 / 500 | 弹窗标题、分组标题 |
 | `{typography.list-subject}` | 12.5 / 600（已读降到 400 并压暗） | 列表主题 |
 | `{typography.list-text}` | 12.5 / 400 | 发件人、日期、大小、摘要 |
 | `{typography.meta-sm}` | 11.5 / 400 | 邮箱地址、列头、chip、时间 |
-| `{typography.caption-xs}` | 11 / 400 | 侧栏计数角标、面板辅助信息 |
-| `{typography.nav-item}` | 12（选中 700） | 侧栏文件夹名 |
+| `{typography.caption-xs}` | 11.5 / 400 | 侧栏计数角标、面板辅助信息 |
+| `{typography.nav-item}` | 12.5（选中 700） | 侧栏文件夹名 |
 | `{typography.button-label}` | 12.5 / 500 | 弹窗按钮、筛选页签 |
+
+**字号只有一套尺度**（2026-12-07 统一）：组件一律用 `macos.css` 的类型 token，不再写 `text-[Npx]`——10.5（caption）/ 11.5（subheadline）/ 12.5（callout）/ 13（body）/ 15（title-3）/ 17（title-2）/ 22（title-1）/ 26（large-title）。唯一保留的写死值是 14px，只给「标准视图主题、阅读器发件人、关于卡的应用名」这三处正文级大字。
 
 **规则**
 - 所有数字（日期、时间、未读数、大小、进度百分比）加 `tabular-nums`。

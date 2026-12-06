@@ -154,10 +154,10 @@ export function Sidebar({
       "ml-auto tabular-nums",
       countModeOf(id) === "total"
         ? cn(
-            "rounded-[4px] px-1 text-[10.5px] leading-[15px]",
+            "rounded-[4px] px-1 text-mac-subheadline leading-[15px]",
             active ? "bg-foreground/10 text-mac-label" : "bg-foreground/[0.06] text-mac-label-secondary"
           )
-        : cn("text-[11px]", active ? "text-mac-label" : "text-mac-label-secondary")
+        : cn("text-mac-subheadline", active ? "text-mac-label" : "text-mac-label-secondary")
     )
 
   /** 文件夹右键的「角标显示」子菜单：每个文件夹单独决定显示未读数还是邮件总数 */  const countMenu = (id: string) => (
@@ -238,9 +238,14 @@ export function Sidebar({
   const dragEnd = () => {
     const current = dragRef.current
     if (!current || current.settling) return
-    // 拖完不要触发选中（click 在 pointerup 之后才派发）
+    // 只有真的拖动过才吃掉这次 click（click 在 pointerup 之后派生）；普通点击必须继续走选中
+    if (!current.active) {
+      dragRef.current = null
+      setDrag(null)
+      return
+    }
     suppressClick.current = true
-    if (!current.active || current.target === current.index) {
+    if (current.target === current.index) {
       dragRef.current = null
       setDrag(null)
       return
@@ -309,7 +314,7 @@ export function Sidebar({
                 aria-expanded={accountExpanded}
                 aria-label={accountExpanded ? "收起账户文件夹" : "展开账户文件夹"}
                 onClick={toggleAccount}
-                className="mb-1 flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-[12.5px] font-medium text-mac-label transition-colors hover:bg-mac-fill-quaternary"
+                className="mb-1 flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-mac-callout font-medium text-mac-label transition-colors hover:bg-mac-fill-quaternary"
               >
                 <HardDrives className="size-3.5 shrink-0 text-mac-label-secondary" />
                 <span className="truncate">{accountEmail}</span>
@@ -348,7 +353,7 @@ export function Sidebar({
                   title={folder.label}
                   aria-expanded={expanded}
                   onClick={() => toggleGroup(folder.id)}
-                  className="flex h-7 shrink-0 items-center gap-2.5 rounded-md pl-[30px] pr-2 text-[12px] font-medium text-mac-label transition-colors hover:bg-mac-fill-quaternary"
+                  className="flex h-7 shrink-0 items-center gap-2.5 rounded-md pl-[30px] pr-2 text-mac-callout font-medium text-mac-label transition-colors hover:bg-mac-fill-quaternary"
                   style={{ paddingLeft: 30 + indent }}
                 >
                   <Icon className="size-[15px] shrink-0 text-mac-label-secondary" />
@@ -394,7 +399,7 @@ export function Sidebar({
                 onPointerUp={reorderable ? dragEnd : undefined}
                 onPointerCancel={reorderable ? dragEnd : undefined}
                 className={cn(
-                  "flex h-7 shrink-0 items-center gap-2.5 rounded-md pl-[30px] pr-2 text-[12px] transition-colors",
+                  "flex h-7 shrink-0 items-center gap-2.5 rounded-md pl-[30px] pr-2 text-mac-callout transition-colors",
                   active
                     ? "bg-mac-sidebar-selection font-bold text-mac-label"
                     : "text-mac-label hover:bg-mac-fill-quaternary",
@@ -466,7 +471,7 @@ export function Sidebar({
         {localFolders.length > 0 ? (
           <div className="mt-1 flex shrink-0 flex-col gap-px">
             <div className="mx-2 mb-1 h-px bg-border" aria-hidden />
-            <div className="group relative flex h-7 shrink-0 items-center rounded-md text-[12.5px] font-medium text-mac-label transition-colors hover:bg-mac-fill-quaternary">
+            <div className="group relative flex h-7 shrink-0 items-center rounded-md text-mac-callout font-medium text-mac-label transition-colors hover:bg-mac-fill-quaternary">
               <button
                 type="button"
                 aria-expanded={localExpanded}
@@ -515,7 +520,7 @@ export function Sidebar({
                         if (!active) onSelectFolder(folder.id)
                       }}
                       className={cn(
-                        "flex h-7 shrink-0 items-center gap-2.5 rounded-md px-2 pl-[30px] text-[12px] transition-colors",
+                        "flex h-7 shrink-0 items-center gap-2.5 rounded-md px-2 pl-[30px] text-mac-callout transition-colors",
                         active ? "bg-mac-sidebar-selection font-bold text-mac-label" : "text-mac-label hover:bg-mac-fill-quaternary"
                       )}
                     >
@@ -583,7 +588,7 @@ export function Sidebar({
 
       {!showLabels || labels.length === 0 ? null : (
         <>
-          <div className="mt-5 mb-1.5 px-2 text-[11px] font-medium uppercase tracking-[0.04em] text-mac-label-secondary">
+          <div className="mt-5 mb-1.5 px-2 text-mac-subheadline font-medium uppercase tracking-[0.04em] text-mac-label-secondary">
             标签
           </div>
           <div className="flex flex-col gap-px">
@@ -594,7 +599,7 @@ export function Sidebar({
                   key={label.name}
                   onClick={() => onSelectLabel(label.name)}
                   className={cn(
-                    "flex h-8 items-center gap-2.5 rounded-md px-2 text-[13.5px] transition-colors",
+                    "flex h-8 items-center gap-2.5 rounded-md px-2 text-mac-body transition-colors",
                     active ? "bg-mac-sidebar-selection font-medium text-mac-label" : "text-mac-label hover:bg-mac-fill-quaternary"
                   )}
                 >
@@ -613,7 +618,7 @@ export function Sidebar({
             onClick={onOpenAttachments}
             aria-current={attachmentsActive ? "page" : undefined}
             className={cn(
-              "flex h-7 items-center gap-1.5 rounded-md px-2 text-[11.5px] transition-colors",
+              "flex h-7 items-center gap-1.5 rounded-md px-2 text-mac-subheadline transition-colors",
               attachmentsActive
                 ? "bg-mac-sidebar-selection font-medium text-mac-label"
                 : "text-mac-label-secondary hover:bg-mac-fill-quaternary hover:text-mac-label"
@@ -623,7 +628,7 @@ export function Sidebar({
             <span className="truncate">附件管理</span>
           </button>
         </Tip>
-        <div className="flex h-7 items-center rounded-md text-[11.5px] text-mac-label-secondary transition-colors hover:bg-mac-fill-quaternary">
+        <div className="flex h-7 items-center rounded-md text-mac-subheadline text-mac-label-secondary transition-colors hover:bg-mac-fill-quaternary">
           <Tip label={syncLabel}>
             <button onClick={onSync} className="flex h-7 min-w-0 flex-1 items-center gap-1.5 px-2">
               <ArrowsClockwise className={cn("size-3 shrink-0", syncing && "animate-spin text-primary")} />
@@ -645,7 +650,7 @@ export function Sidebar({
         <Tip label="设置 (Ctrl ,)">
           <button
             onClick={onOpenSettings}
-            className="flex h-7 items-center gap-1.5 rounded-md px-2 text-[11.5px] text-mac-label-secondary transition-colors hover:bg-mac-fill-quaternary hover:text-mac-label"
+            className="flex h-7 items-center gap-1.5 rounded-md px-2 text-mac-subheadline text-mac-label-secondary transition-colors hover:bg-mac-fill-quaternary hover:text-mac-label"
           >
             <Gear className="size-4 shrink-0" />
             <span>设置</span>

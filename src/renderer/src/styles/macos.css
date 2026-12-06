@@ -15,7 +15,8 @@
 /* .light: a part of a dark page that stays light, like a design shown in the light appearance. */
 :root,
 .light {
-  /* Fonts. SF Pro is not redistributable; the system stack resolves to it on Apple devices. */
+  /* Fonts. SF Pro is not redistributable; the system stack resolves to it on Apple devices.
+     汉字回落到系统雅黑（2026-12-07 内置字体方案试过 HarmonyOS / MiSans / 思源，均已退回）。 */
   --font-macos: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro", "Helvetica Neue", "Segoe UI", Inter, system-ui, sans-serif;
   --font-macos-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
@@ -74,7 +75,9 @@
   --mac-separator: rgb(0 0 0 / 0.05);
   --mac-grid: rgb(0 0 0 / 0.1);
   --mac-border: rgb(0 0 0 / 0.1);
-  --mac-sidebar: rgb(233 239 245 / 0.86);
+  /* 侧栏材质：macOS vibrancy 的蓝灰底；透明度调低到 0.72，
+     让外壳背板（`.app-backdrop`）的光晕能透过 backdrop blur 形成毛玻璃层次（2026-12-07） */
+  --mac-sidebar: rgb(223 230 238 / 0.72);
   --mac-sidebar-selection: rgb(0 0 0 / 0.06);
   --mac-sidebar-label-inactive: #878787;
   --mac-titlebar: rgb(255 255 255 / 0.92);
@@ -436,14 +439,14 @@
   --text-mac-headline--line-height: 16px;
   --text-mac-body: 13px;
   --text-mac-body--line-height: 16px;
-  --text-mac-callout: 12px;
-  --text-mac-callout--line-height: 15px;
-  --text-mac-subheadline: 11px;
+  --text-mac-callout: 12.5px;
+  --text-mac-callout--line-height: 16px;
+  --text-mac-subheadline: 11.5px;
   --text-mac-subheadline--line-height: 14px;
   --text-mac-footnote: 10px;
   --text-mac-footnote--line-height: 13px;
-  --text-mac-caption: 10px;
-  --text-mac-caption--line-height: 13px;
+  --text-mac-caption: 10.5px;
+  --text-mac-caption--line-height: 14px;
 }
 
 /* Translucent, blurred backgrounds used by menus, popovers, sidebars and title bars. */

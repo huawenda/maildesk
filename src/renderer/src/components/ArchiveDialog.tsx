@@ -187,7 +187,7 @@ export function ArchiveDialog({
         </div>
 
         <div className="relative flex min-h-0 flex-1 flex-col">
-          <div className="scrollbar-overlay flex-1 space-y-4 overflow-y-auto px-4 py-4 text-[12.5px]">
+          <div className="scrollbar-overlay flex-1 space-y-4 overflow-y-auto px-4 py-4 text-mac-callout">
             <div className="flex items-center justify-between gap-2.5">
               <span className="min-w-0">
                 <span className="font-medium text-mac-label">启用自动存档</span>
@@ -272,7 +272,7 @@ export function ArchiveDialog({
             </div>
           </div>
 
-          <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-table-line px-4 py-3">
+          <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-table-line bg-mac-fill-tertiary px-4 py-3">
             <span className="min-w-0 flex-1 truncate text-mac-caption text-mac-label-secondary">{note ?? ""}</span>
             <Button
               type="button"
@@ -295,13 +295,13 @@ export function ArchiveDialog({
                 <DialogTitle>开始归档</DialogTitle>
               </div>
               <div className="flex-1 px-4 py-4">
-                <DialogDescription className="text-[12.5px] leading-relaxed">
+                <DialogDescription className="text-mac-callout leading-relaxed">
                   将归档 {Math.min(candidateCount, rule.batchSize)} 封邮件：先下载到本机，然后
                   <span className="font-medium text-mac-label">永久删除服务器副本</span>
                   （不可恢复），并移到 MailDesk / 收件箱。归档后这些邮件只在当前电脑可读。
                 </DialogDescription>
               </div>
-              <div className="flex shrink-0 items-center justify-end gap-2 border-t border-table-line px-4 py-3">
+              <div className="flex shrink-0 items-center justify-end gap-2 border-t border-table-line bg-mac-fill-tertiary px-4 py-3">
                 <Button type="button" variant="secondary" disabled={running} onClick={() => setConfirming(false)}>
                   取消
                 </Button>

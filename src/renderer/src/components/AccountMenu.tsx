@@ -65,21 +65,21 @@ export function AccountMenu({
           }
         />
         <DropdownMenuContent align="start" className="w-72">
-        <DropdownMenuLabel className="px-3 pt-1 pb-2 text-[12.5px] font-semibold">菜单</DropdownMenuLabel>
+        <DropdownMenuLabel className="px-3 pt-1 pb-2 text-mac-callout font-semibold">菜单</DropdownMenuLabel>
         <DropdownMenuSeparator className="-mx-1 mt-0 mb-2" />
         {accounts.length === 0 ? (
-          <DropdownMenuItem disabled className="text-[13px]">
+          <DropdownMenuItem disabled className="text-mac-body">
             还没有账户
           </DropdownMenuItem>
         ) : (
           <DropdownMenuRadioGroup value={activeAccountId ?? ""} onValueChange={onSelect}>
             {accounts.map((item) => (
               <div key={item.id} className="flex items-center gap-0.5 rounded-sm pr-1">
-                <DropdownMenuRadioItem value={item.id} className="min-w-0 flex-1 text-[13px]">
+                <DropdownMenuRadioItem value={item.id} className="min-w-0 flex-1 text-mac-body">
                   <span className="flex min-w-0 flex-col">
                     <span className="truncate">{accountName(item)}</span>
                     {item.displayName ? (
-                      <span className="truncate text-[11px] text-muted-foreground">{item.email}</span>
+                      <span className="truncate text-mac-subheadline text-muted-foreground">{item.email}</span>
                     ) : null}
                   </span>
                 </DropdownMenuRadioItem>
@@ -107,7 +107,7 @@ export function AccountMenu({
         <DropdownMenuItem
           onSelect={() => active && onManageMailbox?.()}
           disabled={!active || !onManageMailbox}
-          className="text-[13px]"
+          className="text-mac-body"
         >
           <EnvelopeSimple className="mr-2 size-3.5" />
           邮箱管理
@@ -115,7 +115,7 @@ export function AccountMenu({
         <DropdownMenuItem
           onSelect={() => active && onOpenArchive?.()}
           disabled={!active || !onOpenArchive}
-          className="text-[13px]"
+          className="text-mac-body"
         >
           <ClockCounterClockwise className="mr-2 size-3.5" />
           自动存档
@@ -123,13 +123,13 @@ export function AccountMenu({
         <DropdownMenuItem
           onSelect={() => onOpenSettings?.()}
           disabled={!onOpenSettings}
-          className="text-[13px]"
+          className="text-mac-body"
         >
           <GearSix className="mr-2 size-3.5" />
           设置
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={onAdd} className="text-[13px]">
+        <DropdownMenuItem onSelect={onAdd} className="text-mac-body">
           <Plus className="mr-2 size-3.5" />
           添加账户
         </DropdownMenuItem>

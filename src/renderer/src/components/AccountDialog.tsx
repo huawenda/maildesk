@@ -313,7 +313,7 @@ export function AccountDialog({ open, onOpenChange, accounts, editingId, onChang
         </div>
         <OverlayScrollbar target={bodyRef} />
 
-        <div className="flex shrink-0 items-center justify-end gap-2 border-t border-table-line px-4 py-3">
+        <div className="flex shrink-0 items-center justify-end gap-2 border-t border-table-line bg-mac-fill-tertiary px-4 py-3">
           {required ? null : (
             <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
               取消

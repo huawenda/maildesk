@@ -90,7 +90,7 @@ export function LocalFolderDialog({
 
         {deleting ? (
           <div className="px-4 py-4">
-            <DialogDescription className="text-[12.5px] leading-relaxed">
+            <DialogDescription className="text-mac-callout leading-relaxed">
               将删除「{action?.folder.name ?? ""}」以及其中的{" "}
               {action && action.folder.totalCount > 0 ? `${action.folder.totalCount} 封邮件` : "全部邮件"}。
               这些邮件只存在本机，删除后不可恢复。
@@ -111,14 +111,14 @@ export function LocalFolderDialog({
               onChange={(event) => setName(event.target.value)}
               className="h-8"
             />
-            <p className="mt-2 text-[11.5px] leading-relaxed text-muted-foreground">
+            <p className="mt-2 text-mac-subheadline leading-relaxed text-muted-foreground">
               只改本机的显示名，不影响任何服务器文件夹。
             </p>
           </form>
         )}
 
-        <div className="flex shrink-0 items-center justify-between gap-3 border-t border-table-line px-4 py-3">
-          <span className="min-w-0 flex-1 text-[11.5px] text-destructive">{note ?? ""}</span>
+        <div className="flex shrink-0 items-center justify-between gap-3 border-t border-table-line bg-mac-fill-tertiary px-4 py-3">
+          <span className="min-w-0 flex-1 text-mac-subheadline text-destructive">{note ?? ""}</span>
           <div className="flex shrink-0 items-center gap-2">
             <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>
               取消

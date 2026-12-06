@@ -86,7 +86,8 @@ export function FolderPickerDialog({ open, onOpenChange, accountId, onSaved }: F
     [folders]
   )
 
-  // 系统文件夹在前；自建目录按路径排，容器（其他文件夹）自然排到子文件夹之前
+  // 系统文件夹在前；自建目录按路径排（保持服务器顺序，与侧栏拖拽顺序无关），
+  // 容器（其他文件夹）自然排到子文件夹之前
   const ordered = useMemo(() => {
     const system = folders
       .filter((folder) => folder.role !== null)
@@ -151,7 +152,7 @@ export function FolderPickerDialog({ open, onOpenChange, accountId, onSaved }: F
       <DialogContent className="w-[min(620px,calc(100vw-48px))]" blockOutsideClose={dirty}>
         <div className="flex h-12 shrink-0 items-center gap-2 border-b border-table-line px-4">
           <DialogTitle className="font-semibold">选择文件夹</DialogTitle>
-          <kbd className="ml-auto rounded border border-border px-1 py-px text-[10.5px] text-muted-foreground">
+          <kbd className="ml-auto rounded border border-border px-1 py-px text-mac-subheadline text-muted-foreground">
             Esc
           </kbd>
         </div>
@@ -176,11 +177,11 @@ export function FolderPickerDialog({ open, onOpenChange, accountId, onSaved }: F
 
         <div ref={listRef} className="scrollbar-overlay min-h-[260px] flex-1 space-y-0.5 overflow-y-auto px-2 py-2">
           {loading ? (
-            <div className="flex h-[260px] items-center justify-center gap-2 text-[12.5px] text-muted-foreground">
+            <div className="flex h-[260px] items-center justify-center gap-2 text-mac-callout text-muted-foreground">
               <CircleNotch className="size-4 animate-spin" /> 正在读取服务器文件夹…
             </div>
           ) : visible.length === 0 ? (
-            <div className="flex h-[260px] items-center justify-center text-[12.5px] text-muted-foreground">
+            <div className="flex h-[260px] items-center justify-center text-mac-callout text-muted-foreground">
               没有匹配的文件夹
             </div>
           ) : (
@@ -200,7 +201,7 @@ export function FolderPickerDialog({ open, onOpenChange, accountId, onSaved }: F
                   onClick={() => toggle(folder)}
                   style={{ paddingLeft: 8 + depth * 16 }}
                   className={cn(
-                    "flex h-8 w-full items-center gap-2 rounded-md pr-2 text-left text-[12.5px] transition-colors",
+                    "flex h-8 w-full items-center gap-2 rounded-md pr-2 text-left text-mac-callout transition-colors",
                     // 选中态只靠左侧勾选框表示，行上不铺任何底色（用户 2026-11-25 要求）
                     container ? "cursor-default text-muted-foreground" : "hover:bg-row-hover"
                   )}
@@ -228,7 +229,7 @@ export function FolderPickerDialog({ open, onOpenChange, accountId, onSaved }: F
                     {displayName(folder)}
                   </span>
                   {folder.role === "inbox" ? (
-                    <span className="shrink-0 text-[10.5px] text-muted-foreground">必须显示</span>
+                    <span className="shrink-0 text-mac-subheadline text-muted-foreground">必须显示</span>
                   ) : null}
                 </button>
               )
@@ -237,8 +238,8 @@ export function FolderPickerDialog({ open, onOpenChange, accountId, onSaved }: F
         </div>
         <OverlayScrollbar target={listRef} />
 
-        <div className="flex shrink-0 items-center justify-between gap-3 border-t border-table-line px-4 py-3">
-          <span className="min-w-0 flex-1 text-[11.5px] leading-relaxed text-muted-foreground">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-t border-table-line bg-mac-fill-tertiary px-4 py-3">
+          <span className="min-w-0 flex-1 text-mac-subheadline leading-relaxed text-muted-foreground">
             {note ?? `已选 ${selected.size} 个文件夹`}
           </span>
           <div className="flex shrink-0 items-center gap-2">

@@ -55,16 +55,16 @@ export function ShortcutDialog({
           <DialogDescription className="sr-only">MailDesk 的键盘快捷键与鼠标约定</DialogDescription>
           {GROUPS.map((group) => (
             <section key={group.title}>
-              <h3 className="mb-1.5 text-[11.5px] font-semibold text-muted-foreground">{group.title}</h3>
+              <h3 className="mb-1.5 text-mac-subheadline font-semibold text-muted-foreground">{group.title}</h3>
               <div className="divide-y divide-table-line rounded-lg border border-border">
                 {group.rows.map(([keys, label]) => (
                   <div key={label} className="flex items-center justify-between gap-4 px-3 py-2">
-                    <span className="text-[12.5px] text-foreground">{label}</span>
+                    <span className="text-mac-callout text-foreground">{label}</span>
                     <span className="flex shrink-0 items-center gap-1">
                       {keys.map((key) => (
                         <kbd
                           key={key}
-                          className="rounded border border-border bg-muted px-1.5 py-0.5 text-[10.5px] tabular-nums text-muted-foreground"
+                          className="rounded border border-border bg-muted px-1.5 py-0.5 text-mac-subheadline tabular-nums text-muted-foreground"
                         >
                           {key}
                         </kbd>

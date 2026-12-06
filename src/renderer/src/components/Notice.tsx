@@ -31,7 +31,7 @@ export function Notice({
         role="status"
         aria-live="polite"
         className={cn(
-          "pointer-events-auto flex items-center gap-2 rounded-lg bg-popover px-3.5 py-2 text-[13px] text-foreground elevation-menu",
+          "pointer-events-auto flex items-center gap-2 rounded-lg bg-popover px-3.5 py-2 text-mac-body text-foreground elevation-menu",
           error && "ring-1 ring-destructive/40"
         )}
       >
@@ -50,7 +50,7 @@ export function Notice({
           <button
             type="button"
             onClick={() => void mail.app.openLogFolder()}
-            className="ml-1 shrink-0 rounded px-1.5 py-0.5 text-[11px] text-destructive transition-colors hover:bg-destructive/10"
+            className="ml-1 shrink-0 rounded px-1.5 py-0.5 text-mac-subheadline text-destructive transition-colors hover:bg-destructive/10"
           >
             日志
           </button>

@@ -77,14 +77,14 @@ export function NewFolderDialog({
             className="h-8"
           />
           {note ? (
-            <p className="mt-2 text-[11.5px] text-destructive">{note}</p>
+            <p className="mt-2 text-mac-subheadline text-destructive">{note}</p>
           ) : (
-            <p className="mt-2 text-[11.5px] leading-relaxed text-muted-foreground">
+            <p className="mt-2 text-mac-subheadline leading-relaxed text-muted-foreground">
               文件夹只在本机保存，不会同步到邮箱服务器。
             </p>
           )}
         </form>
-        <div className="flex shrink-0 items-center justify-end gap-2 border-t border-table-line px-4 py-3">
+        <div className="flex shrink-0 items-center justify-end gap-2 border-t border-table-line bg-mac-fill-tertiary px-4 py-3">
           <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>
             取消
           </Button>

@@ -107,14 +107,14 @@ function FolderTable({
   const tableRef = useRef<HTMLDivElement>(null)
 
   if (folders.length === 0) {
-    return <div className="mt-2 rounded-md bg-muted/50 px-3 py-2 text-[11.5px] text-muted-foreground">没有启用的文件夹</div>
+    return <div className="mt-2 rounded-md bg-muted/50 px-3 py-2 text-mac-subheadline text-muted-foreground">没有启用的文件夹</div>
   }
   return (
     <div
       ref={tableRef}
       className="scrollbar-overlay mt-2 min-h-0 flex-auto overflow-y-auto rounded-md border border-table-line"
     >
-      <table className="w-full table-fixed border-separate border-spacing-0 text-[11.5px]">
+      <table className="w-full table-fixed border-separate border-spacing-0 text-mac-subheadline">
         {/* 吸顶表头必须用不透明底色，否则滚动时下面的行会透出来；用 shell 的 --background 保留灰底（bg-card 是白色，等于没有底色） */}
         <thead className="sticky top-0 z-10 bg-background text-muted-foreground">
         <tr>
@@ -197,24 +197,24 @@ function AccountCard({
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <span className="truncate text-[13px] font-semibold">
+            <span className="truncate text-mac-body font-semibold">
               {account.displayName || account.email}
             </span>
             <span
               className={cn(
-                "shrink-0 rounded-full px-1.5 py-0.5 text-[10.5px] font-medium",
+                "shrink-0 rounded-full px-1.5 py-0.5 text-mac-subheadline font-medium",
                 statePillClass(account.state)
               )}
             >
               {STATE_LABEL[account.state]}
             </span>
             {account.backfilling || account.reconciling ? (
-              <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10.5px] text-muted-foreground">
+              <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-mac-subheadline text-muted-foreground">
                 {account.backfilling ? "后台补全" : "后台对账"}
               </span>
             ) : null}
           </div>
-          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-mac-subheadline text-muted-foreground">
             <span className="truncate">{account.email}</span>
             <span>·</span>
             <span className="tabular-nums">
@@ -237,12 +237,12 @@ function AccountCard({
       </div>
 
       {account.error ? (
-        <div className="mt-1.5 rounded-md bg-destructive/10 px-2 py-1 text-[11.5px] text-destructive">
+        <div className="mt-1.5 rounded-md bg-destructive/10 px-2 py-1 text-mac-subheadline text-destructive">
           {account.error}
         </div>
       ) : null}
 
-      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground tabular-nums">
+      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-mac-subheadline text-muted-foreground tabular-nums">
         <span title={account.lastSyncAt ? fullTime(account.lastSyncAt) : undefined}>
           上次同步 {account.lastSyncAt ? timeAgo(account.lastSyncAt) : "—"}
         </span>
@@ -273,7 +273,7 @@ function AccountCard({
 
       {progress ? (
         <div className="mt-2">
-          <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+          <div className="flex items-center justify-between text-mac-subheadline text-muted-foreground">
             <span className="min-w-0 truncate">{folderLabel(progress.folder) || progress.folder}</span>
             <span className="shrink-0 tabular-nums">
               {progress.fetched} / {progress.total || "?"}
@@ -293,7 +293,7 @@ function AccountCard({
       {/* 正文补齐：跑着就画进度条；只有缺口没进度时明确告诉用户「还在排队」 */}
       {bodies ? (
         <div className="mt-1.5">
-          <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+          <div className="flex items-center justify-between text-mac-subheadline text-muted-foreground">
             <span>下载正文</span>
             <span className="tabular-nums">
               {bodies.done} / {bodies.total}
@@ -309,7 +309,7 @@ function AccountCard({
           </div>
         </div>
       ) : account.totals.missingBody > 0 ? (
-        <div className="mt-1.5 flex items-center justify-between text-[11px] text-muted-foreground">
+        <div className="mt-1.5 flex items-center justify-between text-mac-subheadline text-muted-foreground">
           <span>下载正文</span>
           <span className="tabular-nums">排队中 · 缺 {account.totals.missingBody} 封</span>
         </div>
@@ -384,7 +384,7 @@ function EventRow({
   const accountId = "accountId" in event ? event.accountId : undefined
   const account = accountOf(accountId)
   return (
-    <div className="flex items-start gap-2 text-[11.5px]">
+    <div className="flex items-start gap-2 text-mac-subheadline">
       <span className="w-14 shrink-0 tabular-nums text-muted-foreground">{clock(entry.at)}</span>
       <span
         className={cn(
@@ -587,7 +587,7 @@ export function SyncStatusDialog({ open, onOpenChange, events, folderLabel }: Sy
           </section>
         </div>
 
-        <div className="flex h-9 shrink-0 items-center gap-2 border-t border-table-line px-4 text-[11px] text-muted-foreground">
+        <div className="flex h-9 shrink-0 items-center gap-2 border-t border-table-line bg-mac-fill-tertiary px-4 text-mac-subheadline text-muted-foreground">
           <span className="truncate" title={logPath}>
             {logPath ? `日志 ${logPath}` : "日志路径读取中…"}
           </span>

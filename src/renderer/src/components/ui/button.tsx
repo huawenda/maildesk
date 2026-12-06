@@ -34,7 +34,7 @@ const buttonVariants = cva(
       size: {
         default:
           "h-6 rounded-[6px] px-4 text-mac-body has-[>svg]:px-3 [&_svg:not([class*='size-'])]:size-3.5",
-        xs: "h-4 gap-1 rounded-[4px] px-[7px] text-[10px] [&_svg:not([class*='size-'])]:size-2.5",
+        xs: "h-4 gap-1 rounded-[4px] px-[7px] text-mac-caption [&_svg:not([class*='size-'])]:size-2.5",
         sm: "h-5 gap-1 rounded-[5px] px-2.5 text-mac-subheadline [&_svg:not([class*='size-'])]:size-3",
         lg: "h-7 rounded-full px-4 text-mac-body [&_svg:not([class*='size-'])]:size-4",
         xl: "h-9 rounded-full px-4 text-mac-body [&_svg:not([class*='size-'])]:size-4",

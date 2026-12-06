@@ -109,7 +109,8 @@ export function MailboxManageDialog({
 
     const custom = visible
       .filter((folder) => folder.role === null)
-      .sort((a, b) => a.path.localeCompare(b.path, "zh-Hans-CN"))
+      // 与侧栏 / 移动文件夹弹窗同一口径：先按拖拽排序写入的 sortOrder，再回落到路径
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.path.localeCompare(b.path, "zh-Hans-CN"))
 
     const serverRows: ManageRow[] = [
       { kind: "group", key: "account", label: accountEmail ?? "服务端账户", icon: "drive" },
@@ -237,7 +238,7 @@ export function MailboxManageDialog({
                       className={cn(
                         // gap-2 与文件夹行一致：图标都在 12px，文字都在 34px（和列头「文件夹」同一条竖线）
                         "mb-1 flex shrink-0 items-center gap-2 px-3 py-1 font-medium text-muted-foreground",
-                        accountHeader ? "text-[11px]" : "text-mac-body"
+                        accountHeader ? "text-mac-subheadline" : "text-mac-body"
                       )}
                     >
                       <GroupIcon className="size-3.5" />
@@ -273,15 +274,15 @@ export function MailboxManageDialog({
                         {row.label}
                       </span>
                       {!folder.enabled && !isLocal ? (
-                        <span className="shrink-0 rounded bg-mac-fill-tertiary px-1 py-px text-[10px] text-mac-label-secondary">
+                        <span className="shrink-0 rounded bg-mac-fill-tertiary px-1 py-px text-mac-caption text-mac-label-secondary">
                           未同步
                         </span>
                       ) : null}
                     </span>
-                    <span className="text-right text-[11.5px] tabular-nums text-muted-foreground">
+                    <span className="text-right text-mac-subheadline tabular-nums text-muted-foreground">
                       {count > 0 ? count : "-"}
                     </span>
-                    <span className="text-right text-[11.5px] tabular-nums text-muted-foreground">
+                    <span className="text-right text-mac-subheadline tabular-nums text-muted-foreground">
                       {bytes > 0 ? formatSize(bytes) : "-"}
                     </span>
                     <button
@@ -301,8 +302,8 @@ export function MailboxManageDialog({
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center justify-between gap-3 border-t border-table-line px-4 py-3">
-          <span className="min-w-0 flex-1 text-[11px] leading-relaxed text-muted-foreground">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-t border-table-line bg-mac-fill-tertiary px-4 py-3">
+          <span className="min-w-0 flex-1 text-mac-subheadline leading-relaxed text-muted-foreground">
             {note ?? ""}
           </span>
           <Button type="button" variant="secondary" onClick={onClose} disabled={busy}>
@@ -316,12 +317,12 @@ export function MailboxManageDialog({
               <DialogTitle>永久删除全部邮件</DialogTitle>
             </div>
             <div className="flex-1 px-4 py-4">
-              <DialogDescription className="text-[12.5px] leading-relaxed">
+              <DialogDescription className="text-mac-callout leading-relaxed">
                 将永久删除「{pending.label}」中的 {pending.count} 封邮件（
                 {pending.local ? "仅本地" : "服务器与本地"}，约 {formatSize(pending.bytes)}），此操作不可恢复。
               </DialogDescription>
             </div>
-            <div className="flex shrink-0 items-center justify-end gap-2 border-t border-table-line px-4 py-3">
+            <div className="flex shrink-0 items-center justify-end gap-2 border-t border-table-line bg-mac-fill-tertiary px-4 py-3">
               <Button type="button" variant="secondary" disabled={busy} onClick={() => setPending(null)}>
                 取消
               </Button>

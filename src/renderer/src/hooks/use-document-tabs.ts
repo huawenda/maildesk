@@ -75,6 +75,12 @@ export function useDocumentTabs() {
 
   const reset = useCallback(() => setActiveId("folder"), [])
 
+  /** 关闭所有页签（邮件 + 附件管理），只留第一个文件夹页签。 */
+  const closeAll = useCallback(() => {
+    setTabs([])
+    setActiveId("folder")
+  }, [])
+
   return {
     tabs,
     activeId,
@@ -83,6 +89,7 @@ export function useDocumentTabs() {
     open,
     openAttachments,
     close,
+    closeAll,
     activate,
     remove,
     reset

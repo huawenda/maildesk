@@ -1299,6 +1299,10 @@ export default function App() {
     tabs.activate(id)
   }, [])
 
+  const closeAllTabs = useCallback(() => {
+    tabs.closeAll()
+  }, [tabs.closeAll])
+
   /** 附件管理页「打开所属邮件」：按 id 取摘要（不读正文），直接开邮件页签。 */
   const openMessageById = useCallback(
     async (id: string) => {
@@ -1410,7 +1414,7 @@ export default function App() {
   ]
 
   return (
-    <div className="flex h-full flex-col overflow-hidden bg-background text-foreground">
+    <div className="app-backdrop flex h-full flex-col overflow-hidden text-foreground">
       <TitleBar
         accounts={accounts}
         activeAccountId={activeAccountId}
@@ -1449,13 +1453,15 @@ export default function App() {
             active={tabs.activeId}
             onActivate={activateTab}
             onClose={closeTab}
-            className="h-full w-full shrink px-0"
+            onCloseAll={closeAllTabs}
+            className="px-0"
           />
         }
       />
-      {/* 画布左上圆角的缺口会露出这一层的底色；它必须是侧栏色（--mac-sidebar），
-          否则露出来的是更暗的 --background，和标题栏 / 侧栏之间会出现一道色差。 */}
-      <div className="relative flex min-h-0 flex-1 bg-mac-sidebar">
+      {/* 工作区不再铺侧栏色：侧栏面板与标题栏都只有一层 `mac-material-sidebar`，
+          两层叠在一起会让侧栏比标题栏更深（2026-12-07 用户反馈色差）。
+          画布左上圆角的缺口现在透出 `.app-backdrop`，与标题栏同源。 */}
+      <div className="relative flex min-h-0 flex-1">
         {/* 侧栏 = gap（只占位）+ 绝对定位面板（2026-11-27，对齐 shadcn Peek & Pin / OpenCode）：
             · peek 时 gap 保持 0、面板用 transform 滑入 → 画布一帧都不动；
             · 停靠/收起时动的是 gap 的宽度 → 画布右移/左移；
@@ -1467,12 +1473,15 @@ export default function App() {
         />
         <div
           className={cn(
-            "absolute inset-y-0 left-0 z-30 w-[220px] overflow-hidden bg-background",
+            // 容器必须透明：`bg-background` 会成为侧栏材质 backdrop-filter 的最近背景，
+            // 把侧栏糊成一块实色、与标题栏（直接采样 .app-backdrop）产生色差（2026-12-07 实测）。
+            // 透明后侧栏与标题栏同源，抽屉态还能透出被遮住的内容，更像毛玻璃。
+            "absolute inset-y-0 left-0 z-30 w-[220px] overflow-hidden",
             "transition-transform duration-200 ease-out motion-reduce:transition-none",
             collapsed && !peek.peeking ? "-translate-x-full pointer-events-none" : "translate-x-0",
-            // 只有浮层态给投影：展开时画布左侧那 1px 由画布自己的边框提供，再画一条会变 2px。
-            // 描边不用 border（见下面的绝对定位线），否则抽屉态内容会被边框挤 1px。
-            collapsed && peek.peeking && "elevation-menu"
+            // 浮层态不再加 box-shadow：阴影上缘会和标题栏的 `border-b` 叠成双线（2026-12-07 用户两次反馈），
+            // 抽屉只用右侧那 1px 描边表达浮起，边界干净。
+            collapsed && peek.peeking && "shadow-none"
           )}
           inert={collapsed && !peek.peeking}
           onMouseEnter={peek.cancel}
@@ -1565,25 +1574,19 @@ export default function App() {
             onOpenSyncStatus={() => setSyncStatusOpen(true)}
             showScrollbar={!collapsed}
           />
-          {/* 浮层态的描边（2026-11-27）：上边把抽屉和标题栏分开、并接上画布顶边那条线，右边把抽屉和列表分开。
+          {/* 浮层态的描边（2026-11-27）：右边把抽屉和列表分开。
+              上边不再自己画线——折叠态标题栏已经有 `border-b`，两条 1px 会叠成双线（2026-12-07 用户反馈）。
               必须用绝对定位的 1px 线而不是 border——border 会占掉面板内侧 1px，从「抽屉」停靠成「展开」时
               这条边框消失，侧栏内容会突然上/右移 1px，看起来就是抖一下（用户实测反馈）。 */}
           {collapsed && peek.peeking && (
-            <>
-              <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-border" />
-              <div className="pointer-events-none absolute inset-y-0 right-0 w-px bg-border" />
-            </>
+            <div className="pointer-events-none absolute inset-y-0 right-0 w-px bg-border" />
           )}
         </div>
         {/* 画布区（列表 + 阅读器）：文档页签已合并进标题栏，白卡从标题栏下方开始，
-            只保留 1px 上边框与左边框，侧栏展开时左上角保留圆角。 */}
+            不再画上 / 左框线（2026-12-07 用户要求），只保留侧栏展开时的左上圆角。 */}
         <div
           className={cn(
-            "flex min-w-0 flex-1 flex-col overflow-hidden border-t border-border bg-card",
-            // 展开态左边框把画布和侧栏分开（收起到贴窗口时不要，窗口边框本身就是边界）。
-            // 只加宽度、颜色沿用上面的 --border：`border-l border-border` 里的颜色会被 cn/tailwind-merge
-            // 视作边框色覆盖掉上边框的 --table-line，导致折叠后上框线突然变淡。
-            !collapsed && "border-l",
+            "flex min-w-0 flex-1 flex-col overflow-hidden bg-card",
             collapsed ? "rounded-none" : "rounded-tl-lg"
           )}
         >

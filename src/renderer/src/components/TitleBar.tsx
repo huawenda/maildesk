@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react"
+import { createContext, useEffect, useState, type ReactNode } from "react"
 import { SidebarSimple, Rows, ListDashes, ArrowsClockwise, Warning, Moon, Sun } from "@phosphor-icons/react"
 import type { Density } from "@/App"
 import type { Account, ThemeName } from "@shared/types"
@@ -55,6 +55,10 @@ function CloseGlyph() {
     </svg>
   )
 }
+
+/** 标题栏浮层开合：浮层打开期间整条标题栏退出拖动区，点标题栏才能收起它。
+ *  页签的「所有标签页」菜单在 DocumentTabs 里，通过这个 context 复用同一套逻辑。 */
+export const TitleBarOverlayContext = createContext<((open: boolean) => void) | null>(null)
 
 interface TitleBarProps {
   accounts: Account[]
@@ -134,9 +138,12 @@ export function TitleBar({
   useEffect(() => mail.app.onMaximizeChange(setMaximized), [])
 
   return (
+    <TitleBarOverlayContext.Provider value={layerOnOpenChange("tabs")}>
     <div
       className={cn(
-        "relative flex h-10 shrink-0",
+        "relative flex h-10 min-w-0 shrink-0 overflow-hidden",
+        // 侧栏收起时标题栏下方补一条分隔线（展开态由侧栏与画布的分界自然分开，2026-12-07 用户要求）
+        collapsed && "border-b border-border",
         openLayer ? "[-webkit-app-region:no-drag]" : "[-webkit-app-region:drag]"
       )}
     >
@@ -156,7 +163,7 @@ export function TitleBar({
           collapsed ? "left-0" : "left-[220px]"
         )}
       />
-      <div className="relative z-10 flex flex-1 items-center gap-1">
+      <div className="relative z-10 flex min-w-0 flex-1 items-center gap-1">
         {/* 左侧控件容器：展开侧栏时宽度锁到侧栏宽度，让后面的文档页签与列表左边缘对齐。
             宽度用固定值（展开 216 / 收起 100）而不是 auto，才能和画布 gap 一起做 200ms 过渡，
             否则收起瞬间页签会被硬拽到左边。 */}
@@ -276,5 +283,6 @@ export function TitleBar({
         </button>
       </div>
     </div>
+    </TitleBarOverlayContext.Provider>
   )
 }

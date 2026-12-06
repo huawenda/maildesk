@@ -240,7 +240,7 @@ export function SettingsDialog({
           aria-label="设置分区"
           className="flex w-44 shrink-0 flex-col gap-0.5 border-r border-table-line p-2"
         >
-          <div className="px-2.5 pb-2 pt-1.5 text-[12px] font-semibold text-mac-label-secondary">设置</div>
+          <div className="px-2.5 pb-2 pt-1.5 text-mac-callout font-semibold text-mac-label-secondary">设置</div>
           {SECTIONS.map((item) => (
             <button
               key={item.id}
@@ -262,7 +262,7 @@ export function SettingsDialog({
         <div className="flex min-w-0 flex-1 flex-col">
           <div className="relative shrink-0 px-6 pb-1 pt-5">
             <DialogTitle className="sr-only">设置</DialogTitle>
-            <h2 className="text-[17px] font-semibold leading-6">
+            <h2 className="text-mac-title-2 font-semibold leading-6">
               {SECTIONS.find((s) => s.id === section)?.label}
             </h2>
             <Button
@@ -292,7 +292,7 @@ export function SettingsDialog({
                       ]}
                       onValueChange={(value) => onThemeChange(value as ThemeName)}
                     >
-                      <SelectTrigger size="sm" className="h-8 w-[120px] text-[12.5px]" aria-label="界面主题">
+                      <SelectTrigger size="sm" className="h-8 w-[120px] text-mac-callout" aria-label="界面主题">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent className="max-h-none">
@@ -453,7 +453,7 @@ export function SettingsDialog({
                         key={account.id}
                         className="flex items-center gap-3 rounded-mac-group border border-mac-border bg-mac-fill-quaternary px-3 py-2.5"
                       >
-                        <div className="flex size-7 items-center justify-center rounded-full bg-mac-accent text-[11.5px] font-semibold text-white">
+                        <div className="flex size-7 items-center justify-center rounded-full bg-mac-accent text-mac-subheadline font-semibold text-white">
                           {(account.displayName || account.email).slice(0, 1).toUpperCase()}
                         </div>
                         <div className="min-w-0 flex-1">
@@ -615,7 +615,7 @@ export function SettingsDialog({
                     }
                   >
                     <div className="flex items-center gap-3">
-                      <span className="text-[12px] tabular-nums text-muted-foreground">{syncTimeLabel}</span>
+                      <span className="text-mac-callout tabular-nums text-muted-foreground">{syncTimeLabel}</span>
                       <Button type="button" variant="secondary" onClick={onOpenSyncStatus}>
                         打开同步状态
                       </Button>
@@ -628,7 +628,7 @@ export function SettingsDialog({
             {section === "about" ? (
               <div className="py-3">
                 <div className="text-[14px] font-semibold">MailDesk</div>
-                <div className="mt-1 text-[12.5px] text-muted-foreground">
+                <div className="mt-1 text-mac-callout text-muted-foreground">
                   版本 {version ?? "—"}
                 </div>
                 <div className="mt-4 flex items-center gap-2">

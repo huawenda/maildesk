@@ -121,5 +121,6 @@
 | v14 | 本地回收站：新增固定本地文件夹 `local-trash`（「已删除」，`role='trash'`）。本地文件夹的清空与非永久删除把邮件移进这里，永久删除才删行 |
 | v15 | 修复 `folder.sort_order` 膨胀：旧 `upsertFolder` 每次刷新给自建文件夹叠加 50，长期同步后容器「其他文件夹」被顶到几千、拖拽排序后排到子文件夹后面。按账户把 `role IS NULL` 的文件夹重排成紧凑的 0..n-1 |
 | v16 | v15 的关联子查询 UPDATE 在 SQLite 里会边读边改同一张表，结果不确定（可能留下重复序号）。改为先用窗口函数算好排名写进临时表，再回写 `sort_order`：父级目录排最前，其余按原 `sort_order` / `path` 保持相对顺序 |
+| v17 | 无 schema 变更：把被 CSS 污染的摘要（发件平台把 `<style>` 内容拼进 `text/plain`，摘要变成 `body { color: … }`）置为 NULL；下一次同步的 `repairSnippets()` 用新版 `toSnippet()` 从 `body_text` / `body_html` 本地重算，不重新联网 |
 | — | 2026-11-29 | 无 schema 变更：`listMessages` / `searchMessages` 改用 `SUMMARY_COLUMNS` 只取摘要列，不再 `SELECT *` 读整段 `body_html`（切文件夹提速） |
 | — | 2026-12-04 | 无 schema 变更：`folderUsage`（邮箱管理）体积口径改为「邮件本体 + 附件」——`LEFT JOIN` 聚合每封邮件的 `attachment.size`（`size IS NOT NULL`）后与本体字节相加；本体口径不变（有缓存正文取 `body_html` / `body_text` 的 UTF-8 字节，无缓存按 `RFC822.SIZE − 附件` 估算） |

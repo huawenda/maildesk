@@ -237,5 +237,12 @@ export const MIGRATIONS: string[] = [
     SELECT ord FROM _folder_order WHERE _folder_order.id = folder.id
   ) WHERE role IS NULL;
   DROP TABLE _folder_order;
+  `,
+  // v17：摘要被 CSS 污染（发件平台把 <style> 内容原样拼进 text/plain，列表里显示成
+  // "body { color: ... }"）。这里只把带花括号的摘要置空，下一次同步的 repairSnippets()
+  // 会用新版 toSnippet() 从已落库的 body_text / body_html 本地重算，不需要重新联网。
+  `
+  UPDATE message SET snippet = NULL
+  WHERE snippet LIKE '%{%' AND snippet LIKE '%:%';
   `
 ]

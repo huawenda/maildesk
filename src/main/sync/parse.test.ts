@@ -48,6 +48,29 @@ describe("toSnippet", () => {
     expect(toSnippet("<p>hello <b>world</b></p>\r\n<p>second</p>")).toBe("hello world second")
     expect(toSnippet("a".repeat(10), 5)).toBe("aaaaa…")
   })
+
+  it("<style> 未闭合时丢弃它之后的全部内容（无法判断样式在哪结束）", () => {
+    expect(toSnippet("<p>正文开头</p><style>body { color: #000 } 你好世界")).toBe("正文开头")
+  })
+
+  it("纯文本里夹带的 CSS（发件平台把 <style> 拼进 text/plain）不会进摘要", () => {
+    const plain =
+      ".bigTitle {\r\n  color: #000000;\r\n  font-size: 24px;\r\n  margin: 0;\r\n}\r\n" +
+      "系统提示 你的账号等级已经过期了。"
+    expect(toSnippet(plain)).toBe("系统提示 你的账号等级已经过期了。")
+  })
+
+  it("嵌套的 @media 与样式注释一并清掉", () => {
+    const plain =
+      "/* Desktop */ @media (max-width: 480px) { .email-padding { padding: 20px !important; } }\r\n" +
+      "正文从这里开始"
+    expect(toSnippet(plain)).toBe("正文从这里开始")
+  })
+
+  it("普通正文里的花括号与冒号不受影响", () => {
+    expect(toSnippet("本周审批汇总：{请查收}")).toBe("本周审批汇总：{请查收}")
+    expect(toSnippet("Notice: color: red is fine")).toBe("Notice: color: red is fine")
+  })
 })
 
 describe("attachmentsFromParts", () => {

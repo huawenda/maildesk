@@ -363,10 +363,39 @@ const HTML_ENTITIES: Record<string, string> = {
   "&#39;": "'"
 }
 
-/** 把预览块洗成一行摘要：去标签、去实体、压空白。 */
+/**
+ * CSS 属性名：用来判断「这段到底是样式还是正文」。有些发件平台（营销 / 企业签名模板）
+ * 会把 <style> 的内容原样拼进 text/plain 正文，摘要就会变成 `body { color: ... }`。
+ * 只认常见的样式属性，避免把普通正文里的 `注意: …`、JSON 里的键误判成 CSS。
+ */
+const CSS_PROPERTIES =
+  "color|background(?:-color|-image)?|font(?:-size|-family|-weight|-style|-variant)?|margin(?:-[a-z]+)?|padding(?:-[a-z]+)?|border(?:-[a-z]+)?|line-height|letter-spacing|text-(?:align|decoration|indent|transform)|vertical-align|mso-[a-z-]+|display|width|height|max-width|min-width"
+const CSS_SIGNATURE = new RegExp(`\\{[^{}]*\\b(?:${CSS_PROPERTIES})\\s*:`, "i")
+const CSS_DECLARATION = new RegExp(`\\b(?:${CSS_PROPERTIES})\\s*:\\s*[^;{}]+;?`, "gi")
+
+/** 把预览块洗成一行摘要：去标签、去实体、去夹带的 CSS、压空白。 */
 export function toSnippet(raw: string, limit = 160): string {
-  let text = raw.replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ")
+  let text = raw
+    // 条件注释里常塞着 Office / 媒体查询标记，先整段丢掉
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(/<head[\s\S]*?<\/head>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    // 未闭合的 <style> / <script>：后面全是样式或脚本，整段不要
+    .replace(/<(?:style|script)\b[\s\S]*$/gi, " ")
+    .replace(/<[^>]+>/g, " ")
   text = text.replace(/&[a-z#0-9]+;/gi, (entity) => HTML_ENTITIES[entity] ?? " ")
+  // 纯文本里夹带的 CSS：先吃掉 @media / @font-face 这类嵌套块，
+  // 再吃「选择器 { 声明 }」整条（选择器紧贴花括号，不会误伤前一句正文），
+  // 最后清掉裸露的声明与注释。
+  if (CSS_SIGNATURE.test(text)) {
+    text = text
+      .replace(/\/\*[\s\S]*?\*\//g, " ")
+      .replace(/@[\w-]+[^{}]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, " ")
+      .replace(/(?:^|\s)[^\s{}][^{}]{0,160}?\{[^{}]*\}/g, " ")
+      .replace(/\{[^{}]*\}/g, " ")
+      .replace(CSS_DECLARATION, " ")
+  }
   text = text.replace(/\s+/g, " ").trim()
   return text.length > limit ? text.slice(0, limit) + "…" : text
 }

@@ -267,7 +267,8 @@ Manager (单例)
 - **统一状态（2026-12-01）**：`attachments:state` 在开始/结束时广播
   `prefetching / downloading / cached / error / canceled`，并带 `source`（manual / prefetch）与失败原因；
   `attachments:progress` 也带 `source`。下载管理器快照（`attachments:downloads`）=
-  **进行中（自动 + 手动）** + 最近 20 条**手动**下载历史；自动预取完成/失败不留在历史里，只把进行中条目移出。
+  **只含进行中（自动 + 手动）**；完成 / 失败 / 取消即从内存表移除（2026-12-07 起不再保留手动历史，
+  标题栏下载浮层已下线，`attachment.cached_at` 才是「已缓存」的唯一事实源）。
   正文 chips 与附件管理页都只订阅这组事件与 `attachment.cached_at`，不各自维护状态机。
 - **断流重试**（2026-11-30）：附件下载整段重试，最多 5 次（1s、2s、4s、8s 退避）。
   `socket / timeout / closed / stalled` 这类瞬时错误会重下整段（IMAP part 没有简单的断点续传；
@@ -280,7 +281,9 @@ Manager (单例)
 
 `backfilling` 标志防止重复启动；`stopped` 时直接返回。链内串行：
 
-1. `repairSnippets()`：本地补「有正文但没摘要」的老数据，最多 20 轮 × 500 条。
+1. `repairSnippets()`：本地补「有正文但没摘要」的老数据，最多 200 轮 × 50 条（每批只取 50 封，
+   避免老数据首启时 500 封 HTML 正文同时进内存；总量仍是 1 万封上限，2026-12-07）；摘要统一走 `toSnippet()`
+   （去标签、去实体、去掉纯文本里夹带的 CSS，见 §19）。
 2. `refreshAttachmentFlags()`：一次性修正「内嵌图被算成附件」的历史数据。
    - 候选查询按账户 + 启用文件夹；
    - 每批最多 500 封，按文件夹取 BODYSTRUCTURE 重算；
@@ -433,8 +436,11 @@ Manager (单例)
   `local_path`（用户另存路径）不参与 LRU。
 - 下载：`downloadAttachment` 有 part 直接 `client.download(uid, part)`；
   老数据没 part 才 `fetchOne` 查 BODYSTRUCTURE 兜底。
-- 进度：约 120ms 节流推 `attachments:progress`；DownloadTask 会话内保留最近 20 条。
-- 取消：销毁下载流，按 `canceled` 返回 null。
+- 进度：约 120ms 节流推 `attachments:progress`；DownloadTask 只保留进行中任务（完成 / 失败即移除，2026-12-07）。
+- 取消：销毁下载流，按 `canceled` 返回 null。取消标记是**每次下载尝试的局部变量**，不是下载器级的 Set
+  （2026-12-08：旧实现取消后标记残留，重试会被 `run()` 入口拦下直接返回 null；且重试时旧流的 catch
+  会因标记被清而误发 `error`，界面留下「失败」项）。`cancel()` 同时把该附件的 job 从任务表摘掉，
+  旧 job 的 `finally` 只在自己仍是当前任务时才删除，重试会立刻新建任务。
 - 保存/打开后 `recordDownloadPath` 记录落盘路径，「打开文件夹」用 `shell.showItemInFolder`。
 - 列表「大小」是整封 RFC822 字节，附件 chip 是解码后大小，两者本来不相等。
 
@@ -554,6 +560,11 @@ FTS5 的触发器挂在 `message` 的 INSERT/DELETE/UPDATE 上；删文件夹必
   其他箱子的服务端删除/移动/已读最晚约 15 分钟才对齐；收件箱仍按 3 分钟一轮检查。
 - **删除文件夹**：先删 message 再删 folder，否则 FTS 留残影。
 - **列表摘要**：头部落库时没有正文，摘要为空；等 `bodiesDone` 后刷新。
+- **纯文本里夹带的 CSS**：有些发件平台（营销 / 企业签名模板）把 `<style>` 的内容原样拼进
+  `text/plain`，摘要会变成 `body { color: ... }`。`toSnippet()` 认「花括号里有 CSS 属性」的特征，
+  再按 `@media` 嵌套块 → `选择器 { 声明 }` → 裸露声明与注释的顺序整段清掉；普通正文里的
+  `注意:`、`{请查收}` 不受影响。历史数据靠迁移 v17 把带花括号的摘要置空，下一次同步
+  `repairSnippets()` 用已落库正文本地重算（2026-12-07）。
 
 ### 未做（按优先级）
 
@@ -613,3 +624,6 @@ FTS5 的触发器挂在 `message` 的 INSERT/DELETE/UPDATE 上；删文件夹必
 | 2026-12-03 | 服务器健康诊断下线：删除 `net/diagnostics.ts`、`ServerDiagnosticsDialog`、`diagnostics:run / cancel / progress / copy` 通道与 `Diagnostic*` 类型，设置 → 同步不再有入口；`docs/diagnostics.md` 仅作历史记录保留 |
 | 2026-12-04 | 标题栏下载浮层下线（渲染层删除 `DownloadsPopover` 与标题栏触发键），主进程下载管理器与 `attachments:downloads / clear-downloads / reveal` 通道保留。附件管理页新增「下载中」筛选：`manager.listAttachments` 在 `status = "downloading"` 时把进行中（`downloading` + `prefetching`）的附件 id 集合传给 `db/attachments.ts` 与库内行取交集，空集合不查库直接返回空页 |
 | 2026-12-07 | MailDesk 本地回收站（迁移 v14）：新增 `local-trash`（`role='trash'`）。`trashAllFolder` 不再拒绝本地文件夹（搬进本地已删除，走 `moveMessages` 本地→本地）；`manager.deleteMessages` 对本地账户的非永久删除改为先移进本地已删除，永久删除 / 已在已删除里的才删库；本地「已删除」的「永久删除全部」由渲染层取 id 列表后走永久删除 |
+| 2026-12-07 | 摘要不再显示 CSS：`toSnippet()` 增加「纯文本里夹带样式」的清洗（条件注释、未闭合 `<style>`、`@media` 嵌套块、`选择器 { 声明 }`、裸露声明与注释），修公司/营销邮件列表摘要变成 `body { color: … }`；迁移 v17 把带花括号的摘要置空，由 `repairSnippets()` 本地重算，不重新联网 |
+| 2026-12-08 | 修附件「取消后重试失败」：取消标记从下载器级 Set 改为每次尝试的局部标志，`run()` 不再用上一次的标记拦截新任务；`cancel()` 同步把 job 从任务表摘掉（旧 job 的 `finally` 只在仍是当前任务时删除），重试立刻新建；同时避免旧流的 catch 在标记被清后误发 `error` 留下「失败」项 |
+| 2026-12-07 | 内存收敛：`repairSnippets()` 每批 500 → 50（仍是最多 1 万封，老数据首启不再把 500 封 HTML 正文同时读进内存）；下载管理器 `downloads` 只保留进行中任务，完成 / 失败 / 取消即移除（标题栏下载浮层已下线，`attachments:downloads` 不再返回手动历史） |

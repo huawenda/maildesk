@@ -71,7 +71,6 @@ export class AttachmentDownloader {
   >()
 
   private readonly active = new Map<string, () => void>()
-  private readonly canceled = new Set<string>()
 
   constructor(private readonly ctx: AttachmentDownloadContext) {}
 
@@ -93,11 +92,13 @@ export class AttachmentDownloader {
     }
     const listeners = new Set<(loaded: number, total: number | null) => void>()
     if (onProgress) listeners.add(onProgress)
-    const promise = this.run(messageId, attachmentId, listeners, source, workerOnly).finally(() => {
-      this.jobs.delete(attachmentId)
+    // 先建任务壳再挂 promise：cancel() 会把它从 jobs 摘掉，旧任务的 finally 不能误删新任务
+    const task = { promise: Promise.resolve(null as CachedAttachment | null), listeners }
+    task.promise = this.run(messageId, attachmentId, listeners, source, workerOnly).finally(() => {
+      if (this.jobs.get(attachmentId) === task) this.jobs.delete(attachmentId)
     })
-    this.jobs.set(attachmentId, { promise, listeners })
-    return promise
+    this.jobs.set(attachmentId, task)
+    return task.promise
   }
 
   /** 新邮件自动预取；设置关闭或超过大小上限时跳过，失败只记日志。 */
@@ -137,8 +138,9 @@ export class AttachmentDownloader {
   cancel(attachmentId: string): boolean {
     const abort = this.active.get(attachmentId)
     if (!abort) return false
-    this.canceled.add(attachmentId)
     abort()
+    // 取消后立刻允许重试：把任务表里的旧 promise 摘掉，否则重试会复用这条即将返回 null 的任务
+    this.jobs.delete(attachmentId)
     return true
   }
 
@@ -170,7 +172,7 @@ export class AttachmentDownloader {
     let lastError: unknown
     let chunkSize = ATTACHMENT_CHUNK
     for (let attempt = 0; attempt < ATTACHMENT_RETRIES; attempt += 1) {
-      if (this.canceled.has(attachmentId) || this.ctx.stopped()) return null
+      if (this.ctx.stopped()) return null
       try {
         return await this.downloadAttempt(
           messageId,
@@ -186,7 +188,7 @@ export class AttachmentDownloader {
         )
       } catch (error) {
         lastError = error
-        if (this.canceled.has(attachmentId) || this.ctx.stopped()) return null
+        if (this.ctx.stopped()) return null
         const message = error instanceof Error ? error.message : String(error)
         const transient = ATTACHMENT_TRANSIENT.test(message)
         if (!transient || attempt >= ATTACHMENT_RETRIES - 1) {
@@ -303,16 +305,18 @@ export class AttachmentDownloader {
       // pipe 不转发 error：源流出错时必须让 pipeline 也能 reject，否则 watchdog 之前会一直挂着
       download.content.once("error", (error) => output.destroy(error))
       let finalized = false
+      let canceled = false
       let lastReport = 0
       let lastBytes = 0
       let lastBytesAt = Date.now()
       const streamStartedAt = lastBytesAt
       this.active.set(attachmentId, () => {
+        // 取消标记只属于这一次尝试：不要用全局 Set，否则重试会被上一次的标记误伤（2026-12-08）
+        canceled = true
         download.content?.unpipe(output)
         download.content?.destroy(new Error("canceled"))
         output.destroy(new Error("canceled"))
       })
-      this.canceled.delete(attachmentId)
       const watchdog = setInterval(() => {
         const idle = Date.now() - lastBytesAt
         // 数据已齐、只是协议流没结束：别把完整文件当成 stalled 重下；是否安全收尾见 attachment-tail.ts
@@ -344,10 +348,10 @@ export class AttachmentDownloader {
             report(bytes)
           }
         })
-        if (this.canceled.has(attachmentId)) return null
+        if (canceled) return null
         report(loaded)
       } catch (error) {
-        if (this.canceled.has(attachmentId)) {
+        if (canceled) {
           logger.error("[sync] attachment download canceled", attachmentId, lastBytes)
           this.ctx.emitState({ attachmentId, messageId, status: "canceled", source })
           return null

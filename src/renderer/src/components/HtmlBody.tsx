@@ -3,6 +3,7 @@ import { ImageBroken } from "@phosphor-icons/react"
 import { useEffect, useMemo, useRef, useState, useCallback } from "react"
 import { mail } from "@/lib/ipc"
 import { isDragging, onDragEnd } from "@/lib/drag-pause"
+import { isTypingTarget } from "@/lib/hotkeys"
 
 /** 1×1 透明 GIF：拦截远程图片后占位，保留原尺寸以免版式跳动 */
 const TRANSPARENT =
@@ -407,13 +408,47 @@ export function HtmlBody({
       handler(rect.left + event.clientX * scale, rect.top + event.clientY * scale)
     })
 
-    // iframe 里的按键不会冒泡到父窗口：正文获得焦点时，F 在这里单独处理（2026-12-04）
+    // iframe 里的按键不会冒泡到父窗口：正文获得焦点时要单独处理
     doc.addEventListener("keydown", (event: KeyboardEvent) => {
+      const typing = isTypingTarget(event.target)
+      // Ctrl/⌘+A：正文里默认会选中整篇邮件，而且键盘事件到不了应用窗口，
+      // 列表的「全选」就哑了（2026-12-07 公司机器实测）。这里拦下来，
+      // 往宿主窗口补发一次合成 keydown，交给全局快捷键走同一套 selectAll。
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        !event.altKey &&
+        !event.shiftKey &&
+        event.key.toLowerCase() === "a" &&
+        !typing
+      ) {
+        event.preventDefault()
+        // cancelable 必须显式打开，否则宿主那边 preventDefault 不生效，
+        // 也就没法用 defaultPrevented 判断这次按键是否真的被列表全选消费
+        const forwarded = new KeyboardEvent("keydown", {
+          key: "a",
+          ctrlKey: event.ctrlKey,
+          metaKey: event.metaKey,
+          bubbles: true,
+          cancelable: true
+        })
+        window.dispatchEvent(forwarded)
+        // 邮件页签里没有列表，全选处理器不会执行（按键没人消费）：退回浏览器默认的「全选正文」，
+        // 否则这里就成了一个什么都做不了的死键（2026-12-07 评审）
+        if (!forwarded.defaultPrevented) {
+          const selection = doc.getSelection()
+          if (selection) {
+            selection.removeAllRanges()
+            const range = doc.createRange()
+            range.selectNodeContents(doc.body)
+            selection.addRange(range)
+          }
+        }
+        return
+      }
+      // 适配宽度 F（2026-12-04）
       if (event.ctrlKey || event.metaKey || event.altKey) return
       if (event.key.toLowerCase() !== "f") return
-      const target = event.target as HTMLElement | null
-      if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return
-      if (target?.isContentEditable) return
+      if (typing) return
       event.preventDefault()
       toggleFitWidthRef.current?.()
     })

@@ -4,7 +4,7 @@ export interface HotkeyHandlers {
   [combo: string]: (event: KeyboardEvent) => void
 }
 
-const isTypingTarget = (target: EventTarget | null) => {
+export const isTypingTarget = (target: EventTarget | null) => {
   const element = target as HTMLElement | null
   if (!element) return false
   const tag = element.tagName
@@ -49,10 +49,18 @@ export function useHotkeys(handlers: HotkeyHandlers, enabled = true): void {
       const handler = ref.current[combo]
       if (!handler) return
       if (hasOpenLayer()) return
-      const typing = isTypingTarget(event.target) || hasTextSelection()
+      const typingTarget = isTypingTarget(event.target)
+      const typing = typingTarget || hasTextSelection()
       const modifier = event.ctrlKey || event.metaKey
-      // 输入框里的 Ctrl+A 是「全选文本」，不能被邮件列表的全选抢走
-      if (typing && combo === "ctrl+a") return
+      // Ctrl+A 是「选中整个文件夹」，PRD 6.5 要求无条件生效：只有焦点真在输入框里时才把
+      // Ctrl+A 让给浏览器的「全选文本」。页面里存在文字选区（比如刚在阅读器划选过）时
+      // 不能再 return —— 那样浏览器会把整页文本选中，看起来就像列表面板失灵（2026-12-07 修）
+      if (combo === "ctrl+a") {
+        if (typingTarget) return
+        event.preventDefault()
+        handler(event)
+        return
+      }
       if (typing && !modifier && combo !== "escape") return
       event.preventDefault()
       handler(event)

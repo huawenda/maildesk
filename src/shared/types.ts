@@ -125,6 +125,8 @@ export interface AttachmentListItem {
   cachedAt: number | null
   /** 用户保存/另存为的路径 */
   localPath: string | null
+  /** 能否删除本地副本：本地账户与已归档邮件的附件只有这一份，删了就没了 */
+  removable: boolean
 }
 
 export type AttachmentListStatus = "all" | "downloaded" | "downloading" | "missing"
@@ -512,6 +514,8 @@ export interface MailApi {
       attachmentId: string,
       action: "reveal" | "copy"
     ): Promise<{ ok: boolean; path?: string }>
+    /** 删除本地副本（缓存目录），状态回到「未下载」；用户另存的文件保留。 */
+    remove(messageId: string, attachmentId: string): Promise<{ ok: boolean; error?: string }>
     /** 附件状态（预取/下载开始与结束）；返回取消订阅函数。 */
     onState(cb: (event: AttachmentStateEvent) => void): () => void
   }

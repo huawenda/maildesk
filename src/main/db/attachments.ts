@@ -22,12 +22,15 @@ interface AttachmentRow {
   folder_role: string | null
   account_id: string
   account_email: string
+  /** 1 = 可以删本地副本（服务器上还有唯一副本时不允许） */
+  removable: number
 }
 
 const COLUMNS = `a.id, a.message_id, a.filename, a.mime, a.size, a.local_path, a.cached_at,
   m.subject, m.from_name, m.from_addr, m.sent_at,
   f.id AS folder_id, f.name AS folder_name, f.role AS folder_role,
-  acc.id AS account_id, acc.email AS account_email`
+  acc.id AS account_id, acc.email AS account_email,
+  CASE WHEN f.local = 0 AND m.archived_at IS NULL THEN 1 ELSE 0 END AS removable`
 
 const JOINS = `FROM attachment a
   JOIN message m ON m.id = a.message_id
@@ -105,7 +108,8 @@ function toItem(row: AttachmentRow): AttachmentListItem {
     accountId: row.account_id,
     accountEmail: row.account_email,
     cachedAt: row.cached_at,
-    localPath: row.local_path
+    localPath: row.local_path,
+    removable: row.removable === 1
   }
 }
 
@@ -172,4 +176,9 @@ export function clearAttachmentCached(ids: string[]): void {
   for (const id of ids) {
     run("UPDATE attachment SET cached_at = NULL WHERE id = ?", id)
   }
+}
+
+/** 删除本地副本后清标记：缓存与用户另存路径一起清，列表回到「未下载」。 */
+export function clearAttachmentLocalState(id: string): void {
+  run("UPDATE attachment SET cached_at = NULL, local_path = NULL WHERE id = ?", id)
 }

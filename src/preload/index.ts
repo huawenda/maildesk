@@ -80,6 +80,9 @@ const api: MailApi = {
       ipcRenderer.invoke(CH.attachmentsDownload, { messageId, attachmentId }),
     locate: (messageId, attachmentId, action) =>
       ipcRenderer.invoke(CH.attachmentsLocate, { messageId, attachmentId, action }),
+    /** 删除本地副本（缓存目录），状态回到「未下载」；用户另存的文件保留 */
+    remove: (messageId, attachmentId) =>
+      ipcRenderer.invoke(CH.attachmentsDelete, { messageId, attachmentId }),
     onState: (cb) => {
       const listener = (_event: unknown, payload: AttachmentStateEvent) => cb(payload)
       ipcRenderer.on(CH.attachmentsState, listener)

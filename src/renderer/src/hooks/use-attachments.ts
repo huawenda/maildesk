@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import { startTransition, useCallback, useEffect, useRef, useState } from "react"
 import type {
   AttachmentListItem,
   AttachmentListQuery,
@@ -83,9 +83,12 @@ export function useAttachments({
       try {
         const page = await mail.attachments.list(buildQuery(offset))
         if (seq !== requestRef.current) return
-        setItems((current) => (replace ? page.items : [...current, ...page.items]))
-        setTotal(page.total)
-        setFailed(false)
+        // 一页可能上千行，追加交给 transition：滚动与筛选控件保持即时响应
+        startTransition(() => {
+          setItems((current) => (replace ? page.items : [...current, ...page.items]))
+          setTotal(page.total)
+          setFailed(false)
+        })
       } catch {
         if (seq === requestRef.current) {
           setFailed(true)
@@ -123,6 +126,17 @@ export function useAttachments({
     setItems((current) =>
       current.some((item) => item.id === attachmentId)
         ? current.map((item) => (item.id === attachmentId ? { ...item, cachedAt } : item))
+        : current
+    )
+  }, [])
+
+  /** 删除本地副本后把该行改回「未下载」（缓存标记与另存路径都已清空）。 */
+  const markItemRemoved = useCallback((attachmentId: string) => {
+    setItems((current) =>
+      current.some((item) => item.id === attachmentId)
+        ? current.map((item) =>
+            item.id === attachmentId ? { ...item, cachedAt: null, localPath: null } : item
+          )
         : current
     )
   }, [])
@@ -309,6 +323,7 @@ export function useAttachments({
     progress,
     live,
     refresh,
+    markItemRemoved,
     loadMore
   }
 }

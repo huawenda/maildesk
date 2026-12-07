@@ -24,7 +24,8 @@ import {
   previewAttachment,
   openAttachment,
   saveAllAttachments,
-  locateAttachment
+  locateAttachment,
+  deleteAttachment
 } from "../attachments-export"
 import {
   listFolders,
@@ -354,6 +355,10 @@ export function registerIpc(): void {
   ipcMain.handle(CH.attachmentsLocate, async (_event, raw: unknown) => {
     const { messageId, attachmentId, action } = parse(attachmentLocateSchema, raw)
     return locateAttachment(messageId, attachmentId, action)
+  })
+  ipcMain.handle(CH.attachmentsDelete, async (_event, raw: unknown) => {
+    const { messageId, attachmentId } = parse(attachmentRefSchema, raw)
+    return deleteAttachment(messageId, attachmentId)
   })
 
   ipcMain.handle(CH.searchQuery, (_event, raw: unknown) => {

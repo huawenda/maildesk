@@ -5,15 +5,14 @@ import {
   ArrowSquareOut,
   CaretDown,
   CaretUp,
-  CheckCircle,
-  DownloadSimple,
+  CircleNotch,
   FileArchive,
   FileImage,
   FileText,
   FileXls,
   FolderOpen,
   Paperclip,
-  X
+  Trash
 } from "@phosphor-icons/react"
 import type { Account, AttachmentListItem, AttachmentStateEvent } from "@shared/types"
 import { OverlayScrollbar } from "@/components/OverlayScrollbar"
@@ -53,6 +52,7 @@ const ROW_LAYOUT = "flex items-center px-4"
 interface AttachmentCols {
   size: number
   status: number
+  actions: number
   message: number
   sender: number
   folder: number
@@ -66,6 +66,7 @@ const ROW_CHROME = 32
 const DEFAULT_COLS: AttachmentCols = {
   size: 80,
   status: 130,
+  actions: 86,
   message: 200,
   sender: 130,
   folder: 110,
@@ -73,14 +74,15 @@ const DEFAULT_COLS: AttachmentCols = {
 }
 const COL_MIN: AttachmentCols = {
   size: 56,
-  status: 120,
+  status: 64,
+  actions: 86,
   message: 120,
   sender: 90,
   folder: 80,
   time: 110
 }
 /** 可调列从左到右的顺序：拖动某列左边缘时，宽度在它与左邻列之间转移 */
-const COL_ORDER: (keyof AttachmentCols)[] = ["size", "status", "message", "sender", "folder", "time"]
+const COL_ORDER: (keyof AttachmentCols)[] = ["size", "status", "actions", "message", "sender", "folder", "time"]
 
 const sumCols = (cols: AttachmentCols) => COL_ORDER.reduce((total, key) => total + cols[key], 0)
 
@@ -94,6 +96,7 @@ function normalizeCols(input: Partial<AttachmentCols> | null | undefined): Attac
   return {
     size: clampCol("size", input?.size),
     status: clampCol("status", input?.status),
+    actions: clampCol("actions", input?.actions),
     message: clampCol("message", input?.message),
     sender: clampCol("sender", input?.sender),
     folder: clampCol("folder", input?.folder),
@@ -198,6 +201,7 @@ export function AttachmentsPage({
     progress,
     live,
     refresh,
+    markItemRemoved,
     loadMore
   } = useAttachments({ query, onQueryChange })
 
@@ -380,6 +384,21 @@ export function AttachmentsPage({
     [setNotice]
   )
 
+  const removeLocal = useCallback(
+    async (item: AttachmentListItem) => {
+      const result = await mail.attachments.remove(item.messageId, item.id)
+      if (!result.ok) {
+        setNotice(friendlyError(result.error))
+        return
+      }
+      markItemRemoved(item.id)
+      setNotice("已删除本地副本，可随时重新下载")
+      // 「已下载 / 未下载」筛选下这行要进出列表，重查一次（全部视图只改状态即可）
+      if (status !== "all") refresh()
+    },
+    [markItemRemoved, refresh, setNotice, status]
+  )
+
   const empty = items.length === 0
   const filtered = status !== "all" || accountId !== "" || folderId !== "" || query.trim() !== ""
   const folderItems = [
@@ -506,7 +525,7 @@ export function AttachmentsPage({
             ) : null}
           </button>
         </div>
-        <div className="col-sep relative flex shrink-0 items-center pl-2" style={{ width: cols.status }}>
+        <div className="col-sep relative flex shrink-0 items-center justify-center" style={{ width: cols.status }}>
           <ColHandle
             label="状态"
             active={resizingCol === "status"}
@@ -514,6 +533,15 @@ export function AttachmentsPage({
             onReset={() => resetCol("status")}
           />
           状态
+        </div>
+        <div className="col-sep relative flex shrink-0 items-center justify-center" style={{ width: cols.actions }}>
+          <ColHandle
+            label="操作"
+            active={resizingCol === "actions"}
+            onStart={(event) => startColResize("actions", event)}
+            onReset={() => resetCol("actions")}
+          />
+          操作
         </div>
         <div
           className="col-sep relative flex min-w-0 shrink-0 items-center pl-2"
@@ -597,8 +625,13 @@ export function AttachmentsPage({
                 <div className="flex shrink-0 justify-end" style={{ width: cols.size }}>
                   <div className="h-3 w-10 rounded bg-foreground/[0.05]" />
                 </div>
-                <div className="flex shrink-0" style={{ width: cols.status }}>
+                <div className="flex shrink-0 justify-center" style={{ width: cols.status }}>
                   <div className="h-3 w-14 rounded bg-foreground/[0.05]" />
+                </div>
+                <div className="flex shrink-0 items-center justify-center gap-0.5" style={{ width: cols.actions }}>
+                  <div className="size-6 rounded bg-foreground/[0.04]" />
+                  <div className="size-6 rounded bg-foreground/[0.04]" />
+                  <div className="size-6 rounded bg-foreground/[0.04]" />
                 </div>
                 <div className="flex min-w-0 shrink-0" style={{ width: cols.message }}>
                   <div className="h-3 w-32 rounded bg-foreground/[0.05]" />
@@ -665,6 +698,7 @@ export function AttachmentsPage({
                   onDownload={download}
                   onOpen={open}
                   onLocate={locate}
+                  onRemove={removeLocal}
                   onOpenMessage={onOpenMessage}
                   style={{
                     position: "absolute",
@@ -705,6 +739,7 @@ function AttachmentRow({
   onDownload,
   onOpen,
   onLocate,
+  onRemove,
   onOpenMessage,
   style
 }: {
@@ -721,6 +756,7 @@ function AttachmentRow({
   onDownload: (item: AttachmentListItem) => void
   onOpen: (item: AttachmentListItem) => void
   onLocate: (item: AttachmentListItem, action: "reveal" | "copy") => void
+  onRemove: (item: AttachmentListItem) => void
   onOpenMessage: (id: string) => void
   style: CSSProperties
 }) {
@@ -779,53 +815,44 @@ function AttachmentRow({
       >
         {formatSize(item.size ?? 0)}
       </span>
-      <div className="relative flex min-w-0 shrink-0 items-center pl-2" style={{ width: cols.status }}>
-        <div className="flex items-center gap-1.5 whitespace-nowrap">
+      <div className="relative flex min-w-0 shrink-0 items-center justify-center" style={{ width: cols.status }}>
+        {/* 状态列只表达状态；下载 / 重试 / 取消统一走右键菜单（2026-12-08） */}
+        <div className="flex w-full items-center justify-center gap-1.5 whitespace-nowrap">
           {downloaded ? (
-            <span className="flex items-center gap-1 text-mac-green">
-              <CheckCircle className="size-3.5" /> 已下载
-            </span>
+            <span className="text-mac-green">已下载</span>
           ) : refreshing ? (
-            <span className="text-mac-accent">{status === "prefetching" ? "自动下载中" : "下载中"}</span>
+            // 进行中只给百分比：窄列也放得下，文字说明交给进度条与「取消」按钮；总量未知时退回旋转图标（2026-12-08）
+            percent !== null ? (
+              <span className="tabular-nums text-mac-label">{percent}%</span>
+            ) : (
+              <CircleNotch className="size-3.5 shrink-0 animate-spin text-mac-accent" />
+            )
           ) : failed ? (
             <span className="text-mac-red">失败</span>
           ) : (
             <span className="text-mac-label-secondary">未下载</span>
           )}
-          {refreshing && percent !== null ? (
-            <span className="text-mac-caption tabular-nums text-mac-label-secondary">{percent}%</span>
-          ) : null}
-          <div className="ml-auto flex items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
-            {refreshing ? (
-              status === "downloading" ? (
-                <RowButton label="取消下载" onClick={() => void mail.attachments.cancelDownload(item.id)}>
-                  <X className="size-3.5" />
-                </RowButton>
-              ) : null
-            ) : downloaded ? (
-              <>
-                <RowButton label="打开" onClick={() => onOpen(item)}>
-                  <ArrowSquareOut className="size-3.5" />
-                </RowButton>
-                <RowButton label="在文件夹中显示" onClick={() => onLocate(item, "reveal")}>
-                  <FolderOpen className="size-3.5" />
-                </RowButton>
-              </>
-            ) : (
-              <RowButton label={failed ? "重新下载" : "下载"} onClick={() => onDownload(item)}>
-                <DownloadSimple className="size-3.5" />
-              </RowButton>
-            )}
-          </div>
         </div>
-        {refreshing ? (
-          <div className="absolute inset-x-2 bottom-1 h-0.5 overflow-hidden rounded-full bg-mac-accent/15">
-            <div
-              className="h-full rounded-full bg-mac-accent transition-[width] duration-150"
-              style={{ width: percent === null ? "20%" : `${percent}%` }}
-            />
-          </div>
-        ) : null}
+      </div>
+      {/* 操作列常驻：打开 / 定位 / 删除本地副本（复制路径留在右键菜单）；未下载时置灰，唯一副本的删除不可用（2026-12-07） */}
+      <div className="flex shrink-0 items-center justify-center gap-0.5" style={{ width: cols.actions }}>
+        <RowButton label="打开附件" disabled={!downloaded} onClick={() => onOpen(item)}>
+          <ArrowSquareOut className="size-3.5" />
+        </RowButton>
+        <RowButton
+          label="在文件夹中显示"
+          disabled={!downloaded}
+          onClick={() => onLocate(item, "reveal")}
+        >
+          <FolderOpen className="size-3.5" />
+        </RowButton>
+        <RowButton
+          label={item.removable ? "删除本地副本" : "本地或归档邮件的附件是唯一副本"}
+          disabled={!downloaded || !item.removable}
+          onClick={() => onRemove(item)}
+        >
+          <Trash className="size-3.5" />
+        </RowButton>
       </div>
       <span
         className="min-w-0 shrink-0 truncate pl-2"
@@ -862,11 +889,23 @@ function AttachmentRow({
     <ContextMenu>
       <ContextMenuTrigger asChild>{row}</ContextMenuTrigger>
       <ContextMenuContent className="w-48">
-        {downloaded ? (
+        {refreshing ? (
+          status === "downloading" ? (
+            <ContextMenuItem onSelect={() => void mail.attachments.cancelDownload(item.id)}>
+              取消下载
+            </ContextMenuItem>
+          ) : null
+        ) : downloaded ? (
           <>
             <ContextMenuItem onSelect={() => onOpen(item)}>打开</ContextMenuItem>
             <ContextMenuItem onSelect={() => onLocate(item, "reveal")}>在文件夹中显示</ContextMenuItem>
             <ContextMenuItem onSelect={() => onLocate(item, "copy")}>复制文件路径</ContextMenuItem>
+            {item.removable ? (
+              <>
+                <ContextMenuSeparator />
+                <ContextMenuItem onSelect={() => onRemove(item)}>删除本地副本</ContextMenuItem>
+              </>
+            ) : null}
           </>
         ) : (
           <ContextMenuItem onSelect={() => onDownload(item)}>
@@ -917,10 +956,12 @@ function ColHandle({
 function RowButton({
   label,
   onClick,
+  disabled = false,
   children
 }: {
   label: string
   onClick: () => void
+  disabled?: boolean
   children: ReactNode
 }) {
   return (
@@ -928,11 +969,15 @@ function RowButton({
       <button
         type="button"
         aria-label={label}
+        disabled={disabled}
         onClick={(event) => {
           event.stopPropagation()
           onClick()
         }}
-        className="flex size-6 items-center justify-center rounded-mac-control text-mac-label-secondary transition-colors hover:bg-mac-fill-secondary hover:text-mac-label"
+        className={cn(
+          "flex size-6 items-center justify-center rounded-mac-control text-mac-label-secondary transition-colors hover:bg-mac-fill-secondary hover:text-mac-label",
+          disabled && "pointer-events-none opacity-30"
+        )}
       >
         {children}
       </button>

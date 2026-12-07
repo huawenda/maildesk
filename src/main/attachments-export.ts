@@ -8,9 +8,11 @@ import { app, BrowserWindow, clipboard, dialog, shell } from "electron"
 import { access, copyFile, mkdir, readFile } from "node:fs/promises"
 import { join } from "node:path"
 import type { AttachmentSaveResult, AttachmentPreviewResult } from "@shared/types"
-import { getAttachment, getMessage, setAttachmentPath } from "./db/messages"
-import { attachmentCachePath } from "./attachments"
-import { downloadAttachment, recordDownloadPath } from "./sync/manager"
+import { getAttachment, getMessage, getMessageLocator, isMessageArchived, setAttachmentPath } from "./db/messages"
+import { getFolder } from "./db/folders"
+import { clearAttachmentLocalState } from "./db/attachments"
+import { attachmentCachePath, removeAttachmentCache } from "./attachments"
+import { cancelAttachmentDownload, downloadAttachment, recordDownloadPath } from "./sync/manager"
 
 /** 批量保存时单张图片预览要读进内存，上限与渲染层提示保持一致。 */
 const PREVIEW_MAX_BYTES = 8 * 1024 * 1024
@@ -117,6 +119,29 @@ export async function locateAttachment(
     return { ok: true, path }
   }
   return { ok: false }
+}
+
+/** 附件管理页：删除本地副本（缓存目录），并把状态清回「未下载」；用户另存的文件保留。 */
+export async function deleteAttachment(
+  messageId: string,
+  attachmentId: string
+): Promise<{ ok: boolean; error?: string }> {
+  const meta = getAttachment(attachmentId)
+  if (!meta) return { ok: false, error: "not-found: attachment" }
+  // 本地账户与已归档邮件的附件只剩本地这一份（服务器副本已删），删掉就真的没了
+  try {
+    const locator = getMessageLocator(messageId)
+    if (getFolder(locator.folderId)?.local || isMessageArchived(messageId)) {
+      return { ok: false, error: "unsupported: 本地或归档邮件的附件是唯一副本，不能删除" }
+    }
+  } catch {
+    return { ok: false, error: "not-found: message" }
+  }
+  // 正在手动下载的先停掉，避免删完又被写回
+  cancelAttachmentDownload(attachmentId)
+  await removeAttachmentCache(messageId, attachmentId)
+  clearAttachmentLocalState(attachmentId)
+  return { ok: true }
 }
 
 export async function saveAllAttachments(

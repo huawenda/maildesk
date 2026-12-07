@@ -58,6 +58,7 @@ export const CH = {
   attachmentsList: "attachments:list",
   attachmentsDownload: "attachments:download",
   attachmentsLocate: "attachments:locate",
+  attachmentsDelete: "attachments:delete",
   attachmentsState: "attachments:state",
 
   searchQuery: "search:query",

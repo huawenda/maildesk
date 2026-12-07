@@ -552,6 +552,12 @@ export function getMessageLocator(id: string): { folderId: string; uid: number; 
   return { folderId: row.folder_id, uid: row.uid, hasBody: row.body_text !== null && !missingHtml }
 }
 
+/** 附件删除保护：归档邮件的附件是服务器上已经删掉的唯一副本。 */
+export function isMessageArchived(id: string): boolean {
+  const row = get<{ archived_at: number | null }>("SELECT archived_at FROM message WHERE id = ?", id)
+  return Boolean(row?.archived_at)
+}
+
 /** 库里的正文是否完整：缺纯文本，或缺 HTML 正文（老数据只缓存了纯文本）都算缺。 */
 export function needsBody(id: string): boolean {
   return !getMessageLocator(id).hasBody

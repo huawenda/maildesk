@@ -1,4 +1,7 @@
 @import "tailwindcss";
+/* 弹窗 / 菜单 / 浮层的 animate-in / animate-out、fade-*、zoom-* 都来自这个包；
+   以前只装在依赖里没 import，所有 data-open:animate-in 之类的类都是失效的（2026-12-07 修） */
+@import "tw-animate-css";
 @import "./macos.css";
 
 /* Cupertino 组件用 `dark:` 表达深色取值；项目的深色由 App 在 <html> 上挂 `.dark`，
@@ -347,6 +350,35 @@
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+
+  /* View Transition 的伪元素不在 * 选择器范围内，单独降级 */
+  ::view-transition-old(*),
+  ::view-transition-new(*),
+  ::view-transition-group(*) {
+    animation: none !important;
+  }
+}
+
+/* 页签横向切换（2026-12-07）：View Transition 只做交叉淡入淡出，不做位移——
+   页签是平级导航，滑动会暗示不存在的层级。类名由 App 的 <ViewTransition enter/exit> 引用。 */
+@keyframes tab-switch-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes tab-switch-out {
+  to {
+    opacity: 0;
+  }
+}
+
+::view-transition-old(.tab-switch-out) {
+  animation: 120ms ease-out both tab-switch-out;
+}
+
+::view-transition-new(.tab-switch-in) {
+  animation: 120ms ease-in both tab-switch-in;
 }
 
 

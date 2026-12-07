@@ -63,7 +63,7 @@ function TooltipContent({
 }
 
 /** 一行式用法：包住现有按钮，替掉原生 title。 */
-function Tip({ label, children }: { label: string; children: React.ReactElement }) {
+function Tip({ label, children }: { label: React.ReactNode; children: React.ReactElement }) {
   return (
     <Tooltip>
       <TooltipTrigger render={children} />

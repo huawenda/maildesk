@@ -1,6 +1,6 @@
-import { Fragment, useEffect, useRef, useState, type UIEvent } from "react"
+import { Fragment, useEffect, useMemo, useRef, useState, type UIEvent } from "react"
 import { CaretDown, DownloadSimple, FileArchive, FileImage, FileXls, FileText, Files, Envelope, EnvelopeOpen, SidebarSimple, ArrowSquareOut, PushPin, Trash, DotsThree, ArrowsOutLineHorizontal, FolderSimple, Lightning } from "@phosphor-icons/react"
-import { Check, CircleNotch, X } from "@phosphor-icons/react"
+import { Check, CircleNotch, Copy, X } from "@phosphor-icons/react"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -61,8 +61,8 @@ interface ReaderProps {
   fontSize: number
   /** 是否默认放行远程图片，来自设置 */
   remoteImages: boolean
-  onToggleStar: () => void
-  onToggleUnread: () => void
+  onToggleStar: (id: string) => void
+  onToggleUnread: (id: string) => void
   /** 右键菜单里「标为已读 / 未读」「全部标为已读」 */
   onSetRead: (id: string, read: boolean) => void
   onMarkAllRead?: () => void
@@ -74,10 +74,10 @@ interface ReaderProps {
   onNavigate: (message: Message) => void
   /** 「快速移动」子菜单：服务端与本地文件夹；local 用来分组显示 */
   moveTargets: { id: string; label: string; dividerBefore?: boolean; local?: boolean }[]
-  onMove: (folderId: string) => void
+  onMove: (id: string, folderId: string) => void
   /** 右键「移动到… / 复制到…」：打开目标文件夹弹窗 */
-  onRequestTransfer?: (mode: "move" | "copy") => void
-  onDelete: () => void
+  onRequestTransfer?: (mode: "move" | "copy", ids: string[]) => void
+  onDelete: (id: string) => void
   /** 在垃圾箱里是永久删除，其余是「移到垃圾箱」 */
   permanentDelete: boolean
   /** 邮件页签模式（2026-11-27）：正文独占整块画布时放开 900px 版心，按窗口宽度排版 */
@@ -94,7 +94,7 @@ interface ReaderProps {
   /** 切换页签前记住的正文纵向滚动位置（按邮件 id 存在 App 里） */
   initialScrollTop?: number
   /** 正文滚动时上报当前位置，供切回页签时还原 */
-  onScrollTopChange?: (top: number) => void
+  onScrollTopChange?: (id: string, top: number) => void
 }
 
 type SaveState = "saving" | "saved" | "error"
@@ -143,7 +143,7 @@ export function Reader({
     if (element.scrollTop === bodyScrollTop.current) return
     bodyScrollTop.current = element.scrollTop
     // 报给 App 按邮件 id 存起来：切到别的页签再切回来时要还原阅读位置
-    onScrollTopChange?.(element.scrollTop)
+    onScrollTopChange?.(message?.id ?? "", element.scrollTop)
     element.dataset.scrolling = "true"
     if (bodyScrollTimer.current) window.clearTimeout(bodyScrollTimer.current)
     bodyScrollTimer.current = window.setTimeout(() => {
@@ -212,7 +212,33 @@ export function Reader({
   const [previewBusy, setPreviewBusy] = useState(false)
   const [previewError, setPreviewError] = useState<string | null>(null)
 
-  // 订阅主进程的附件下载状态/进度：chips 与下载浮层、附件管理页共用同一套状态
+  // 只保留当前邮件附件的下载状态：自动预取会为别的邮件不断推事件，全记下来会让
+  // transfers / downloadProgress 只增不减（2026-12-07）
+  const attachmentIds = useMemo(() => {
+    const ids = new Set<string>()
+    for (const attachment of message?.attachments ?? []) {
+      if (attachment.id) ids.add(attachment.id)
+    }
+    return ids
+  }, [message])
+  const attachmentIdsRef = useRef(attachmentIds)
+  attachmentIdsRef.current = attachmentIds
+  useEffect(() => {
+    const keep = attachmentIdsRef.current
+    const prune = <T,>(current: Record<string, T>): Record<string, T> => {
+      const next: Record<string, T> = {}
+      let changed = false
+      for (const [id, value] of Object.entries(current)) {
+        if (keep.has(id)) next[id] = value
+        else changed = true
+      }
+      return changed ? next : current
+    }
+    setTransfers((current) => prune(current))
+    setDownloadProgress((current) => prune(current))
+  }, [message?.id])
+
+  // 订阅主进程的附件下载状态/进度：chips 与附件管理页共用同一套状态
   useEffect(() => {
     const clearProgress = (attachmentId: string) =>
       setDownloadProgress((current) => {
@@ -222,6 +248,7 @@ export function Reader({
         return next
       })
     const offState = mail.attachments.onState((event) => {
+      if (!attachmentIdsRef.current.has(event.attachmentId)) return
       setTransfers((current) => ({
         ...current,
         [event.attachmentId]: { status: event.status, source: event.source, error: event.error }
@@ -231,6 +258,7 @@ export function Reader({
       }
     })
     const offProgress = mail.attachments.onProgress(({ attachmentId, loaded, total }) => {
+      if (!attachmentIdsRef.current.has(attachmentId)) return
       const percent = total && total > 0 ? Math.min(100, Math.round((loaded / total) * 100)) : null
       if (percent === null) return
       setDownloadProgress((current) => ({ ...current, [attachmentId]: percent }))
@@ -239,6 +267,7 @@ export function Reader({
       setTransfers((current) => {
         const next = { ...current }
         for (const task of tasks) {
+          if (!attachmentIdsRef.current.has(task.attachmentId)) continue
           if (task.status === "downloading" || task.status === "prefetching") {
             next[task.attachmentId] = {
               status: task.status as "downloading" | "prefetching",
@@ -452,7 +481,7 @@ export function Reader({
                         <button
                           aria-label={message.starred ? "取消置顶" : "置顶"}
                           aria-pressed={message.starred}
-                          onClick={onToggleStar}
+                          onClick={() => onToggleStar(message.id)}
                           className={cn(
                             "flex size-7 items-center justify-center rounded-mac-control transition-colors hover:bg-mac-fill-secondary",
                             message.starred ? "text-mac-accent" : "text-mac-label-secondary hover:text-mac-label"
@@ -467,7 +496,7 @@ export function Reader({
                       <Tip label="标记未读 (U)">
                         <button
                           aria-label="标记未读"
-                          onClick={onToggleUnread}
+                          onClick={() => onToggleUnread(message.id)}
                           className="flex size-7 items-center justify-center rounded-mac-control text-mac-label-secondary transition-colors hover:bg-mac-fill-secondary hover:text-mac-label"
                         >
                           {message.unread ? <Envelope className="size-4" /> : <EnvelopeOpen className="size-4" />}
@@ -521,10 +550,16 @@ export function Reader({
                             )}
                           </DropdownMenuItem>
                           {onRequestTransfer ? (
-                            <DropdownMenuItem onSelect={() => onRequestTransfer("move")}>
-                              <FolderSimple className="size-3.5" />
-                              移动到文件夹…
-                            </DropdownMenuItem>
+                            <>
+                              <DropdownMenuItem onSelect={() => onRequestTransfer("move", [message.id])}>
+                                <FolderSimple className="size-3.5" />
+                                移动到文件夹…
+                              </DropdownMenuItem>
+                              <DropdownMenuItem onSelect={() => onRequestTransfer("copy", [message.id])}>
+                                <Copy className="size-3.5" />
+                                复制到文件夹…
+                              </DropdownMenuItem>
+                            </>
                           ) : null}
                           <DropdownMenuSub>
                             <DropdownMenuSubTrigger>
@@ -548,7 +583,7 @@ export function Reader({
                                 .map((folder) => (
                                   <Fragment key={folder.id}>
                                     {folder.dividerBefore ? <DropdownMenuSeparator /> : null}
-                                    <DropdownMenuItem onSelect={() => onMove(folder.id)}>
+                                    <DropdownMenuItem onSelect={() => onMove(message.id, folder.id)}>
                                       {folder.label}
                                     </DropdownMenuItem>
                                   </Fragment>
@@ -563,7 +598,7 @@ export function Reader({
                                   {moveTargets
                                     .filter((folder) => folder.local)
                                     .map((folder) => (
-                                      <DropdownMenuItem key={folder.id} onSelect={() => onMove(folder.id)}>
+                                      <DropdownMenuItem key={folder.id} onSelect={() => onMove(message.id, folder.id)}>
                                         {folder.label}
                                       </DropdownMenuItem>
                                     ))}
@@ -572,7 +607,7 @@ export function Reader({
                             </DropdownMenuSubContent>
                           </DropdownMenuSub>
                           <DropdownMenuSeparator />
-                          <DropdownMenuItem onSelect={onDelete} className="text-destructive">
+                          <DropdownMenuItem onSelect={() => onDelete(message.id)} className="text-destructive">
                             <Trash className="size-3.5" />
                             {permanentDelete ? "永久删除" : "移到已删除"}
                           </DropdownMenuItem>
@@ -725,14 +760,14 @@ export function Reader({
         </ContextMenuTrigger>
         <MessageContextMenu
           message={message}
-          onRequestTransfer={onRequestTransfer}
+          onRequestTransfer={(mode) => onRequestTransfer?.(mode, [message.id])}
           junkFolderId={junkFolderId}
           permanentDelete={permanentDelete}
           onSetRead={onSetRead}
           onMarkAllRead={onMarkAllRead}
-          onToggleStar={() => onToggleStar()}
-          onMove={(_id, folderId) => onMove(folderId)}
-          onDelete={() => onDelete()}
+          onToggleStar={() => onToggleStar(message.id)}
+          onMove={onMove}
+          onDelete={() => onDelete(message.id)}
           onRestore={onRestore}
         />
       </ContextMenu>

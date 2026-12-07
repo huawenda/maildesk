@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react"
+import { startTransition, useCallback, useState } from "react"
 import type { Message } from "@/lib/message"
 
 /**
@@ -27,7 +27,8 @@ export function useDocumentTabs() {
         ? current
         : [...current, { kind: "mail", message }]
     )
-    setActiveId(message.id)
+    // 切页签必须是 Transition，否则 View Transition 不会触发（2026-12-07）
+    startTransition(() => setActiveId(message.id))
   }, [])
 
   /** 附件管理页签是单例：已打开时只激活，不重复追加。 */
@@ -35,7 +36,7 @@ export function useDocumentTabs() {
     setTabs((current) =>
       current.some((tab) => tab.kind === "attachments") ? current : [...current, { kind: "attachments" }]
     )
-    setActiveId(ATTACHMENTS_TAB_ID)
+    startTransition(() => setActiveId(ATTACHMENTS_TAB_ID))
   }, [])
 
   /**
@@ -53,13 +54,15 @@ export function useDocumentTabs() {
       const next = remaining.length
         ? tabIdOf(remaining[Math.min(index, remaining.length - 1)])
         : "folder"
-      setActiveId(next)
+      startTransition(() => setActiveId(next))
       return next
     },
     [tabs, activeId]
   )
 
-  const activate = useCallback((id: string) => setActiveId(id), [])
+  const activate = useCallback((id: string) => {
+    startTransition(() => setActiveId(id))
+  }, [])
 
   /** 删除/移动后清掉对应的邮件页签；当前页签被清掉就回到文件夹页签。 */
   const remove = useCallback((ids: Set<string> | string[]) => {
@@ -73,12 +76,14 @@ export function useDocumentTabs() {
     )
   }, [])
 
-  const reset = useCallback(() => setActiveId("folder"), [])
+  const reset = useCallback(() => {
+    startTransition(() => setActiveId("folder"))
+  }, [])
 
   /** 关闭所有页签（邮件 + 附件管理），只留第一个文件夹页签。 */
   const closeAll = useCallback(() => {
     setTabs([])
-    setActiveId("folder")
+    startTransition(() => setActiveId("folder"))
   }, [])
 
   return {

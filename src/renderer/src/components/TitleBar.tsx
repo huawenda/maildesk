@@ -1,4 +1,4 @@
-import { createContext, useEffect, useState, type ReactNode } from "react"
+import { createContext, useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
 import { SidebarSimple, Rows, ListDashes, ArrowsClockwise, Warning, Moon, Sun } from "@phosphor-icons/react"
 import type { Density } from "@/App"
 import type { Account, ThemeName } from "@shared/types"
@@ -91,7 +91,7 @@ interface TitleBarProps {
   /** 侧栏收起时，把同步/错误状态放到标题栏，避免进度完全不可见 */
   syncing?: boolean
   syncError?: boolean
-  syncHint?: string
+  syncHint?: ReactNode
   onOpenSyncStatus?: () => void
   /** 文档页签：合并进标题栏时由 App 传入 */
   tabsSlot?: ReactNode
@@ -132,13 +132,18 @@ export function TitleBar({
   // 标题栏里任何浮层（☰ 账户、搜索范围）开着时，整条标题栏临时退出拖动区：
   // 拖动区上的按下被系统拿去拖窗口，页面收不到 pointerdown，浮层就点标题栏关不掉（用户实测）。
   const [openLayer, setOpenLayer] = useState<string | null>(null)
-  const layerOnOpenChange = (id: string) => (open: boolean) =>
-    setOpenLayer((current) => (open ? id : current === id ? null : current))
+  // 这个值会通过 context 分发给 DocumentTabs：必须是稳定引用，否则每次渲染都让消费方重渲染
+  const layerOnOpenChange = useCallback(
+    (id: string) => (open: boolean) =>
+      setOpenLayer((current) => (open ? id : current === id ? null : current)),
+    []
+  )
+  const tabsOverlayChange = useMemo(() => layerOnOpenChange("tabs"), [layerOnOpenChange])
 
   useEffect(() => mail.app.onMaximizeChange(setMaximized), [])
 
   return (
-    <TitleBarOverlayContext.Provider value={layerOnOpenChange("tabs")}>
+    <TitleBarOverlayContext.Provider value={tabsOverlayChange}>
     <div
       className={cn(
         "relative flex h-10 min-w-0 shrink-0 overflow-hidden",

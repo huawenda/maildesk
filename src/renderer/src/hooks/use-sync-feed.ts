@@ -1,19 +1,7 @@
 import { useEffect, useRef, useState } from "react"
-import type { SyncEvent, SyncState } from "@shared/types"
-import type { SyncEventLogEntry } from "@/components/SyncStatusDialog"
+import type { SyncState } from "@shared/types"
+import { clearSyncLog, pushSyncLog } from "@/lib/sync-log"
 import { mail } from "@/lib/ipc"
-
-/** 时间线里的同类进度可以合并成一行（只保留最新的值）。 */
-function sameProgress(a: SyncEvent, b: SyncEvent): boolean {
-  if (a.type === "progress" && b.type === "progress") {
-    return a.folder === b.folder && a.accountId === b.accountId
-  }
-  if (a.type === "bodies" && b.type === "bodies") return a.accountId === b.accountId
-  if (a.type === "backfill" && b.type === "backfill") {
-    return a.folderId === b.folderId && a.accountId === b.accountId
-  }
-  return false
-}
 
 export interface SyncFeedHandlers {
   /** 文件夹清单变了：侧栏/列表的文件夹级数据要重拉。 */
@@ -38,9 +26,6 @@ export function useSyncFeed({ live, ...handlers }: SyncFeedHandlers & { live: bo
   const [progress, setProgress] = useState<{ folder: string; fetched: number; total: number } | null>(null)
   const [bodies, setBodies] = useState<{ done: number; total: number } | null>(null)
   const [backfill, setBackfill] = useState<{ done: number; total: number } | null>(null)
-  const [log, setLog] = useState<SyncEventLogEntry[]>([])
-  // 只为了让「已同步 · N 分钟前」随时间自己走，不参与业务逻辑
-  const [clock, setClock] = useState(0)
 
   const handlersRef = useRef(handlers)
   handlersRef.current = handlers
@@ -56,33 +41,12 @@ export function useSyncFeed({ live, ...handlers }: SyncFeedHandlers & { live: bo
       setProgress(null)
       setBodies(null)
       setBackfill(null)
-      setLog([])
+      clearSyncLog()
       return
     }
     const off = mail.sync.onEvent((event) => {
-      setLog((entries) => {
-        // 0 / N 的开始进度没有信息量，不进时间线
-        if (event.type === "progress" && event.fetched === 0) return entries
-        const last = entries[entries.length - 1]
-        // 同一状态连续重复（例如逐个文件夹「正在打开」）不刷屏
-        if (
-          event.type === "state" &&
-          last?.event.type === "state" &&
-          last.event.status.state === event.status.state &&
-          last.event.status.folder === event.status.folder &&
-          last.event.status.error === event.status.error
-        ) {
-          return entries
-        }
-        const entry = { at: Date.now(), event }
-        // 同类进度只保留最新一条：进度每 50 封发一次，全部记下来会刷屏
-        if (last && sameProgress(last.event, event)) {
-          const next = entries.slice(0, -1)
-          next.push(entry)
-          return next
-        }
-        return entries.length >= 200 ? [...entries.slice(1), entry] : [...entries, entry]
-      })
+      // 时间线走模块级 store：只有同步状态弹窗订阅，不再拖累 App 重渲染
+      pushSyncLog(event)
       if (event.type === "state") {
         setState(event.status.state)
         setError(event.status.error)
@@ -136,18 +100,6 @@ export function useSyncFeed({ live, ...handlers }: SyncFeedHandlers & { live: bo
     return off
   }, [live])
 
-  useEffect(() => {
-    const timer = window.setInterval(() => setClock((value) => value + 1), 30_000)
-    return () => window.clearInterval(timer)
-  }, [])
-
-  // 连接/下载期间每秒刷新一次耗时，用户能确认「还在动」而不是卡住
-  useEffect(() => {
-    if (!startedAt) return
-    const timer = window.setInterval(() => setClock((value) => value + 1), 1_000)
-    return () => window.clearInterval(timer)
-  }, [startedAt])
-
   return {
     state,
     error,
@@ -156,8 +108,6 @@ export function useSyncFeed({ live, ...handlers }: SyncFeedHandlers & { live: bo
     progress,
     bodies,
     backfill,
-    log,
-    clock,
     setState,
     setLastSyncAt
   }

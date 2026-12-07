@@ -1,22 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { CopySimple, FolderOpen, ArrowsClockwise } from "@phosphor-icons/react"
-import type { AccountSyncSnapshot, SyncEvent, SyncOverview, SyncState } from "@shared/types"
+import type { AccountSyncSnapshot, SyncOverview, SyncState } from "@shared/types"
 import { OverlayScrollbar } from "@/components/OverlayScrollbar"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { ipcErrorMessage, mail } from "@/lib/ipc"
+import { getSyncLog, subscribeSyncLog, type SyncEventLogEntry } from "@/lib/sync-log"
 import { cn } from "@/lib/utils"
-
-export interface SyncEventLogEntry {
-  at: number
-  event: SyncEvent
-}
 
 interface SyncStatusDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
-  /** App 订阅到的同步事件（带接收时间，只保留最近 200 条） */
-  events: SyncEventLogEntry[]
   /** 文件夹路径 → 侧栏展示名（沿用侧栏的分组/命名口径） */
   folderLabel: (path: string) => string
 }
@@ -406,7 +400,9 @@ function EventRow({
   )
 }
 
-export function SyncStatusDialog({ open, onOpenChange, events, folderLabel }: SyncStatusDialogProps) {
+export function SyncStatusDialog({ open, onOpenChange, folderLabel }: SyncStatusDialogProps) {
+  // 时间线来自模块级 store：订阅只发生在弹窗内部，App 不再因每条同步事件重渲染
+  const events = useSyncExternalStore(subscribeSyncLog, getSyncLog)
   const [overview, setOverview] = useState<SyncOverview | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [logPath, setLogPath] = useState("")

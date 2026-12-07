@@ -1284,14 +1284,17 @@ export class SyncEngine {
 
   /** 正文已在库里但摘要为空的记录，本地补一次（老数据无需联网）。 */
   private repairSnippets(): void {
-    for (let round = 0; round < 20; round += 1) {
-      const rows = messagesMissingSnippet(500)
+    // 每批只取 50 封：一次捞 500 封会把整段 HTML 正文同时读进内存，老数据首启时
+    // 峰值能到几百 MB；批小一点、多跑几轮，结果完全一样（2026-12-07）
+    const batch = 50
+    for (let round = 0; round < 200; round += 1) {
+      const rows = messagesMissingSnippet(batch)
       if (rows.length === 0) return
       for (const row of rows) {
         const snippet = toSnippet(row.bodyText || row.bodyHtml || "")
         setSnippet(row.id, snippet || " ")
       }
-      if (rows.length < 500) return
+      if (rows.length < batch) return
     }
   }
 

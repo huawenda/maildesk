@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react"
+import { Fragment, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react"
 import { Pulse, Archive, Broom, CaretDown, CaretRight, ClockCounterClockwise, EnvelopeOpen, EnvelopeSimple, HardDrives, Hash, NotePencil, Folder, Folders, PencilSimple, Tray, ArrowsClockwise, Paperclip, PaperPlaneTilt, Plus, Gear, ShieldWarning, Trash } from "@phosphor-icons/react"
 import { OverlayScrollbar } from "@/components/OverlayScrollbar"
 import type { Folder as FolderRow } from "@shared/types"
@@ -71,7 +71,8 @@ interface SidebarProps {
   onEmptyLocalTrash?: (folderId: string) => void
   showLabels: boolean
   syncing: boolean
-  syncLabel: string
+  /** 同步状态文案：由 SyncStatusLabel 组件自己走时，所以传的是节点而不是字符串 */
+  syncLabel: ReactNode
   /** 同步处于 error：侧栏那行用危险色，且 title 给完整错误 */
   syncFailed?: boolean
   onSync: () => void

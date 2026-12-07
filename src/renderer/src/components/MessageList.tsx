@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type Ref } from "react"
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref } from "react"
 import { useVirtualizer } from "@tanstack/react-virtual"
 import {
   ArrowsDownUp,
@@ -197,7 +197,8 @@ interface MessageListProps {
   noAccounts?: boolean
   /** 正在连接/下载：首屏没有邮件时显示同步进度，而不是「这个文件夹还是空的」 */
   syncing?: boolean
-  syncHint?: string
+  /** 同步状态文案（SyncStatusLabel 节点，自己走时） */
+  syncHint?: ReactNode
   loading: boolean
   /** 列表宽度（px），由标题栏下方的分隔线拖拽控制，范围 320–520 */
   width: number
@@ -661,10 +662,6 @@ export function MessageList({
         </div>
       ) : null}
 
-      {/* 标准视图：列表顶部留 6px，避免第一个组头贴住上方横线（2026-11-27）。
-          放在滚动容器外面，不动虚拟滚动的坐标系与吸顶锚点。 */}
-      {compact ? null : <div className="h-1.5 shrink-0" aria-hidden />}
-
       {/* 搜索状态条：把「搜索中 / 找到多少 / 范围 / 截断」说清楚（2026-12-03） */}
       {searching ? (
         <div
@@ -744,6 +741,11 @@ export function MessageList({
           </div>
         </div>
       ) : null}
+
+      {/* 标准视图：列表顶部留 6px，避免第一个组头贴住上方横线（2026-11-27）。
+          必须紧挨滚动容器、排在多选条与搜索条之后：否则多选条弹出时组头会直接贴住它的下边框
+          （2026-12-07 用户反馈「工具条与组头挤压」）。放在滚动容器外面，不动虚拟滚动的坐标系与吸顶锚点。 */}
+      {compact ? null : <div className="h-1.5 shrink-0" aria-hidden />}
 
       <div
         ref={scrollRef}
@@ -1537,7 +1539,7 @@ function EmptyList({
   searching: boolean
   noAccounts: boolean
   syncing?: boolean
-  syncHint?: string
+  syncHint?: ReactNode
 }) {
   if (syncing && !searching) {
     return (

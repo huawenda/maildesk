@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react"
+import { startTransition, useCallback, useEffect, useState } from "react"
 import type { SearchScope } from "@/components/TitleBarSearch"
 import { mail } from "@/lib/ipc"
 import { summaryToMessage } from "@/lib/live"
@@ -60,9 +60,12 @@ export function useSearch({ live, items }: { live: boolean; items: Message[] }) 
       }
       const needle = keyword.toLowerCase()
       const matched = items.filter((message) => fields[scope](message).join(" ").toLowerCase().includes(needle))
-      setResults(matched)
-      setTotal(matched.length)
-      setSearching(false)
+      // 结果可能上千行：交给 transition，输入框保持即时响应
+      startTransition(() => {
+        setResults(matched)
+        setTotal(matched.length)
+        setSearching(false)
+      })
       return
     }
     let cancelled = false
@@ -76,9 +79,12 @@ export function useSearch({ live, items }: { live: boolean; items: Message[] }) 
       Promise.all([mail.search.query(keyword, { limit: expanded ? 5000 : 200, scope }), countPromise])
         .then(([result, count]) => {
           if (!cancelled) {
-            setResults(result.map(summaryToMessage))
-            setTotal(count)
-            setSearching(false)
+            // 同上：结果落地是过渡更新，「搜索中…」的状态条可以等这一帧结束
+            startTransition(() => {
+              setResults(result.map(summaryToMessage))
+              setTotal(count)
+              setSearching(false)
+            })
           }
         })
         .catch(() => {
@@ -95,6 +101,8 @@ export function useSearch({ live, items }: { live: boolean; items: Message[] }) 
   const focus = useCallback(() => setFocusToken((token) => token + 1), [])
   /** Esc / 切文件夹：清空关键词，回到原来的列表。 */
   const clear = useCallback(() => setQuery(""), [])
+  /** 「显示全部」：被 MessageList（memo）当 prop 用，必须是稳定引用 */
+  const expand = useCallback(() => setExpanded(true), [])
 
   return {
     query,
@@ -105,7 +113,7 @@ export function useSearch({ live, items }: { live: boolean; items: Message[] }) 
     active,
     searching,
     expanded,
-    expand: () => setExpanded(true),
+    expand,
     focusToken,
     setQuery,
     setScope,

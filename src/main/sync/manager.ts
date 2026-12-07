@@ -180,7 +180,7 @@ function emitDownloadsThrottled(): void {
   downloadsEmitTimer.unref?.()
 }
 
-/** 统一状态 → 下载管理器记录：自动预取只保留进行中，手动下载保留历史。 */
+/** 统一状态 → 下载管理器记录：只保留进行中的任务（完成/失败即移除）。 */
 function recordTransferState(event: AttachmentStateEvent): void {
   const now = Date.now()
   if (event.status === "prefetching" || event.status === "downloading") {
@@ -214,24 +214,9 @@ function recordTransferState(event: AttachmentStateEvent): void {
     })
     return
   }
-  // 自动预取的完成/失败不进「下载历史」，只用于把进行中条目移出浮层
-  if (event.source === "prefetch") {
-    downloads.delete(event.attachmentId)
-    return
-  }
-  const task = downloads.get(event.attachmentId)
-  if (!task) return
-  task.finishedAt = now
-  if (event.status === "cached") {
-    task.status = "done"
-    task.path = event.path ?? task.path
-    task.error = undefined
-  } else if (event.status === "error") {
-    task.status = "error"
-    task.error = event.error
-  } else {
-    task.status = "canceled"
-  }
+  // 完成 / 失败 / 取消都不再保留历史：标题栏下载浮层下线后没有消费者，
+  // 附件是否已缓存以库里的 cached_at 为准；留着只会让 downloads 在长会话里无限增长（2026-12-07）
+  downloads.delete(event.attachmentId)
 }
 
 function recordTransferProgress(progress: AttachmentProgress): void {
@@ -243,7 +228,7 @@ function recordTransferProgress(progress: AttachmentProgress): void {
   emitDownloadsThrottled()
 }
 
-/** 下载中的排前面，其余只保留最近 20 条**手动**下载记录（自动预取不刷历史）。 */
+/** 下载中的任务（浮层下线后不再保留历史，只返回进行中的条目）。 */
 export function listAttachmentDownloads(): DownloadTask[] {
   const all = [...downloads.values()]
   const active = all.filter((task) => task.status === "downloading" || task.status === "prefetching")

@@ -1,25 +1,21 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { memo, lazy, Suspense, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, ViewTransition } from "react"
 import type { Account, Folder } from "@shared/types"
 import { AccountDialog } from "@/components/AccountDialog"
 import { MessageList } from "@/components/MessageList"
 import { Notice } from "@/components/Notice"
 import { Reader } from "@/components/Reader"
 import { FolderPickerDialog } from "@/components/FolderPickerDialog"
-import { SettingsDialog } from "@/components/SettingsDialog"
 import { EmptyFolderDialog, type EmptyFolderTarget } from "@/components/EmptyFolderDialog"
 import { PurgeDialog, type PurgeTarget } from "@/components/PurgeDialog"
 import { DeleteAccountDialog } from "@/components/DeleteAccountDialog"
-import { MailboxManageDialog } from "@/components/MailboxManageDialog"
-import { ArchiveDialog } from "@/components/ArchiveDialog"
 import { TransferDialog } from "@/components/TransferDialog"
 import { NewFolderDialog } from "@/components/NewFolderDialog"
 import { LocalFolderDialog, type LocalFolderAction } from "@/components/LocalFolderDialog"
-import { SyncStatusDialog } from "@/components/SyncStatusDialog"
-import { ShortcutDialog } from "@/components/ShortcutDialog"
+import { SyncStatusLabel } from "@/components/SyncStatusLabel"
 import { DocumentTabs } from "@/components/DocumentTabs"
-import { AttachmentsPage } from "@/components/AttachmentsPage"
 import { Sidebar } from "@/components/Sidebar"
 import { TitleBar } from "@/components/TitleBar"
+import { Deferred } from "@/components/Deferred"
 import { useHotkeys } from "@/lib/hotkeys"
 import { useSidebarPeek } from "@/hooks/use-sidebar-peek"
 import { useListWidth } from "@/hooks/use-list-width"
@@ -49,13 +45,32 @@ const DEMO_NAV: NavFolder[] = demoFolders.map((folder) => ({
 /** 侧栏宽度：白卡左边距、gap 宽度、面板宽度都用它 */
 const SIDEBAR_WIDTH = 220
 
-const timeAgo = (timestamp: number): string => {
-  const minutes = Math.max(0, Math.round((Date.now() - timestamp) / 60_000))
-  if (minutes < 1) return "刚刚"
-  if (minutes < 60) return `${minutes} 分钟前`
-  const hours = Math.round(minutes / 60)
-  return hours < 24 ? `${hours} 小时前` : `${Math.round(hours / 24)} 天前`
-}
+/** 阅读器只在真正的输入变化时重渲染：App 每次状态更新（未读计数、同步事件、选中变化…）
+ *  不再顺手把阅读器连同正文 iframe 一起重跑一遍（2026-12-07） */
+const MemoReader = memo(Reader)
+
+// 低频弹窗按需加载：首屏不再为它们付解析成本，第一次打开时才拉 chunk（2026-12-07）
+const SettingsDialog = lazy(() =>
+  import("@/components/SettingsDialog").then((module) => ({ default: module.SettingsDialog }))
+)
+const SyncStatusDialog = lazy(() =>
+  import("@/components/SyncStatusDialog").then((module) => ({ default: module.SyncStatusDialog }))
+)
+const ArchiveDialog = lazy(() =>
+  import("@/components/ArchiveDialog").then((module) => ({ default: module.ArchiveDialog }))
+)
+const MailboxManageDialog = lazy(() =>
+  import("@/components/MailboxManageDialog").then((module) => ({ default: module.MailboxManageDialog }))
+)
+const ShortcutDialog = lazy(() =>
+  import("@/components/ShortcutDialog").then((module) => ({ default: module.ShortcutDialog }))
+)
+// 附件管理页只有开了页签才用，同样拆出去；首次打开会先按空内容挂载，chunk 到位后再渲染
+const AttachmentsPage = lazy(() =>
+  import("@/components/AttachmentsPage").then((module) => ({ default: module.AttachmentsPage }))
+)
+/** 邮件列表只在数据/布局变化时重渲染：App 的其它状态（弹窗、页签、同步事件）不再带它一起跑 */
+const MemoMessageList = memo(MessageList)
 
 
 export default function App() {
@@ -200,8 +215,6 @@ export default function App() {
     progress: syncProgress,
     bodies: bodyProgress,
     backfill,
-    log: syncEventLog,
-    clock,
     setState: setSyncState,
     setLastSyncAt
   } = useSyncFeed({
@@ -268,9 +281,12 @@ export default function App() {
     const cacheKey = `${activeAccountId ?? ""}|${folderId}`
     const cached = folderCacheRef.current.get(cacheKey)
     if (cached) {
-      // 切回看过的文件夹：先用缓存渲染，不闪骨架屏
-      setItems(cached)
-      setLoading(false)
+      // 切回看过的文件夹：先用缓存渲染，不闪骨架屏。
+      // 整箱几百到上万行，交给 transition：输入框、页签这些紧急更新不必排在列表渲染后面
+      startTransition(() => {
+        setItems(cached)
+        setLoading(false)
+      })
     } else {
       setLoading(true)
     }
@@ -287,8 +303,11 @@ export default function App() {
           if (oldest === undefined) break
           folderCacheRef.current.delete(oldest)
         }
-        setItems(next)
-        setLoading(false)
+        // 列表落地同样走 transition（与缓存路径同口径）
+        startTransition(() => {
+          setItems(next)
+          setLoading(false)
+        })
       })
       .catch(() => {
         if (!cancelled) setLoading(false)
@@ -1203,34 +1222,33 @@ export default function App() {
     !anyDialogOpen
   )
 
-  // clock 每 30s 自增一次，触发重渲染让相对时间跟着走
-  void clock
+  // 同步状态文案自己走时（SyncStatusLabel 内部定时器），App 不再为「N 分钟前」整棵树重渲染
   const syncing = syncState === "connecting" || syncState === "selecting" || syncState === "fetching"
-  const folderLabelOfPath = (path: string) => {
-    const folder = liveFolders.find((item) => item.path === path)
-    return (folder && navList.find((item) => item.id === folder.id)?.label) || path
-  }
-  const elapsed = syncStartedAt ? Math.max(0, Math.round((Date.now() - syncStartedAt) / 1000)) : 0
-  // 没有账户时先判 live：账户删光后 lastSyncAt 可能还是上一轮的值，不能显示「已同步」
-  const syncLabel = !live
-    ? "尚未连接账户"
-    : syncing
-      ? syncState === "connecting"
-        ? `正在连接服务器…（${elapsed}s）`
-        : syncState === "selecting"
-          ? `正在打开${syncProgress ? " " + folderLabelOfPath(syncProgress.folder) : "文件夹"}…`
-          : syncProgress
-            ? `正在下载 ${folderLabelOfPath(syncProgress.folder)} ${syncProgress.fetched} / ${syncProgress.total || "?"}`
-            : `正在下载邮件…（${elapsed}s）`
-      : bodyProgress
-        ? `正在下载正文 ${bodyProgress.done} / ${bodyProgress.total}`
-        : backfill
-          ? `补全历史 ${backfill.done} / ${backfill.total}`
-          : syncState === "error"
-            ? (syncError ?? "同步出错")
-            : lastSyncAt
-              ? `已同步 · ${timeAgo(lastSyncAt)}`
-              : "尚未同步"
+  const folderLabelOfPath = useCallback(
+    (path: string) => {
+      const folder = liveFolders.find((item) => item.path === path)
+      return (folder && navList.find((item) => item.id === folder.id)?.label) || path
+    },
+    [liveFolders, navList]
+  )
+  // 没有账户时先判 live：账户删光后 lastSyncAt 可能还是上一轮的值，不能显示「已同步」。
+  // 这里必须 useMemo：MessageList 是 memo 组件，syncHint 每次新建元素会让它一直重渲染
+  const syncLabel = useMemo(
+    () => (
+      <SyncStatusLabel
+        live={live}
+        state={syncState}
+        error={syncError}
+        startedAt={syncStartedAt}
+        progress={syncProgress}
+        bodies={bodyProgress}
+        backfill={backfill}
+        lastSyncAt={lastSyncAt}
+        folderLabelOf={folderLabelOfPath}
+      />
+    ),
+    [live, syncState, syncError, syncStartedAt, syncProgress, bodyProgress, backfill, lastSyncAt, folderLabelOfPath]
+  )
 
   // 侧栏展开/收起是 200ms 的宽度动画（动的是 gap，不是面板），期间正文宽度每帧都在变：先冻结测量，结束后补量一次
   const sidebarTimer = useRef<number | null>(null)
@@ -1357,8 +1375,41 @@ export default function App() {
       setSettingsOpen(true)
     }
   }
+  // 阅读器（memo）依赖的回调必须引用稳定，否则 memo 形同虚设（2026-12-07）
+  const toggleFitWidth = useCallback(() => setFitWidth((value) => !value), [setFitWidth])
+  const retryBody = useCallback(() => setBodyRetry((tick) => tick + 1), [])
+  const rememberReaderScroll = useCallback((id: string, top: number) => {
+    readerScrollRef.current.set(id, top)
+  }, [])
+  const markUnread = useCallback((id: string) => markRead(id, false), [markRead])
+  // MessageList 是 memo 组件：这几个内联箭头必须换成稳定引用，否则 memo 每次都失效
+  const clearSelection = useCallback(() => setSelectedIds([]), [])
+  const contextSelect = useCallback((id: string) => {
+    setSelectedId(id)
+    setSelectedIds((current) => (current.includes(id) ? current : [id]))
+  }, [])
+  const rememberListScroll = useCallback((top: number) => {
+    listScrollRef.current = top
+  }, [])
+  const deleteManyFromList = useCallback(
+    (ids: string[]) => (inTrash ? requestPurgeMany(ids, "所选邮件") : deleteIds(ids)),
+    [inTrash, requestPurgeMany, deleteIds]
+  )
+  const navigateFromReader = useCallback(
+    (target: Message) => {
+      // 抽屉里跳到别的文件夹的邮件：切箱、清搜索、选中并标已读
+      setFolderId(target.folderId)
+      search.setQuery("")
+      setActiveLabel(null)
+      setSelectedId(target.id)
+      setSelectedIds([target.id])
+      markRead(target.id)
+    },
+    [markRead, search.setQuery]
+  )
+
   const readerFor = (message: Message | null, wideBody = false) => (
-    <Reader
+    <MemoReader
       message={message}
       ownName={selfAccount?.displayName ?? undefined}
       ownEmail={selfAccount?.email}
@@ -1366,34 +1417,24 @@ export default function App() {
       fontSize={fontSize}
       remoteImages={remoteImages}
       fitWidth={fitWidth}
-      onToggleFitWidth={() => setFitWidth(!fitWidth)}
+      onToggleFitWidth={toggleFitWidth}
       bodyState={bodyState}
       bodyError={bodyError}
-      onRetryBody={() => setBodyRetry((tick) => tick + 1)}
+      onRetryBody={retryBody}
       darkBody={isDarkTheme(theme) && darkHtmlBody}
       initialScrollTop={message ? (readerScrollRef.current.get(message.id) ?? 0) : 0}
-      onScrollTopChange={(top) => {
-        if (message) readerScrollRef.current.set(message.id, top)
-      }}
-      onToggleStar={() => message && toggleStar(message.id)}
-      onToggleUnread={() => message && markRead(message.id, false)}
+      onScrollTopChange={rememberReaderScroll}
+      onToggleStar={toggleStar}
+      onToggleUnread={markUnread}
       onSetRead={markRead}
       onMarkAllRead={markAllRead}
       junkFolderId={junkFolderId}
       onRestore={inTrash ? restoreMessage : undefined}
-      onNavigate={(target: Message) => {
-        // 抽屉里跳到别的文件夹的邮件：切箱、清搜索、选中并标已读
-        setFolderId(target.folderId)
-        search.setQuery("")
-        setActiveLabel(null)
-        setSelectedId(target.id)
-        setSelectedIds([target.id])
-        markRead(target.id)
-      }}
+      onNavigate={navigateFromReader}
       moveTargets={moveTargets}
-      onRequestTransfer={(mode) => message && openTransfer(mode, [message.id])}
-      onMove={(targetFolderId) => message && moveMessage(message.id, targetFolderId)}
-      onDelete={() => message && deleteMessage(message.id)}
+      onRequestTransfer={openTransfer}
+      onMove={moveMessage}
+      onDelete={deleteMessage}
       permanentDelete={inTrash === true}
     />
   )
@@ -1592,21 +1633,30 @@ export default function App() {
         >
           {attachmentsMounted ? (
             <div className={cn("flex min-h-0 flex-1 flex-col", !attachmentsActive && "hidden")}>
-              <AttachmentsPage
-                active={attachmentsActive}
-                accounts={accounts}
-                folders={attachmentFolders}
-                query={attachmentQuery}
-                onQueryChange={setAttachmentQuery}
-                onOpenMessage={openMessageById}
-              />
+              <Suspense fallback={null}>
+                <AttachmentsPage
+                  active={attachmentsActive}
+                  accounts={accounts}
+                  folders={attachmentFolders}
+                  query={attachmentQuery}
+                  onQueryChange={setAttachmentQuery}
+                  onOpenMessage={openMessageById}
+                />
+              </Suspense>
             </div>
           ) : null}
-          {attachmentsActive ? null : activeMessage ? (
-            <div className="flex min-h-0 flex-1">{readerFor(activeMessage, true)}</div>
-          ) : (
-            <div className="flex min-h-0 flex-1">
-              <MessageList
+          {attachmentsActive ? null : (
+            <ViewTransition
+              key={tabs.activeId}
+              enter="tab-switch-in"
+              exit="tab-switch-out"
+              default="none"
+            >
+              {activeMessage ? (
+                <div className="flex min-h-0 flex-1">{readerFor(activeMessage, true)}</div>
+              ) : (
+                <div className="flex min-h-0 flex-1">
+              <MemoMessageList
                 folderId={folderId}
                 messages={visible}
                 searching={search.active}
@@ -1623,19 +1673,16 @@ export default function App() {
                 noAccounts={!live}
                 selectedId={selectedId}
                 selectedIds={selectedIds}
-                onClearSelection={() => setSelectedIds([])}
+                onClearSelection={clearSelection}
                 onSelect={select}
                 onOpenTab={openMessageTab}
                 onToggleStar={toggleStar}
-                onContextSelect={(id) => {
-                  setSelectedId(id)
-                  setSelectedIds((current) => (current.includes(id) ? current : [id]))
-                }}
+                onContextSelect={contextSelect}
                 onSetRead={markRead}
                 onMarkAllRead={markAllRead}
                 onSetReadMany={setReadMany}
                 onRequestTransfer={openTransfer}
-                onDeleteMany={inTrash ? (ids) => requestPurgeMany(ids, "所选邮件") : deleteIds}
+                onDeleteMany={deleteManyFromList}
                 onRequestPurge={requestPurgeMany}
                 onMove={moveMessage}
                 onDelete={deleteMessage}
@@ -1651,9 +1698,7 @@ export default function App() {
                 width={listWidth}
                 paneRef={listPaneRef}
                 initialScrollTop={listScrollRef.current}
-                onScrollOffset={(top) => {
-                  listScrollRef.current = top
-                }}
+                onScrollOffset={rememberListScroll}
               />
               {/* 1px 分隔线本身就是拖拽把手：5px 命中区，跨在两栏边界上 */}
               <div
@@ -1674,13 +1719,16 @@ export default function App() {
                 />
               </div>
               {readerFor(selected)}
-            </div>
+                </div>
+              )}
+            </ViewTransition>
           )}
         </div>
       </div>
 
       <Notice message={notice?.message ?? null} tone={notice?.tone} raised={anyDialogOpen} />
 
+      <Deferred open={settingsOpen}>
       <SettingsDialog
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
@@ -1736,6 +1784,7 @@ export default function App() {
         }}
         onOpenShortcuts={() => openFromSettings(() => setShortcutsOpen(true))}
       />
+      </Deferred>
 
       <EmptyFolderDialog
         target={emptyTarget}
@@ -1758,6 +1807,7 @@ export default function App() {
         onConfirm={() => void removeAccount()}
       />
 
+      <Deferred open={mailboxOpen}>
       <MailboxManageDialog
         open={mailboxOpen}
         accountId={activeAccountId}
@@ -1768,7 +1818,9 @@ export default function App() {
         onEmptyFolder={emptyFolderFromManager}
         onEmptyLocalFolder={emptyLocalFolderFromManager}
       />
+      </Deferred>
 
+      <Deferred open={archiveOpen}>
       <ArchiveDialog
         open={archiveOpen}
         accountId={activeAccountId}
@@ -1781,6 +1833,7 @@ export default function App() {
           setUnreadTick((tick) => tick + 1)
         }}
       />
+      </Deferred>
 
       <NewFolderDialog
         open={newLocalFolderOpen}
@@ -1836,14 +1889,17 @@ export default function App() {
         }}
       />
 
+      <Deferred open={syncStatusOpen}>
       <SyncStatusDialog
         open={syncStatusOpen}
         onOpenChange={closeChildDialog(setSyncStatusOpen)}
-        events={syncEventLog}
         folderLabel={folderLabelOfPath}
       />
+      </Deferred>
 
-      <ShortcutDialog open={shortcutsOpen} onOpenChange={closeChildDialog(setShortcutsOpen)} />
+      <Deferred open={shortcutsOpen}>
+        <ShortcutDialog open={shortcutsOpen} onOpenChange={closeChildDialog(setShortcutsOpen)} />
+      </Deferred>
 
       <FolderPickerDialog
         open={folderPickerOpen}

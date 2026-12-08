@@ -2,7 +2,7 @@ use mailparse::{DispositionType, MailHeaderMap, ParsedMail};
 use tauri::AppHandle;
 
 use crate::db::{self, accounts, folders, messages};
-use crate::sync::{connection, mailbox};
+use crate::sync::connection;
 
 /// 整封取回的上限：超过这个尺寸不整封拉（M3 后续改成按 BODYSTRUCTURE 分段）。
 const MAX_RAW_BYTES: i64 = 30 * 1024 * 1024;
@@ -28,9 +28,7 @@ pub fn fetch_body(app: &AppHandle, message_id: &str) -> Result<(), String> {
 
     let target = connection::target_from(&account);
     let mut session = connection::open(&target, &password)?;
-    session
-        .select(mailbox::literal(&folder.path))
-        .map_err(connection::map_imap_error)?;
+    connection::select_folder(&mut session, &folder.path)?;
     let fetches = session
         .uid_fetch(uid.to_string(), "BODY.PEEK[]")
         .map_err(connection::map_imap_error)?;

@@ -31,7 +31,8 @@ pub fn open(app: &AppHandle, conn: &Connection, message_id: &str, attachment_id:
     let meta = attachment_meta(conn, attachment_id)?;
     let path = cached_path(message_id, attachment_id, meta.filename.as_deref());
     if !attachments::cached_file(&path) {
-        return Ok(json!({ "ok": false, "error": "network: 附件尚未缓存，同步后可打开" }));
+        // 未缓存时先回服务器取一次（整封解析后按文件名提取）
+        crate::sync::attachment::download_to_cache(app, message_id, attachment_id)?;
     }
     attachments::touch(&path);
     use tauri_plugin_opener::OpenerExt;
@@ -43,6 +44,7 @@ pub fn open(app: &AppHandle, conn: &Connection, message_id: &str, attachment_id:
 
 /// 图片附件内联预览：只读本地缓存，未缓存时不回 IMAP（M3 再接下载）。
 pub fn preview(
+    app: &AppHandle,
     conn: &Connection,
     message_id: &str,
     attachment_id: &str,
@@ -57,7 +59,9 @@ pub fn preview(
     }
     let path = cached_path(message_id, attachment_id, meta.filename.as_deref());
     if !attachments::cached_file(&path) {
-        return Ok(json!({ "ok": false, "error": "network: 附件尚未缓存" }));
+        if let Err(error) = crate::sync::attachment::download_to_cache(app, message_id, attachment_id) {
+            return Ok(json!({ "ok": false, "error": error }));
+        }
     }
     let bytes = fs::read(&path).map_err(|e| format!("internal: 读取附件失败：{e}"))?;
     if bytes.len() as u64 > PREVIEW_MAX_BYTES {
@@ -140,7 +144,9 @@ pub fn save(
     let filename = attachments::safe_filename(meta.filename.as_deref().unwrap_or("附件"));
     let source = cached_path(message_id, attachment_id, meta.filename.as_deref());
     if !attachments::cached_file(&source) {
-        return Ok(json!({ "saved": false, "error": "network: 附件尚未缓存，同步后可保存" }));
+        if let Err(error) = crate::sync::attachment::download_to_cache(app, message_id, attachment_id) {
+            return Ok(json!({ "saved": false, "error": error }));
+        }
     }
     let default_dir = app.path().download_dir().ok();
     let mut builder = app.dialog().file().set_title("保存附件");
@@ -182,7 +188,9 @@ pub fn save_all(app: &AppHandle, conn: &Connection, message_id: &str) -> Result<
     for item in &detail.attachments {
         let source = cached_path(message_id, &item.id, item.filename.as_deref());
         if !attachments::cached_file(&source) {
-            continue;
+            if crate::sync::attachment::download_to_cache(app, message_id, &item.id).is_err() {
+                continue;
+            }
         }
         let name = attachments::safe_filename(item.filename.as_deref().unwrap_or("附件"));
         let target = unique_path(&dir, &name);

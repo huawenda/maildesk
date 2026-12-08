@@ -16,8 +16,6 @@ struct ListedFolder {
     delimiter: Option<String>,
     no_select: bool,
     role: Option<String>,
-    total_count: Option<i64>,
-    unread_count: Option<i64>,
 }
 
 /// 路径最后一段就是文件夹自己的名字（完整 path 留给树形缩进用）。
@@ -98,29 +96,28 @@ pub fn scan(app: &AppHandle, account_id: &str) -> Result<Value, String> {
 
     let mut listed: Vec<ListedFolder> = Vec::with_capacity(names.len());
     for name in &names {
+        // 排查用：QQ 的「已发送 / 已删除」SELECT 失败时，需要看到 LIST 返回的原始名字与属性
+        #[cfg(debug_assertions)]
+        eprintln!(
+            "[scan] name={:?} attrs={:?} delimiter={:?}",
+            name.name(),
+            name.attributes(),
+            name.delimiter()
+        );
         // 库里的 path 统一存 UTF-8（与 Electron/imapflow 一致），发命令时再编码回 UTF-7
         let path = crate::sync::mailbox::decode(name.name());
         let no_select = name
             .attributes()
             .iter()
             .any(|attribute| matches!(attribute, imap::types::NameAttribute::NoSelect));
-        // \Noselect 容器没有自己的邮件：SELECT/STATUS 都会失败，直接跳过
-        let status = if no_select {
-            None
-        } else {
-            session
-                .status(crate::sync::mailbox::literal(&path), "(MESSAGES UNSEEN)")
-                .ok()
-        };
+        // \Noselect 容器没有自己的邮件：不参与选择与同步。
+        // 这里不再逐个 STATUS：对每个文件夹发命令容易把 imap 会话推到断言崩溃（协议状态错位），
+        // 计数交给同步时的 SELECT 更新。
         listed.push(ListedFolder {
             role: role_of(&path, name.attributes())
                 .or_else(|| role_from_name(&folder_name(&path, name.delimiter()))),
             name: folder_name(&path, name.delimiter()),
             delimiter: name.delimiter().map(str::to_string),
-            total_count: status.as_ref().map(|mailbox| mailbox.exists as i64),
-            unread_count: status
-                .as_ref()
-                .map(|mailbox| mailbox.unseen.unwrap_or(0) as i64),
             no_select,
             path,
         });
@@ -184,13 +181,13 @@ fn persist(
                     .as_ref()
                     .map(|folder| folder.last_synced_uid)
                     .unwrap_or(0),
-                total_count: item
-                    .total_count
-                    .or_else(|| existing.as_ref().map(|folder| folder.total_count))
+                total_count: existing
+                    .as_ref()
+                    .map(|folder| folder.total_count)
                     .unwrap_or(0),
-                unread_count: item
-                    .unread_count
-                    .or_else(|| existing.as_ref().map(|folder| folder.unread_count))
+                unread_count: existing
+                    .as_ref()
+                    .map(|folder| folder.unread_count)
                     .unwrap_or(0),
                 sort_order,
                 backfill_uid: existing.as_ref().and_then(|folder| folder.backfill_uid),

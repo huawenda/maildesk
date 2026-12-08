@@ -97,6 +97,32 @@ pub fn open(target: &Target, password: &str) -> Result<Session<TlsStream<TcpStre
     Ok(session)
 }
 
+/// 选文件夹：QQ 的 LIST 名与实际 SELECT 名不一致（`Sent Messages` → `Sent`），
+/// 失败时按别名重试；其余邮箱第一次就成功。
+pub fn select_folder(
+    session: &mut Session<TlsStream<TcpStream>>,
+    path: &str,
+) -> Result<imap::types::Mailbox, String> {
+    let mut candidates = vec![path.to_string()];
+    if let Some(stripped) = path.strip_suffix(" Messages") {
+        candidates.push(stripped.to_string());
+    }
+    if path == "Deleted Messages" {
+        candidates.push("Trash".to_string());
+        candidates.push("Deleted Items".to_string());
+    }
+    let mut last_error = None;
+    for candidate in &candidates {
+        match session.select(crate::sync::mailbox::literal(candidate)) {
+            Ok(mailbox) => return Ok(mailbox),
+            Err(error) => last_error = Some(error),
+        }
+    }
+    Err(map_imap_error(
+        last_error.expect("至少尝试过一个候选名"),
+    ))
+}
+
 /// 把 imap 库的错误翻成前端认识的 `"<code>: <说明>"`，措辞与 `net/probe.ts` 对齐。
 pub fn map_imap_error(error: imap::Error) -> String {
     let text = error.to_string();

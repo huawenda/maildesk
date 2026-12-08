@@ -99,7 +99,7 @@ impl SyncStatusState {
 /// 桥的唯一入口：前端 `window.mail` 的每个方法都落到这里。
 /// 返回 `Err` 时字符串必须是 `"<code>: <说明>"`，前端 `describeIpcError` 依赖该格式。
 #[tauri::command]
-pub fn ipc_request(app: AppHandle, cmd: String, args: Option<Value>) -> Result<Value, String> {
+pub async fn ipc_request(app: AppHandle, cmd: String, args: Option<Value>) -> Result<Value, String> {
     dispatch(&app, &cmd, args)
 }
 
@@ -498,8 +498,19 @@ fn dispatch(app: &AppHandle, cmd: &str, args: Option<Value>) -> Result<Value, St
             let message_id = require_str(&args, "messageId")?;
             let attachment_id = require_str(&args, "attachmentId")?;
             db::with_db(app, |conn| {
-                attachments_export::preview(conn, &message_id, &attachment_id)
+                attachments_export::preview(app, conn, &message_id, &attachment_id)
             })
+        }
+
+        "attachments:download" => {
+            let message_id = require_str(&args, "messageId")?;
+            let attachment_id = require_str(&args, "attachmentId")?;
+            Ok(
+                match crate::sync::attachment::download_to_cache(app, &message_id, &attachment_id) {
+                    Ok(_) => json!({ "ok": true }),
+                    Err(error) => json!({ "ok": false, "error": error }),
+                },
+            )
         }
 
         "attachments:locate" => {
@@ -569,7 +580,6 @@ fn dispatch(app: &AppHandle, cmd: &str, args: Option<Value>) -> Result<Value, St
         // 下载管理器在 M3 随连接层一起做：先给稳定的空返回，避免界面报错
         "attachments:reveal" | "attachments:cancel" => Ok(json!(false)),
         "attachments:clear-downloads" => Ok(Value::Null),
-        "attachments:download" => Err("internal: 按需下载将在 M3 接入".to_string()),
 
         other => Err(format!("internal: 通道尚未迁移（{other}）")),
     }

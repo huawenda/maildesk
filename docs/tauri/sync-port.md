@@ -145,3 +145,5 @@ loop attempt in 0..5 {
 | 2026-12-08 | M3 连接层落地：`sync/connection.rs` 用 `imap` crate 2.4.1 + native-tls 实现隐式 TLS / 强制 STARTTLS（失败不退回明文）与忽略证书；`net/probe.rs` 复用同一连接函数；`sync/scan.rs` 完成 LIST + STATUS 写库（保留用户 enabled 选择、清理服务器已删文件夹）。QQ 993 实测可完成握手并返回 `auth`（错误密码） |
 | 2026-12-08 | M3 收信落地：`sync/fetch.rs` 按文件夹 SELECT + `UID FETCH (UID FLAGS INTERNALDATE ENVELOPE RFC822.SIZE)` 写库并推进游标，UIDVALIDITY 变化走整箱重拉（保留归档行）；`messages::save_incoming` 事务内 upsert。实测 QQ 一次拉回 282 封。坑：LIST 必须 `""` + `*`；SELECT 裸名不要加引号 |
 | 2026-12-08 | M3 正文与状态：`sync/body.rs` 在本地无正文时 `SELECT` 后 `UID FETCH BODY.PEEK[]`，mailparse 拆 plain/html/附件元数据；`set_parsed_body` 事务写库。`sync:status` 改为 managed state（disconnected/connecting/error/idle + lastSyncAt），同步前后推 `sync:event` 的 state 事件。正文整封上限 30MB，超过暂不拉 |
+| 2026-12-08 | 稳定性与 QQ 兼容：`ipc_request` 改 async，避免同步期间阻塞主线程；扫描去掉逐个 STATUS；SELECT 失败时按别名重试（QQ 的 `Sent Messages` 实际是 `Sent`，`Deleted Messages` 是 `Trash`/`Deleted Items`）。imapflow 不做这层映射，原项目两个箱子一直是空的 |
+| 2026-12-08 | 附件下载落地：`sync/attachment.rs` 整封取回后用 mailparse 按文件名 / Content-ID 提取附件，`.part` 落盘后改名并回写 `cached_at`；`attachments:download` 接通，打开 / 预览 / 保存 / 批量保存未缓存时先补下载。M3 后续再把整封取回换成按 BODYSTRUCTURE 分段（大附件与 30MB 上限） |

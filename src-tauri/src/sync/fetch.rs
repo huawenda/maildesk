@@ -87,9 +87,8 @@ fn sync_folder(
     session: &mut imap::Session<native_tls::TlsStream<std::net::TcpStream>>,
     folder: &folders::Folder,
 ) -> Result<usize, String> {
-    let mailbox = session
-        .select(crate::sync::mailbox::literal(&folder.path))
-        .map_err(connection::map_imap_error)?;
+    // QQ 的 LIST 名与实际 SELECT 名不一致，别名重试统一在 connection::select_folder 里
+    let mailbox = connection::select_folder(session, &folder.path)?;
     let uid_validity = mailbox.uid_validity.map(|value| value as i64);
     let uid_next = mailbox.uid_next.map(|value| value as i64);
 

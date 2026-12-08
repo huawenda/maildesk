@@ -37,7 +37,7 @@ pub fn spawn(app: AppHandle) {
                 }
                 // 每 3 分钟做一次对账（服务器侧删除 / 已读 / 星标对齐到本地）
                 if round % 3 == 0 {
-                    match crate::sync::reconcile::reconcile_inbox(&app) {
+                    match crate::sync::reconcile::reconcile(&app, full) {
                         Ok(result) => {
                             #[cfg(debug_assertions)]
                             eprintln!("[watch] 对账完成：{result}");

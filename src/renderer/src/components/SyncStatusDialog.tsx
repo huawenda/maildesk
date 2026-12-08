@@ -331,7 +331,10 @@ function EventRow({
   switch (event.type) {
     case "state": {
       const folder = event.status.folder ? `（${pathOf(event.status.folder)}）` : ""
-      text = `状态 → ${STATE_LABEL[event.status.state]}${folder}${
+      const progress = event.status.progress
+        ? ` ${event.status.progress.fetched} / ${event.status.progress.total}`
+        : ""
+      text = `状态 → ${STATE_LABEL[event.status.state]}${folder}${progress}${
         event.status.error ? `（${event.status.error}）` : ""
       }`
       tone =

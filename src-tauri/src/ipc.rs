@@ -98,6 +98,8 @@ pub struct ScheduleState {
     pub current_folder: Mutex<Option<String>>,
     /// 最近一次 SELECT 看到的服务端封数（面板「服务端」列，只读快照）。
     pub folder_server_count: Mutex<std::collections::HashMap<String, i64>>,
+    /// 本轮同步开始时刻（每条状态/进度事件都带上，侧栏计时不会跳）。
+    pub sync_started_at: Mutex<Option<i64>>,
 }
 
 impl ScheduleState {
@@ -108,6 +110,7 @@ impl ScheduleState {
             folder_sync_at: Mutex::new(std::collections::HashMap::new()),
             current_folder: Mutex::new(None),
             folder_server_count: Mutex::new(std::collections::HashMap::new()),
+            sync_started_at: Mutex::new(None),
         }
     }
 }

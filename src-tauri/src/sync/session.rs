@@ -30,7 +30,9 @@ pub fn with_session<T>(
         let password = db::with_db(app, |conn| Ok(accounts::read_password(conn, &account.id)))?
             .ok_or_else(|| "auth: 无法读取该账户的密码，请在设置里重新填写一次".to_string())?;
         let target = connection::target_from(&account);
-        guard.insert(account_id.to_string(), connection::open(&target, &password)?);
+        let session = connection::open(&target, &password)?;
+        crate::log::info(format!("[session] {} 建立新连接", account.email));
+        guard.insert(account_id.to_string(), session);
     }
     let session = guard.get_mut(account_id).expect("会话刚建立");
     match f(session) {

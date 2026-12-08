@@ -9,6 +9,12 @@ use crate::sync::connection;
 const SECONDARY_LIMIT: i64 = 200;
 
 /// 同步状态同时写进 managed state（`sync:status` 读）并推 `sync:event` 的 state 事件。
+fn sync_started_at(app: &AppHandle) -> i64 {
+    app.try_state::<crate::ipc::ScheduleState>()
+        .and_then(|state| state.sync_started_at.lock().ok().and_then(|guard| *guard))
+        .unwrap_or_else(messages::now)
+}
+
 fn set_status(app: &AppHandle, status: Value) {
     if let Some(state) = app.try_state::<crate::ipc::SyncStatusState>() {
         let mut guard = state.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -33,6 +39,11 @@ fn run_sync(
     only_inbox: bool,
 ) -> Result<Value, String> {
     let started = messages::now();
+    if let Some(state) = app.try_state::<crate::ipc::ScheduleState>() {
+        if let Ok(mut guard) = state.sync_started_at.lock() {
+            *guard = Some(started);
+        }
+    }
     set_status(app, json!({ "state": "connecting", "startedAt": started }));
 
     let result = sync_accounts(app, account_id, only_inbox);
@@ -100,6 +111,8 @@ fn sync_accounts(
         let mut cursor = 0usize;
         let mut attempts = 0usize;
         let mut account_error: Option<String> = None;
+        // 失败一次的箱子先记下来，整轮跑完后用新连接各重试一次
+        let mut failed_folders: Vec<folders::Folder> = Vec::new();
         // 某个箱子让连接状态错位（QQ 异常响应 / imap 解析失败）时丢弃连接，
         // 从下一个箱子继续，而不是让整轮同步都失败。
         while cursor < folder_list.len() && attempts < 4 {
@@ -116,7 +129,7 @@ fn sync_accounts(
                         }
                         Err(error) => {
                             crate::log::error(format!("[sync] {} 同步失败：{error}", folder.name));
-                            local_errors.push(format!("{}: {error}", folder.name));
+                            failed_folders.push(folder.clone());
                             next += 1;
                             return Err(error);
                         }
@@ -131,6 +144,22 @@ fn sync_accounts(
                 }
                 if cursor == 0 {
                     break;
+                }
+            }
+        }
+        // 失败箱子重试一次（换新连接）：QQ 偶发解析失败通常是瞬时的
+        for folder in failed_folders {
+            match crate::sync::session::with_session(app, &account.id, |session| {
+                sync_folder(app, session, &folder)
+            }) {
+                Ok(count) => {
+                    local_added += count;
+                    local_folders += 1;
+                    crate::log::info(format!("[sync] {} 重试成功", folder.path));
+                }
+                Err(error) => {
+                    crate::log::error(format!("[sync] {} 重试仍失败：{error}", folder.path));
+                    local_errors.push(format!("{}: {error}", folder.name));
                 }
             }
         }
@@ -202,6 +231,12 @@ fn sync_folder(
     folder: &folders::Folder,
 ) -> Result<usize, String> {
     let _current = mark_current(app, &folder.id);
+    let started = sync_started_at(app);
+    // 事件里带上文件夹名，用户能看出正在同步哪一个箱子
+    set_status(
+        app,
+        json!({ "state": "selecting", "startedAt": started, "folder": folder.path }),
+    );
     // QQ 的 LIST 名与实际 SELECT 名不一致，别名重试统一在 connection::select_folder 里
     let mailbox = connection::select_folder(session, &folder.path)?;
     if let Some(state) = app.try_state::<crate::ipc::ScheduleState>() {
@@ -235,6 +270,12 @@ fn sync_folder(
     } else {
         folder.last_synced_uid + 1
     };
+    // 不预估「本轮要下载 N 封」：服务端 UID 有空洞时 uidNext 不等于「最大 UID + 1」，
+    // 算出来的分母会永远是 1（面板上每个箱子都挂一个 0 / 1 的来源）。
+    set_status(
+        app,
+        json!({ "state": "fetching", "startedAt": started, "folder": folder.path }),
+    );
     let range = format!("{start}:*");
     let fetches = session
         .uid_fetch(&range, "(UID FLAGS INTERNALDATE ENVELOPE RFC822.SIZE)")
@@ -276,6 +317,10 @@ fn sync_folder(
             "sync:event",
             &json!({ "type": "messages", "folderId": folder.id, "added": added }),
         );
+        crate::log::info(format!(
+            "[sync] {} 新增 {added} 封（服务端 {} 封）",
+            folder.path, mailbox.exists
+        ));
         // 只有增量收到的收件箱新邮件才弹通知：首次同步 / 回溯 / 正文补齐都不提示
         if !first_sync && folder.role.as_deref() == Some("inbox") {
             notify_new_mail(app, &items);

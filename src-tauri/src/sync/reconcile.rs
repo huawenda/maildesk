@@ -8,9 +8,10 @@ use crate::attachments;
 use crate::db::{self, accounts, folders, messages};
 use crate::sync::connection;
 
-/// 对账：把服务器侧的删除与已读/星标变化对齐到本地（只处理启用的收件箱）。
+/// 对账：把服务器侧的删除与已读/星标变化对齐到本地。
+/// `all_folders = false` 只对收件箱（每 3 分钟）；`true` 时覆盖所有启用文件夹（每 15 分钟）。
 /// 新增邮件仍由轮询的增量 FETCH 负责；这里不拉新内容。
-pub fn reconcile_inbox(app: &AppHandle) -> Result<Value, String> {
+pub fn reconcile(app: &AppHandle, all_folders: bool) -> Result<Value, String> {
     let account_list = db::with_db(app, |conn| accounts::list(conn))?;
     let mut removed = 0usize;
     let mut flags = 0usize;
@@ -18,24 +19,44 @@ pub fn reconcile_inbox(app: &AppHandle) -> Result<Value, String> {
 
     for account in account_list {
         let folder_rows = db::with_db(app, |conn| folders::list(conn, Some(&account.id)))?;
-        let inbox = folder_rows
-            .iter()
-            .find(|folder| folder.enabled && folder.role.as_deref() == Some("inbox"));
-        let Some(inbox) = inbox else {
+        let targets: Vec<folders::Folder> = folder_rows
+            .into_iter()
+            .filter(|folder| {
+                folder.enabled
+                    && !folder.local
+                    && (all_folders || folder.role.as_deref() == Some("inbox"))
+            })
+            .collect();
+        if targets.is_empty() {
             continue;
-        };
+        }
         // 复用常驻连接
         match crate::sync::session::with_session(app, &account.id, |session| {
-            reconcile_folder(app, session, inbox)
+            let mut account_removed = 0usize;
+            let mut account_flags = 0usize;
+            let mut account_folders = 0usize;
+            for folder in &targets {
+                match reconcile_folder(app, session, folder) {
+                    Ok((removed_here, flags_here)) => {
+                        account_removed += removed_here;
+                        account_flags += flags_here;
+                        account_folders += 1;
+                    }
+                    Err(error) => {
+                        // 连接状态可能已错位：丢弃连接，剩下的文件夹下一轮再来
+                        crate::log::warn(format!("[reconcile] {} 失败：{error}", folder.path));
+                        return Err(error);
+                    }
+                }
+            }
+            Ok((account_removed, account_flags, account_folders))
         }) {
-            Ok((removed_here, flags_here)) => {
+            Ok((removed_here, flags_here, done_here)) => {
                 removed += removed_here;
                 flags += flags_here;
-                folders_done += 1;
+                folders_done += done_here;
             }
-            Err(error) => {
-                crate::log::warn(format!("[reconcile] {} 失败：{error}", account.email));
-            }
+            Err(_) => {}
         }
     }
 
@@ -60,22 +81,29 @@ fn reconcile_folder(
     session: &mut imap::Session<native_tls::TlsStream<std::net::TcpStream>>,
     folder: &folders::Folder,
 ) -> Result<(usize, usize), String> {
-    connection::select_folder(session, &folder.path)?;
-    let fetches = session
-        .uid_fetch("1:*", "(UID FLAGS)")
-        .map_err(connection::map_imap_error)?;
-
+    let mailbox = connection::select_folder(session, &folder.path)?;
+    // 用有界范围而不是 1:*：QQ 对 1:* 的 UID 查询偶发返回无法解析的响应
+    let highest = mailbox
+        .uid_next
+        .map(|next| next.saturating_sub(1))
+        .unwrap_or(mailbox.exists)
+        .max(0);
     let mut server: HashMap<i64, (bool, bool)> = HashMap::new();
-    for fetch in fetches.iter() {
-        let Some(uid) = fetch.uid else {
-            continue;
-        };
-        let seen = fetch.flags().iter().any(|flag| matches!(flag, Flag::Seen));
-        let flagged = fetch
-            .flags()
-            .iter()
-            .any(|flag| matches!(flag, Flag::Flagged));
-        server.insert(uid as i64, (seen, flagged));
+    if highest > 0 {
+        let fetches = session
+            .uid_fetch(&format!("1:{highest}"), "(UID FLAGS)")
+            .map_err(connection::map_imap_error)?;
+        for fetch in fetches.iter() {
+            let Some(uid) = fetch.uid else {
+                continue;
+            };
+            let seen = fetch.flags().iter().any(|flag| matches!(flag, Flag::Seen));
+            let flagged = fetch
+                .flags()
+                .iter()
+                .any(|flag| matches!(flag, Flag::Flagged));
+            server.insert(uid as i64, (seen, flagged));
+        }
     }
 
     let local = db::with_db(app, |conn| messages::folder_uid_rows(conn, &folder.id))?;

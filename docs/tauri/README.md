@@ -155,6 +155,7 @@ Tauri 的 dev server 由 `vite.tauri.config.ts` 提供（`npm run dev:tauri`，`
 | 2026-12-09 | M3 IDLE 接通：`sync/idle.rs` 每个 IMAP 账户一条独立连接监听收件箱（每 29 分钟重发 IDLE 保活，断开 15 s 重连），收到 `MailboxChanged` 后去抖 800 ms 触发收件箱增量同步；QQ 不主动推，60 s 轮询继续兜底 |
 | 2026-12-09 | M4 第一批：`tauri-plugin-single-instance` 单实例唤起已有窗口；`window_state.rs` 记忆位置 / 尺寸 / 最大化（600 ms 节流写 `%APPDATA%\maildesk\window-state.json`）；`tray.rs` 托盘图标（编译期嵌入 `resources/tray.png`）+ 菜单「显示主窗口 / 立即同步 / 退出」；关窗默认收进托盘，只有托盘「退出」才结束进程 |
 | 2026-12-09 | M4 第二批：`log.rs` 写 `%APPDATA%\maildesk\logs\main.log`（与 Electron 相同的本地时间格式，超过 5 MB 在启动时轮转为 `main.log.1`），同步失败 / 回溯 / 归档 / IDLE 断开 / 通知失败改走日志；`tauri-plugin-notification` 接通新邮件通知——只有收件箱**增量**收到新邮件时弹「新邮件 · 发件人 · 主题」，首次同步 / 回溯 / 正文补齐不提示 |
+| 2026-12-09 | 同步加固第二轮：对账扩展为「3 分钟收件箱 + 15 分钟全部启用文件夹」，覆盖服务器侧删除与已读/星标对齐；失败箱子整轮结束后用新连接重试一次；连接池建立连接写日志便于排查登录频率 |
 | 2026-12-09 | 同步提速：`sync/session.rs` 每账户常驻连接（轮询 / 正文 / 回溯 / 对账 / 星标共用，不再逐动作登录）；同步后按 UID 列表补回「服务端有、本地缺」的行（修复永久删除后游标越过旧邮件、数量永远对不上的问题）；IDLE 触发同步加 60 秒冷却，消除连接风暴 |
 | 2026-12-09 | 同步面板补全 + 正文链根因修复：`sync:overview` 补齐 `nextPollAt` / `nextReconcileAt`（watcher 每轮写入）、每个文件夹的 `lastSyncAt` / `busy` / `serverCount`（本次会话快照）；正文链改为同文件夹单会话批量取 16 封——原实现逐封登录会被 QQ 限流，导致「缺正文 197 封」一直不降、进度停在 0 / 197 |
 | 2026-12-09 | 修复同步面板与右键菜单：`sync:overview` 由空快照改为真实统计（账户 / 文件夹 / 本地封数 / 未读 / 缺正文），面板不再显示「还没有配置账户」；同步结束状态由 `idle` 改为前端认识的 `idling`（此前时间线显示「状态 → undefined」）；`injected.js` 关闭 WebView2 默认右键菜单（冒泡阶段应用菜单不受影响） |

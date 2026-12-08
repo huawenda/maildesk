@@ -3,7 +3,7 @@ use rusqlite::{params, params_from_iter, Connection, Row};
 use serde::Serialize;
 use uuid::Uuid;
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Folder {
     pub id: String,

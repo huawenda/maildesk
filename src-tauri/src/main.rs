@@ -8,7 +8,9 @@ mod db;
 #[allow(dead_code)]
 mod env;
 mod ipc;
+mod net;
 mod security;
+mod sync;
 
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 

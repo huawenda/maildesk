@@ -142,3 +142,5 @@ loop attempt in 0..5 {
 | 2026-12-08 | 复审：补收尾条件容差（≤4 字节 / `total` 未知不收尾）、凭据沿用 DPAPI 与 `plain` 兜底、修正笔误 |
 | 2026-12-08 | 三轮审：模块映射补 `body-chunks` / `attachment-tail`；行为清单补「文件夹树 15 min 刷新」 |
 | 2026-12-08 | M1 实测修正凭据结论：Electron 45 的 `safeStorage` 已是 App-Bound Encryption（非 DPAPI、绑定 exe），Tauri 无法复用老凭据，升级需重登一次；Rust 保留 `v10` + DPAPI 用于自身写入 |
+| 2026-12-08 | M3 连接层落地：`sync/connection.rs` 用 `imap` crate 2.4.1 + native-tls 实现隐式 TLS / 强制 STARTTLS（失败不退回明文）与忽略证书；`net/probe.rs` 复用同一连接函数；`sync/scan.rs` 完成 LIST + STATUS 写库（保留用户 enabled 选择、清理服务器已删文件夹）。QQ 993 实测可完成握手并返回 `auth`（错误密码） |
+| 2026-12-08 | M3 收信落地：`sync/fetch.rs` 按文件夹 SELECT + `UID FETCH (UID FLAGS INTERNALDATE ENVELOPE RFC822.SIZE)` 写库并推进游标，UIDVALIDITY 变化走整箱重拉（保留归档行）；`messages::save_incoming` 事务内 upsert。实测 QQ 一次拉回 282 封。坑：LIST 必须 `""` + `*`；SELECT 裸名不要加引号 |

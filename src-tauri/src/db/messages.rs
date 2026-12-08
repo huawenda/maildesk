@@ -207,6 +207,147 @@ pub fn get(conn: &Connection, id: &str) -> Result<MessageDetail, String> {
     })
 }
 
+/// 删除文件夹 / UIDVALIDITY 变化前先取 id：附件缓存按 messageId 建目录，要跟着删。
+pub fn ids_in_folder(conn: &Connection, folder_id: &str) -> Result<Vec<String>, String> {
+    let mut stmt = conn
+        .prepare("SELECT id FROM message WHERE folder_id = ?")
+        .map_err(super::db_err)?;
+    let rows = stmt
+        .query_map(params![folder_id], |row| row.get::<_, String>(0))
+        .map_err(super::db_err)?;
+    rows.collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(super::db_err)
+}
+
+/// 同步层交给数据层的原始字段，id / folder_id 由这里补齐。
+pub struct Incoming {
+    pub uid: i64,
+    pub message_id: Option<String>,
+    pub subject: Option<String>,
+    pub from_name: Option<String>,
+    pub from_addr: Option<String>,
+    pub to: Vec<Address>,
+    pub cc: Vec<Address>,
+    pub sent_at: Option<i64>,
+    pub size: Option<i64>,
+    pub is_read: bool,
+    pub is_flagged: bool,
+}
+
+const INSERT_INCOMING: &str =
+    "INSERT INTO message (id, folder_id, uid, message_id, subject, from_name, from_addr, to_json, cc_json, \
+     sent_at, size, is_read, is_flagged, has_html, has_attachments, snippet) \
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, NULL) \
+     ON CONFLICT(folder_id, uid) DO UPDATE SET \
+     message_id = excluded.message_id, subject = excluded.subject, from_name = excluded.from_name, \
+     from_addr = excluded.from_addr, to_json = excluded.to_json, cc_json = excluded.cc_json, \
+     sent_at = excluded.sent_at, size = excluded.size, is_read = excluded.is_read, \
+     is_flagged = excluded.is_flagged";
+
+/// 批量写入一批 UID，返回新增条数（已存在的只更新 flags / 摘要）。
+/// 已落库的正文不会被覆盖，避免重复同步冲掉懒加载内容。
+pub fn save_incoming(
+    conn: &Connection,
+    folder_id: &str,
+    items: &[Incoming],
+) -> Result<usize, String> {
+    if items.is_empty() {
+        return Ok(0);
+    }
+    conn.execute_batch("BEGIN").map_err(super::db_err)?;
+    let result = (|| -> Result<usize, String> {
+        let mut existing = std::collections::HashSet::new();
+        for chunk in items.chunks(200) {
+            let placeholders = chunk.iter().map(|_| "?").collect::<Vec<_>>().join(",");
+            let sql = format!(
+                "SELECT uid FROM message WHERE folder_id = ? AND uid IN ({placeholders})"
+            );
+            let mut values: Vec<SqlValue> = Vec::with_capacity(chunk.len() + 1);
+            values.push(SqlValue::Text(folder_id.to_string()));
+            values.extend(chunk.iter().map(|item| SqlValue::Integer(item.uid)));
+            let mut stmt = conn.prepare(&sql).map_err(super::db_err)?;
+            let rows = stmt
+                .query_map(params_from_iter(values), |row| row.get::<_, i64>(0))
+                .map_err(super::db_err)?;
+            for row in rows {
+                existing.insert(row.map_err(super::db_err)?);
+            }
+        }
+        let mut stmt = conn.prepare(INSERT_INCOMING).map_err(super::db_err)?;
+        for item in items {
+            stmt.execute(params![
+                uuid::Uuid::new_v4().to_string(),
+                folder_id,
+                item.uid,
+                item.message_id,
+                item.subject,
+                item.from_name,
+                item.from_addr,
+                serde_json::to_string(&item.to).unwrap_or_else(|_| "[]".to_string()),
+                serde_json::to_string(&item.cc).unwrap_or_else(|_| "[]".to_string()),
+                item.sent_at,
+                item.size,
+                if item.is_read { 1 } else { 0 },
+                if item.is_flagged { 1 } else { 0 }
+            ])
+            .map_err(super::db_err)?;
+        }
+        Ok(items.iter().filter(|item| !existing.contains(&item.uid)).count())
+    })();
+    match result {
+        Ok(count) => {
+            conn.execute_batch("COMMIT").map_err(super::db_err)?;
+            Ok(count)
+        }
+        Err(error) => {
+            let _ = conn.execute_batch("ROLLBACK");
+            Err(error)
+        }
+    }
+}
+
+/// UIDVALIDITY 变化：服务器 UID 全部失效，整箱重拉。本地归档的行是唯一副本，必须留下，
+/// 但它们原来的 UID 可能与新 UID 撞车 —— 先改成大负数，再清掉非归档行。
+pub fn reset_after_uid_validity(conn: &Connection, folder_id: &str) -> Result<(), String> {
+    conn.execute_batch("BEGIN").map_err(super::db_err)?;
+    let step = (|| -> Result<(), String> {
+        let mut stmt = conn
+            .prepare("SELECT id, rowid FROM message WHERE folder_id = ? AND archived_at IS NOT NULL")
+            .map_err(super::db_err)?;
+        let rows = stmt
+            .query_map(params![folder_id], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+            })
+            .map_err(super::db_err)?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(super::db_err)?;
+        drop(stmt);
+        for (id, rowid) in rows {
+            conn.execute(
+                "UPDATE message SET uid = ? WHERE id = ?",
+                params![-(1_000_000_000 + rowid), id],
+            )
+            .map_err(super::db_err)?;
+        }
+        conn.execute(
+            "DELETE FROM message WHERE folder_id = ? AND archived_at IS NULL",
+            params![folder_id],
+        )
+        .map_err(super::db_err)?;
+        Ok(())
+    })();
+    match step {
+        Ok(()) => {
+            conn.execute_batch("COMMIT").map_err(super::db_err)?;
+            Ok(())
+        }
+        Err(error) => {
+            let _ = conn.execute_batch("ROLLBACK");
+            Err(error)
+        }
+    }
+}
+
 pub fn set_read(conn: &Connection, ids: &[String], read: bool) -> Result<(), String> {
     set_flag(conn, ids, "is_read", read)
 }

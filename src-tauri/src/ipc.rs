@@ -228,6 +228,14 @@ fn dispatch(app: &AppHandle, cmd: &str, args: Option<Value>) -> Result<Value, St
         // ── 账户 ────────────────────────────────────────────────────────────
         "accounts:list" => db::with_db(app, |conn| to_value(accounts::list(conn)?)),
 
+        "accounts:test" => {
+            let input: accounts::AccountInput = parse(
+                &args.ok_or_else(|| "bad-request: 缺少账户参数".to_string())?,
+                "账户",
+            )?;
+            Ok(crate::net::probe::probe(&input))
+        }
+
         "accounts:create" => {
             let input: accounts::AccountInput = parse(
                 &args.ok_or_else(|| "bad-request: 缺少账户参数".to_string())?,
@@ -259,6 +267,11 @@ fn dispatch(app: &AppHandle, cmd: &str, args: Option<Value>) -> Result<Value, St
         "folders:list" => {
             let account_id = args.as_ref().and_then(Value::as_str);
             db::with_db(app, |conn| to_value(folders::list(conn, account_id)?))
+        }
+
+        "folders:scan" => {
+            let account_id = single_str(&args)?;
+            crate::sync::scan::scan(app, &account_id)
         }
 
         "folders:local" => db::with_db(app, |conn| to_value(folders::list_local(conn)?)),
@@ -515,11 +528,12 @@ fn dispatch(app: &AppHandle, cmd: &str, args: Option<Value>) -> Result<Value, St
         // M3 接同步引擎前先给前端一个稳定的空态，避免状态面板一直报错
         "sync:status" => Ok(json!({ "state": "disconnected" })),
         "sync:overview" => Ok(json!({ "generatedAt": messages::now(), "accounts": [] })),
-        "sync:now" => Ok(Value::Null),
+        "sync:now" => {
+            let account_id = args.as_ref().and_then(Value::as_str);
+            crate::sync::fetch::sync_now(app, account_id)
+        }
 
         // M2 / M3 逐个补上；先让通道表完整、前端调用能拿到明确的错误而不是崩掉
-        "accounts:test" => Err("internal: 测试连接将在 M3 接入".to_string()),
-        "folders:scan" => Err("internal: 扫描文件夹将在 M3 接入".to_string()),
         "folders:mark-read" | "folders:empty" | "folders:trash-all" => {
             Err("internal: 该操作需要 IMAP，M3 接入".to_string())
         }

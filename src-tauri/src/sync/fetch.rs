@@ -1,0 +1,196 @@
+use imap::types::Flag;
+use serde_json::{json, Value};
+use tauri::AppHandle;
+
+use crate::db::{self, accounts, folders, messages};
+use crate::sync::connection;
+
+/// 一次手动同步：连接每个启用的 IMAP 账户，拉取新 UID 的头部写入本地库。
+/// M3 当前只做 header（不含正文 / 附件 / BODYSTRUCTURE），点开邮件时再补。
+pub fn sync_now(app: &AppHandle, account_id: Option<&str>) -> Result<Value, String> {
+    let targets = db::with_db(app, |conn| match account_id {
+        Some(id) => Ok(accounts::get(conn, id)?.into_iter().collect::<Vec<_>>()),
+        None => accounts::list(conn),
+    })?;
+
+    let mut added = 0usize;
+    let mut synced_folders = 0usize;
+    let mut errors: Vec<String> = Vec::new();
+    for account in targets {
+        let password = db::with_db(app, |conn| Ok(accounts::read_password(conn, &account.id)))?;
+        let Some(password) = password else {
+            return Err("auth: 无法读取该账户的密码，请在设置里重新填写一次".to_string());
+        };
+        let target = connection::target_from(&account);
+        let mut session = connection::open(&target, &password)?;
+        let folder_rows = db::with_db(app, |conn| folders::list(conn, Some(&account.id)))?;
+        for folder in folder_rows
+            .iter()
+            .filter(|folder| folder.enabled && !folder.local)
+        {
+            // 单个文件夹失败（\Noselect 容器、权限、服务端怪癖）不能毁掉整轮同步
+            match sync_folder(app, &mut session, folder) {
+                Ok(count) => {
+                    added += count;
+                    synced_folders += 1;
+                }
+                Err(error) => errors.push(format!("{}: {error}", folder.name)),
+            }
+        }
+        let _ = session.logout();
+    }
+    Ok(json!({
+        "added": added,
+        "folders": synced_folders,
+        "errors": errors
+    }))
+}
+
+fn sync_folder(
+    app: &AppHandle,
+    session: &mut imap::Session<native_tls::TlsStream<std::net::TcpStream>>,
+    folder: &folders::Folder,
+) -> Result<usize, String> {
+    let mailbox = session
+        .select(crate::sync::mailbox::literal(&folder.path))
+        .map_err(connection::map_imap_error)?;
+    let uid_validity = mailbox.uid_validity.map(|value| value as i64);
+    let uid_next = mailbox.uid_next.map(|value| value as i64);
+
+    // UIDVALIDITY 变化：服务器 UID 全部失效，整箱重拉（本地归档保留）
+    let reset = folder.uid_validity.is_some() && uid_validity != folder.uid_validity;
+    if reset {
+        db::with_db(app, |conn| {
+            messages::reset_after_uid_validity(conn, &folder.id)?;
+            folders::reset_backfill_uid(conn, &folder.id)
+        })?;
+    }
+
+    let start = if reset { 1 } else { folder.last_synced_uid + 1 };
+    let range = format!("{start}:*");
+    let fetches = session
+        .uid_fetch(&range, "(UID FLAGS INTERNALDATE ENVELOPE RFC822.SIZE)")
+        .map_err(connection::map_imap_error)?;
+
+    let mut items: Vec<messages::Incoming> = Vec::new();
+    let mut max_uid = folder.last_synced_uid;
+    for fetch in fetches.iter() {
+        let Some(uid) = fetch.uid else {
+            continue;
+        };
+        let uid = uid as i64;
+        // `n:*` 在 n 大于最大 UID 时会返回最后一封，必须过滤
+        if uid < start {
+            continue;
+        }
+        max_uid = max_uid.max(uid);
+        items.push(to_incoming(fetch));
+    }
+
+    let added = if items.is_empty() {
+        0
+    } else {
+        db::with_db(app, |conn| messages::save_incoming(conn, &folder.id, &items))?
+    };
+    db::with_db(app, |conn| {
+        folders::update_cursor(conn, &folder.id, uid_validity, uid_next, max_uid)
+    })?;
+    if added > 0 {
+        crate::bridge::emit(
+            app,
+            "sync:event",
+            &json!({ "type": "messages", "folderId": folder.id, "added": added }),
+        );
+    }
+    Ok(added)
+}
+
+fn to_incoming(fetch: &imap::types::Fetch) -> messages::Incoming {
+    let envelope = fetch.envelope();
+    let subject = envelope
+        .and_then(|value| value.subject)
+        .map(decode_mime_text);
+    let message_id = envelope
+        .and_then(|value| value.message_id)
+        .map(|raw| String::from_utf8_lossy(raw).to_string());
+
+    let first_from = envelope
+        .and_then(|value| value.from.as_ref())
+        .and_then(|list| list.first());
+    let from_name = first_from
+        .and_then(|address| address.name)
+        .map(decode_mime_text)
+        .filter(|name| !name.is_empty());
+    let from_addr = first_from.and_then(address_string);
+
+    let to = envelope
+        .and_then(|value| value.to.as_ref())
+        .map(|list| list.iter().filter_map(to_address).collect())
+        .unwrap_or_default();
+    let cc = envelope
+        .and_then(|value| value.cc.as_ref())
+        .map(|list| list.iter().filter_map(to_address).collect())
+        .unwrap_or_default();
+
+    let sent_at = envelope
+        .and_then(|value| value.date)
+        .and_then(|raw| {
+            let text = String::from_utf8_lossy(raw).to_string();
+            mailparse::dateparse(&text).ok().map(|seconds| seconds * 1000)
+        })
+        .or_else(|| fetch.internal_date().map(|date| date.timestamp_millis()));
+
+    let is_read = fetch.flags().iter().any(|flag| matches!(flag, Flag::Seen));
+    let is_flagged = fetch
+        .flags()
+        .iter()
+        .any(|flag| matches!(flag, Flag::Flagged));
+
+    messages::Incoming {
+        uid: fetch.uid.map(|uid| uid as i64).unwrap_or(0),
+        message_id,
+        subject,
+        from_name,
+        from_addr,
+        to,
+        cc,
+        sent_at,
+        size: fetch.size.map(|size| size as i64),
+        is_read,
+        is_flagged,
+    }
+}
+
+/// 信封里的地址是 `mailbox` + `host` 两段，拼成 `user@host`。
+fn address_string(address: &imap_proto::types::Address<'_>) -> Option<String> {
+    let mailbox = address
+        .mailbox
+        .map(|raw| String::from_utf8_lossy(raw).to_string())
+        .unwrap_or_default();
+    let host = address
+        .host
+        .map(|raw| String::from_utf8_lossy(raw).to_string())
+        .unwrap_or_default();
+    if mailbox.is_empty() && host.is_empty() {
+        None
+    } else {
+        Some(format!("{mailbox}@{host}"))
+    }
+}
+
+fn to_address(address: &imap_proto::types::Address<'_>) -> Option<messages::Address> {
+    let value = address_string(address)?;
+    Some(messages::Address {
+        name: address.name.map(decode_mime_text).unwrap_or_default(),
+        address: value,
+    })
+}
+
+/// 主题 / 发件人显示名按 RFC2047 解码（`=?utf-8?B?...?=`），交给 mailparse。
+fn decode_mime_text(raw: &[u8]) -> String {
+    let mut header = b"X-Header: ".to_vec();
+    header.extend_from_slice(raw);
+    mailparse::parse_header(&header)
+        .map(|(parsed, _)| parsed.get_value())
+        .unwrap_or_else(|_| String::from_utf8_lossy(raw).to_string())
+}

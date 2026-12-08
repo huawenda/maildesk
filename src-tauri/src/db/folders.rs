@@ -92,6 +92,120 @@ pub fn get(conn: &Connection, id: &str) -> Result<Option<Folder>, String> {
     }
 }
 
+pub fn find_by_path(
+    conn: &Connection,
+    account_id: &str,
+    path: &str,
+) -> Result<Option<Folder>, String> {
+    let mut stmt = conn
+        .prepare("SELECT * FROM folder WHERE account_id = ? AND path = ?")
+        .map_err(super::db_err)?;
+    let mut rows = stmt
+        .query_map(params![account_id, path], from_row)
+        .map_err(super::db_err)?;
+    match rows.next() {
+        Some(Ok(folder)) => Ok(Some(folder)),
+        Some(Err(error)) => Err(super::db_err(error)),
+        None => Ok(None),
+    }
+}
+
+/// 同步层写库用的字段（id 由调用方保留已有值或新建）。
+pub struct UpsertFolder {
+    pub id: String,
+    pub account_id: String,
+    pub path: String,
+    pub name: String,
+    pub delimiter: Option<String>,
+    pub role: Option<String>,
+    pub uid_validity: Option<i64>,
+    pub uid_next: Option<i64>,
+    pub last_synced_uid: i64,
+    pub total_count: i64,
+    pub unread_count: i64,
+    pub sort_order: i64,
+    pub backfill_uid: Option<i64>,
+    pub enabled: bool,
+}
+
+/// 与 `src/main/db/folders.ts` 的 upsertFolder 一致：enabled 不在 ON CONFLICT 里更新，
+/// 同步刷新不能覆盖用户「选择文件夹」的结果。
+pub fn upsert(conn: &Connection, folder: &UpsertFolder) -> Result<(), String> {
+    conn.execute(
+        "INSERT INTO folder (id, account_id, path, name, delimiter, role, uid_validity, uid_next,
+           last_synced_uid, total_count, unread_count, sort_order, backfill_uid, enabled, local)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+         ON CONFLICT(account_id, path) DO UPDATE SET
+           name = excluded.name, delimiter = excluded.delimiter, role = excluded.role,
+           uid_validity = excluded.uid_validity, uid_next = excluded.uid_next,
+           total_count = excluded.total_count, unread_count = excluded.unread_count,
+           sort_order = excluded.sort_order",
+        params![
+            folder.id,
+            folder.account_id,
+            folder.path,
+            folder.name,
+            folder.delimiter,
+            folder.role,
+            folder.uid_validity,
+            folder.uid_next,
+            folder.last_synced_uid,
+            folder.total_count,
+            folder.unread_count,
+            folder.sort_order,
+            folder.backfill_uid,
+            if folder.enabled { 1 } else { 0 }
+        ],
+    )
+    .map(|_| ())
+    .map_err(super::db_err)
+}
+
+pub fn set_enabled(conn: &Connection, id: &str, enabled: bool) -> Result<(), String> {
+    conn.execute(
+        "UPDATE folder SET enabled = ? WHERE id = ?",
+        params![if enabled { 1 } else { 0 }, id],
+    )
+    .map(|_| ())
+    .map_err(super::db_err)
+}
+
+/// 同步完成后回写 UIDVALIDITY / UIDNEXT / 游标。
+pub fn update_cursor(
+    conn: &Connection,
+    id: &str,
+    uid_validity: Option<i64>,
+    uid_next: Option<i64>,
+    last_synced_uid: i64,
+) -> Result<(), String> {
+    conn.execute(
+        "UPDATE folder SET uid_validity = ?, uid_next = ?, last_synced_uid = ? WHERE id = ?",
+        params![uid_validity, uid_next, last_synced_uid, id],
+    )
+    .map(|_| ())
+    .map_err(super::db_err)
+}
+
+/// UIDVALIDITY 变化后清空重拉，回溯游标一起归零。
+pub fn reset_backfill_uid(conn: &Connection, id: &str) -> Result<(), String> {
+    conn.execute(
+        "UPDATE folder SET backfill_uid = NULL WHERE id = ?",
+        params![id],
+    )
+    .map(|_| ())
+    .map_err(super::db_err)
+}
+
+/// 服务器上已经不存在的文件夹。先显式删邮件：外键级联不会触发 message 的 AFTER DELETE
+/// 触发器，FTS 会留残影（与 Electron 侧同一处理）。
+pub fn delete_folder(conn: &Connection, id: &str) -> Result<(), String> {
+    conn.execute("DELETE FROM message WHERE folder_id = ?", params![id])
+        .map_err(super::db_err)?;
+    conn.execute("DELETE FROM folder WHERE id = ?", params![id])
+        .map(|_| ())
+        .map_err(super::db_err)
+}
+
 fn require_folder(conn: &Connection, id: &str) -> Result<Folder, String> {
     get(conn, id)?.ok_or_else(|| "not-found: folder".to_string())
 }

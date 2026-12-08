@@ -7,6 +7,7 @@ use tauri::{AppHandle, Manager};
 pub fn spawn(app: AppHandle) {
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs(5));
+        let mut round = 0u64;
         loop {
             if !busy(&app) {
                 match crate::sync::fetch::sync_inbox(&app) {
@@ -19,7 +20,21 @@ pub fn spawn(app: AppHandle) {
                         eprintln!("[watch] 收件箱轮询失败：{error}");
                     }
                 }
+                // 每 3 分钟做一次对账（服务器侧删除 / 已读 / 星标对齐到本地）
+                if round % 3 == 0 {
+                    match crate::sync::reconcile::reconcile_inbox(&app) {
+                        Ok(result) => {
+                            #[cfg(debug_assertions)]
+                            eprintln!("[watch] 对账完成：{result}");
+                        }
+                        Err(error) => {
+                            #[cfg(debug_assertions)]
+                            eprintln!("[watch] 对账失败：{error}");
+                        }
+                    }
+                }
             }
+            round += 1;
             std::thread::sleep(Duration::from_secs(60));
         }
     });

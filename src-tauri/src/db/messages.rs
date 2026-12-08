@@ -435,6 +435,48 @@ pub fn has_body(conn: &Connection, id: &str) -> Result<bool, String> {
     Ok(matches!(value, Some(Some(_))))
 }
 
+pub struct UidRow {
+    pub id: String,
+    pub uid: i64,
+    pub is_read: bool,
+    pub is_flagged: bool,
+    pub archived: bool,
+}
+
+/// 对账用：把文件夹里所有已落库邮件的 UID 与标记索引出来。
+pub fn folder_uid_rows(conn: &Connection, folder_id: &str) -> Result<Vec<UidRow>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, uid, is_read, is_flagged, archived_at FROM message WHERE folder_id = ?",
+        )
+        .map_err(super::db_err)?;
+    let rows = stmt
+        .query_map(params![folder_id], |row| {
+            Ok(UidRow {
+                id: row.get(0)?,
+                uid: row.get(1)?,
+                is_read: row.get::<_, i64>(2)? != 0,
+                is_flagged: row.get::<_, i64>(3)? != 0,
+                archived: row.get::<_, Option<i64>>(4)?.is_some(),
+            })
+        })
+        .map_err(super::db_err)?;
+    rows.collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(super::db_err)
+}
+
+/// 对账判定「服务器已删除」时批量删本地行（FTS 触发器随 DELETE 生效）。
+pub fn delete_messages(conn: &Connection, ids: &[String]) -> Result<(), String> {
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let placeholders = ids.iter().map(|_| "?").collect::<Vec<_>>().join(",");
+    let sql = format!("DELETE FROM message WHERE id IN ({placeholders})");
+    conn.execute(&sql, params_from_iter(ids.iter().cloned().map(SqlValue::Text)))
+        .map(|_| ())
+        .map_err(super::db_err)
+}
+
 pub fn set_read(conn: &Connection, ids: &[String], read: bool) -> Result<(), String> {
     set_flag(conn, ids, "is_read", read)
 }

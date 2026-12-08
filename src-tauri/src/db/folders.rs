@@ -196,6 +196,16 @@ pub fn reset_backfill_uid(conn: &Connection, id: &str) -> Result<(), String> {
     .map_err(super::db_err)
 }
 
+/// 历史回溯游标：`NULL` = 还没开始（用本地最小 UID 推算）；`>= 1` = 继续往前翻；`0` = 已到底。
+pub fn set_backfill_uid(conn: &Connection, id: &str, value: Option<i64>) -> Result<(), String> {
+    conn.execute(
+        "UPDATE folder SET backfill_uid = ? WHERE id = ?",
+        params![value, id],
+    )
+    .map(|_| ())
+    .map_err(super::db_err)
+}
+
 /// 服务器上已经不存在的文件夹。先显式删邮件：外键级联不会触发 message 的 AFTER DELETE
 /// 触发器，FTS 会留残影（与 Electron 侧同一处理）。
 pub fn delete_folder(conn: &Connection, id: &str) -> Result<(), String> {

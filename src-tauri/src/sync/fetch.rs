@@ -2,8 +2,11 @@ use imap::types::Flag;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
 
-use crate::db::{self, accounts, folders, messages};
+use crate::db::{self, accounts, folders, messages, settings};
 use crate::sync::connection;
+
+/// 非收件箱文件夹的首屏封数（与 Electron 的 SECONDARY_LIMIT 一致）。
+const SECONDARY_LIMIT: i64 = 200;
 
 /// 同步状态同时写进 managed state（`sync:status` 读）并推 `sync:event` 的 state 事件。
 fn set_status(app: &AppHandle, status: Value) {
@@ -190,7 +193,20 @@ fn sync_folder(
         })?;
     }
 
-    let start = if reset { 1 } else { folder.last_synced_uid + 1 };
+    // 首次同步（含 UIDVALIDITY 重置后）只铺首屏窗口，更早的历史交给后台回溯；
+    // 增量轮次仍从游标 + 1 开始。窗口按 UID 跨度算，UID 空洞时实际会少一些。
+    let first_sync = reset || folder.last_synced_uid <= 0;
+    let start = if first_sync {
+        let limit = if folder.role.as_deref() == Some("inbox") {
+            db::with_db(app, |conn| Ok(settings::page_size(conn)))?
+        } else {
+            SECONDARY_LIMIT
+        };
+        let highest = uid_next.unwrap_or(0).max(0);
+        (highest - limit + 1).max(1)
+    } else {
+        folder.last_synced_uid + 1
+    };
     let range = format!("{start}:*");
     let fetches = session
         .uid_fetch(&range, "(UID FLAGS INTERNALDATE ENVELOPE RFC822.SIZE)")
@@ -231,7 +247,7 @@ fn sync_folder(
     Ok(added)
 }
 
-fn to_incoming(fetch: &imap::types::Fetch) -> messages::Incoming {
+pub(crate) fn to_incoming(fetch: &imap::types::Fetch) -> messages::Incoming {
     let envelope = fetch.envelope();
     let subject = envelope
         .and_then(|value| value.subject)

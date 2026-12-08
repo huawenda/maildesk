@@ -44,7 +44,7 @@ pub fn spawn(app: AppHandle) {
     });
 }
 
-fn busy(app: &AppHandle) -> bool {
+pub(crate) fn busy(app: &AppHandle) -> bool {
     let Some(state) = app.try_state::<crate::ipc::SyncStatusState>() else {
         return false;
     };

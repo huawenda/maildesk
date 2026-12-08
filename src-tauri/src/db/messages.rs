@@ -465,6 +465,26 @@ pub fn folder_uid_rows(conn: &Connection, folder_id: &str) -> Result<Vec<UidRow>
         .map_err(super::db_err)
 }
 
+/// 文件夹里本地最小 UID（历史回溯的起点推算；空箱返回 None）。
+pub fn oldest_uid(conn: &Connection, folder_id: &str) -> Result<Option<i64>, String> {
+    conn.query_row(
+        "SELECT MIN(uid) FROM message WHERE folder_id = ? AND uid > 0",
+        params![folder_id],
+        |row| row.get(0),
+    )
+    .map_err(super::db_err)
+}
+
+/// 文件夹里本地已有多少封（回溯进度与「是否已补完」判断）。
+pub fn count_in_folder(conn: &Connection, folder_id: &str) -> Result<i64, String> {
+    conn.query_row(
+        "SELECT COUNT(*) FROM message WHERE folder_id = ?",
+        params![folder_id],
+        |row| row.get(0),
+    )
+    .map_err(super::db_err)
+}
+
 /// 对账判定「服务器已删除」时批量删本地行（FTS 触发器随 DELETE 生效）。
 pub fn delete_messages(conn: &Connection, ids: &[String]) -> Result<(), String> {
     if ids.is_empty() {

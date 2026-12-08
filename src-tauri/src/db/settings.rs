@@ -27,6 +27,15 @@ pub fn default_settings() -> Value {
     })
 }
 
+/// 首屏每箱拉多少封（设置 → 同步）：收件箱用它，其他文件夹固定 200。
+pub fn page_size(conn: &Connection) -> i64 {
+    let value = get_raw(conn, "pageSize")
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .and_then(|value| value.as_i64())
+        .unwrap_or(200);
+    value.clamp(20, 1000)
+}
+
 pub fn get_settings(conn: &Connection) -> Result<Value, String> {
     let mut merged = default_settings();
     let base = merged

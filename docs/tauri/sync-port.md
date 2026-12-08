@@ -105,9 +105,12 @@ loop attempt in 0..5 {
 - `journal_mode=WAL`、`synchronous=NORMAL`（弱 VDI 机器上磁盘延迟高，收益明显）；
 - 迁移 v1–v17 的 SQL 直接沿用，迁移记录同步到 `docs/data-model.md`（切换时合并）；
 - FTS5 `unicode61` 与 `bm25` 排序保持不变；
-- **凭据沿用现有存储**：`credential` 表的 `scheme = dpapi` BLOB 用 Windows DPAPI（`CryptUnprotectData`）解密，
-  `plain` 继续按 UTF-8 读；**不要换 keyring**（换了老账户全部要重新登录）。Electron 的
-  `shouldReEncrypt` 分支不需要移植。
+- **凭据（M1 已实测，原假设不成立）**：Electron 45 的 `safeStorage` 在 Windows 上已是
+  **App-Bound Encryption**（`v10` + 约 44 字节短包，绑定写入时的 exe），不是 DPAPI blob；
+  跨 exe 解不开，Electron 自己换 exe 也解不开。Rust 侧对 `scheme = dpapi` 仍先尝试
+  `CryptUnprotectData`（只对更老的真 DPAPI 密文有效），失败即视为「需要重登」；`plain` 按 UTF-8 读。
+  Tauri 自己的写入用 `v10` + DPAPI（`security.rs`），保证自身往返一致；回滚到 Electron 同样需要重登。
+  **不要换 keyring**，也不要在启动时因为解不开就清空 credential。
 
 ## 8. 测试策略
 
@@ -138,3 +141,4 @@ loop attempt in 0..5 {
 | 2026-12-08 | 初版：模块映射、连接参数对齐、行为对齐清单（14 项）、分段下载语义、测试策略与未决问题 |
 | 2026-12-08 | 复审：补收尾条件容差（≤4 字节 / `total` 未知不收尾）、凭据沿用 DPAPI 与 `plain` 兜底、修正笔误 |
 | 2026-12-08 | 三轮审：模块映射补 `body-chunks` / `attachment-tail`；行为清单补「文件夹树 15 min 刷新」 |
+| 2026-12-08 | M1 实测修正凭据结论：Electron 45 的 `safeStorage` 已是 App-Bound Encryption（非 DPAPI、绑定 exe），Tauri 无法复用老凭据，升级需重登一次；Rust 保留 `v10` + DPAPI 用于自身写入 |

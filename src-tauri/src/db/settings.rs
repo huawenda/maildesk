@@ -1,0 +1,93 @@
+use rusqlite::{params, Connection};
+use serde_json::Value;
+
+/// 与 `src/main/db/settings.ts` 的 `DEFAULT_SETTINGS` 逐项对应。
+pub fn default_settings() -> Value {
+    serde_json::json!({
+        "density": "standard",
+        "sidebarCollapsed": false,
+        "fontSize": 14,
+        "pageSize": 200,
+        "remoteImages": true,
+        "autoRead": true,
+        "theme": "default",
+        "darkHtmlBody": false,
+        "standardThreeLines": false,
+        "groupHeadersNonCompact": true,
+        "stickyGroupHeaders": true,
+        "showTimeNonCompact": true,
+        "folderCountModes": {},
+        "closeToTray": false,
+        "windowRoundedCorners": true,
+        "fitWidth": false,
+        "attachmentPrefetch": true,
+        "attachmentPrefetchMaxMb": 0,
+        "bodyConcurrency": 5,
+        "bodyPrefetchDays": 0
+    })
+}
+
+pub fn get_settings(conn: &Connection) -> Result<Value, String> {
+    let mut merged = default_settings();
+    let base = merged
+        .as_object_mut()
+        .ok_or_else(|| "db: 默认设置结构异常".to_string())?;
+    let mut stmt = conn
+        .prepare("SELECT key, value FROM setting")
+        .map_err(super::db_err)?;
+    let rows = stmt
+        .query_map([], |row| {
+            let key: String = row.get(0)?;
+            let value: String = row.get(1)?;
+            Ok((key, value))
+        })
+        .map_err(super::db_err)?;
+    for row in rows {
+        let (key, value) = row.map_err(super::db_err)?;
+        // 坏值直接忽略，回落到默认（与 TS 侧一致）
+        if let Ok(parsed) = serde_json::from_str::<Value>(&value) {
+            base.insert(key, parsed);
+        }
+    }
+    Ok(merged)
+}
+
+pub fn set_settings(conn: &Connection, patch: &Value) -> Result<Value, String> {
+    let Some(map) = patch.as_object() else {
+        return Err("bad-request: 设置补丁必须是对象".to_string());
+    };
+    let mut stmt = conn
+        .prepare(
+            "INSERT INTO setting (key, value) VALUES (?, ?) \
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        )
+        .map_err(super::db_err)?;
+    for (key, value) in map {
+        // undefined 在 JSON 里不存在；null 视为缺省不写，只接受明确值
+        if value.is_null() {
+            continue;
+        }
+        stmt.execute(params![key, value.to_string()])
+            .map_err(super::db_err)?;
+    }
+    drop(stmt);
+    get_settings(conn)
+}
+
+/// 读取原始字符串值（archive 规则这类存 JSON 的 key 用）。
+pub fn get_raw(conn: &Connection, key: &str) -> Option<String> {
+    conn.query_row("SELECT value FROM setting WHERE key = ?", params![key], |row| {
+        row.get::<_, String>(0)
+    })
+    .ok()
+}
+
+pub fn put_raw(conn: &Connection, key: &str, value: &str) -> Result<(), String> {
+    conn.execute(
+        "INSERT INTO setting (key, value) VALUES (?, ?) \
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![key, value],
+    )
+    .map(|_| ())
+    .map_err(super::db_err)
+}

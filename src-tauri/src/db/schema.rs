@@ -1,0 +1,247 @@
+/// 迁移列表，索引即 user_version。只追加，不改历史项：
+/// 已发布版本的 schema 变更必须新增一条，旧库靠 PRAGMA user_version 依次升级。
+/// 与 `src/main/db/schema.ts` 逐字对应（M1 起由 Rust 侧执行）。
+pub const MIGRATIONS: &[&str] = &[
+    r#"
+  CREATE TABLE account (
+    id TEXT PRIMARY KEY,
+    email TEXT NOT NULL,
+    display_name TEXT,
+    imap_host TEXT NOT NULL,
+    imap_port INTEGER NOT NULL DEFAULT 993,
+    security TEXT NOT NULL DEFAULT 'tls',
+    username TEXT NOT NULL,
+    accent TEXT,
+    created_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE folder (
+    id TEXT PRIMARY KEY,
+    account_id TEXT NOT NULL REFERENCES account(id) ON DELETE CASCADE,
+    path TEXT NOT NULL,
+    name TEXT NOT NULL,
+    delimiter TEXT,
+    role TEXT,
+    uid_validity INTEGER,
+    uid_next INTEGER,
+    last_synced_uid INTEGER DEFAULT 0,
+    total_count INTEGER DEFAULT 0,
+    unread_count INTEGER DEFAULT 0,
+    sort_order INTEGER DEFAULT 0,
+    UNIQUE(account_id, path)
+  );
+
+  CREATE TABLE message (
+    id TEXT PRIMARY KEY,
+    folder_id TEXT NOT NULL REFERENCES folder(id) ON DELETE CASCADE,
+    uid INTEGER NOT NULL,
+    message_id TEXT,
+    subject TEXT,
+    from_name TEXT,
+    from_addr TEXT,
+    to_json TEXT,
+    cc_json TEXT,
+    sent_at INTEGER,
+    size INTEGER,
+    flags_json TEXT,
+    is_read INTEGER DEFAULT 0,
+    is_flagged INTEGER DEFAULT 0,
+    has_html INTEGER DEFAULT 0,
+    has_attachments INTEGER DEFAULT 0,
+    snippet TEXT,
+    body_text TEXT,
+    raw_path TEXT,
+    UNIQUE(folder_id, uid)
+  );
+  CREATE INDEX idx_message_list ON message(folder_id, sent_at DESC);
+
+  CREATE VIRTUAL TABLE message_fts USING fts5(
+    subject, from_name, from_addr, body_text,
+    content='message', content_rowid='rowid', tokenize='unicode61'
+  );
+
+  CREATE TRIGGER message_fts_ai AFTER INSERT ON message BEGIN
+    INSERT INTO message_fts(rowid, subject, from_name, from_addr, body_text)
+    VALUES (new.rowid, new.subject, new.from_name, new.from_addr, new.body_text);
+  END;
+  CREATE TRIGGER message_fts_ad AFTER DELETE ON message BEGIN
+    INSERT INTO message_fts(message_fts, rowid, subject, from_name, from_addr, body_text)
+    VALUES ('delete', old.rowid, old.subject, old.from_name, old.from_addr, old.body_text);
+  END;
+  CREATE TRIGGER message_fts_au AFTER UPDATE ON message BEGIN
+    INSERT INTO message_fts(message_fts, rowid, subject, from_name, from_addr, body_text)
+    VALUES ('delete', old.rowid, old.subject, old.from_name, old.from_addr, old.body_text);
+    INSERT INTO message_fts(rowid, subject, from_name, from_addr, body_text)
+    VALUES (new.rowid, new.subject, new.from_name, new.from_addr, new.body_text);
+  END;
+
+  CREATE TABLE attachment (
+    id TEXT PRIMARY KEY,
+    message_id TEXT NOT NULL REFERENCES message(id) ON DELETE CASCADE,
+    filename TEXT,
+    mime TEXT,
+    size INTEGER,
+    content_id TEXT,
+    local_path TEXT
+  );
+  CREATE INDEX idx_attachment_message ON attachment(message_id);
+
+  -- 密码密文单独存，不进 account 表（PRD FR-01.2）
+  CREATE TABLE credential (
+    account_id TEXT PRIMARY KEY REFERENCES account(id) ON DELETE CASCADE,
+    scheme TEXT NOT NULL,
+    secret BLOB NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE setting (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  );
+
+  CREATE INDEX idx_folder_account ON folder(account_id, sort_order);
+  "#,
+    // v2：正文 HTML 单独一列，纯文本继续留在 body_text 供搜索与降级显示
+    r#"
+  ALTER TABLE message ADD COLUMN body_html TEXT;
+  "#,
+    // v3：历史回溯游标。不能靠 MIN(uid) 推——服务端 UID 有空洞（删信后残留），
+    // 空批次会让 MIN 原地不动，循环卡死。
+    r#"
+  ALTER TABLE folder ADD COLUMN backfill_uid INTEGER;
+  "#,
+    // v4：\Archive 不再映射成系统「归档」（用户要求 QQ 的「存档」留在自建目录树里），
+    // 把历史库里已写入的 archive 角色清掉，refresh 时才会按普通目录处理。
+    r#"
+  UPDATE folder SET role = NULL WHERE role = 'archive';
+  "#,
+    // v5：旧版本解析正文时只下载前 512KB，附件尺寸因此记成残片长度（40MB 的附件显示 369KB）。
+    // 清掉带附件邮件的正文缓存，下次点开按 BODYSTRUCTURE 重新解析，尺寸才会纠正。
+    r#"
+  DELETE FROM attachment;
+  UPDATE message SET body_text = NULL, body_html = NULL WHERE has_attachments = 1;
+  "#,
+    // v6：附件判定不再把正文内嵌图（cid / inline 图片）算成附件。
+    // 已解析过的邮件里，附件行都带 content_id 的说明它们是内嵌图：把这些邮件的
+    // has_attachments 清掉（回形针消失），其余邮件等点开时按新规则重新解析。
+    r#"
+  UPDATE message SET has_attachments = 0
+  WHERE id IN (
+    SELECT message_id FROM attachment
+    GROUP BY message_id
+    HAVING SUM(CASE WHEN content_id IS NULL THEN 0 ELSE 1 END) = COUNT(*)
+  );
+  DELETE FROM attachment WHERE content_id IS NOT NULL;
+  "#,
+    // v7：记住附件的 BODYSTRUCTURE part 号，下载时不必再 fetchOne 一次结构
+    r#"
+  ALTER TABLE attachment ADD COLUMN part TEXT;
+  "#,
+    // v8：文件夹可见 / 同步开关。历史数据默认全部启用，升级后不会突然少文件夹；
+    // 新账户由 refreshFolders 决定默认值（系统文件夹开、自建文件夹关）。
+    r#"
+  ALTER TABLE folder ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1;
+  "#,
+    // v9：正文内嵌 cid 图片改为同步时一并下载并转 data URL。旧正文里存的是 cid 占位，
+    // 清空后由启动时的 bodyBackfillLoop 用新逻辑重新预下载。
+    r#"
+  UPDATE message SET body_text = NULL, body_html = NULL
+  WHERE body_html LIKE '%cid:%';
+  "#,
+    // v10：内嵌图上限从 2MB 提到 10MB。旧逻辑下超过 2MB（base64 编码尺寸）的图被整张跳过，
+    // 纯图片邮件于是只剩 cid 占位、正文一片空白。清掉仍带 cid 引用的正文，让
+    // bodyBackfillLoop 用新上限重新取一次；只为这类邮件付一次重下的代价。
+    r#"
+  UPDATE message SET body_text = NULL, body_html = NULL
+  WHERE body_html LIKE '%cid:%';
+  "#,
+    // v11：附件管理页需要在 SQL 里筛选下载状态。缓存目录是确定性的，但「文件是否还在」
+    // 只有 fs 知道，所以记一个写入时间；LRU 清缓存与列表懒校验会把它清空。
+    r#"
+  ALTER TABLE attachment ADD COLUMN cached_at INTEGER;
+  "#,
+    // v12：本地归档。归档时正文与附件先落本地，再删服务器副本；archived_at 非空的行
+    // 不再参与对账删除，也不会再推已读/移动/删除（服务器上已经没有 UID）。
+    r#"
+  ALTER TABLE message ADD COLUMN archived_at INTEGER;
+  CREATE INDEX idx_message_archived ON message(archived_at);
+  "#,
+    // v13：MailDesk 本地账户。归档邮件移进「MailDesk」账户的本地文件夹（收件箱/已发送/自建），
+    // 与 IMAP 账户彻底分开：listAccounts 只返回 kind='imap'，同步引擎永远不会碰它。
+    r#"
+  ALTER TABLE account ADD COLUMN kind TEXT NOT NULL DEFAULT 'imap';
+  ALTER TABLE folder ADD COLUMN local INTEGER NOT NULL DEFAULT 0;
+  INSERT INTO account (id, email, display_name, imap_host, imap_port, security, username, accent, created_at, kind)
+  SELECT 'maildesk-local', 'MailDesk', 'MailDesk', 'local', 0, 'none', 'local', NULL, 0, 'local'
+  WHERE NOT EXISTS (SELECT 1 FROM account WHERE id = 'maildesk-local');
+  INSERT INTO folder (id, account_id, path, name, delimiter, role, uid_validity, uid_next,
+    last_synced_uid, total_count, unread_count, sort_order, backfill_uid, enabled, local)
+  SELECT 'local-inbox', 'maildesk-local', '/Inbox', '收件箱', '/', NULL, NULL, NULL, 0, 0, 0, 0, NULL, 1, 1
+  WHERE NOT EXISTS (SELECT 1 FROM folder WHERE id = 'local-inbox');
+  INSERT INTO folder (id, account_id, path, name, delimiter, role, uid_validity, uid_next,
+    last_synced_uid, total_count, unread_count, sort_order, backfill_uid, enabled, local)
+  SELECT 'local-sent', 'maildesk-local', '/Sent', '已发送', '/', NULL, NULL, NULL, 0, 0, 0, 1, NULL, 1, 1
+  WHERE NOT EXISTS (SELECT 1 FROM folder WHERE id = 'local-sent');
+  -- v12 阶段归档的邮件还留在原服务器文件夹里（临时实现）：统一搬进本地收件箱，
+  -- UID 用 -(1e9+rowid) 避免与任何服务器 UID / 合成 UID 冲突
+  UPDATE message SET folder_id = 'local-inbox', uid = -(1000000000 + rowid)
+  WHERE archived_at IS NOT NULL
+    AND folder_id NOT IN (SELECT id FROM folder WHERE local = 1);
+  UPDATE folder SET
+    total_count = (SELECT COUNT(*) FROM message m WHERE m.folder_id = folder.id),
+    unread_count = (SELECT COUNT(*) FROM message m WHERE m.folder_id = folder.id AND m.is_read = 0)
+  WHERE local = 1;
+  "#,
+    // v14：MailDesk 本地「已删除」文件夹（回收站）。本地文件夹右键「清空文件夹…」把邮件移进这里
+    // （可恢复），在「已删除」里删除 = 永久删除。role='trash' 让删除/复原逻辑识别它。
+    r#"
+  INSERT INTO folder (id, account_id, path, name, delimiter, role, uid_validity, uid_next,
+    last_synced_uid, total_count, unread_count, sort_order, backfill_uid, enabled, local)
+  SELECT 'local-trash', 'maildesk-local', '/Trash', '已删除', '/', 'trash', NULL, NULL, 0, 0, 0, 2, NULL, 1, 1
+  WHERE NOT EXISTS (SELECT 1 FROM folder WHERE id = 'local-trash');
+  "#,
+    // v15：修复 sort_order 膨胀。旧 upsertFolder 每次刷新都给自建文件夹叠加 50，长期同步后
+    // 容器「其他文件夹」被顶到几千，拖拽排序后反而排到子文件夹后面。
+    // 这里按账户把自建文件夹重排成紧凑的 0..n-1：父级目录（path 不含 /）排在同级子项之前，
+    // 其余保持原有相对顺序（同值时按 path）。
+    r#"
+  UPDATE folder SET sort_order = (
+    SELECT COUNT(*) FROM folder AS others
+    WHERE others.role IS NULL
+      AND others.account_id = folder.account_id
+      AND (
+        (instr(others.path, '/') > 0) < (instr(folder.path, '/') > 0)
+        OR (
+          (instr(others.path, '/') > 0) = (instr(folder.path, '/') > 0)
+          AND (
+            others.sort_order < folder.sort_order
+            OR (others.sort_order = folder.sort_order AND others.path < folder.path)
+          )
+        )
+      )
+  )
+  WHERE role IS NULL;
+  "#,
+    // v16：v15 的关联子查询 UPDATE 在 SQLite 里会边读边改（同一张表），结果不确定、可能留下重复序号。
+    // 改为先算好排名再回写：父级目录（path 不含 /）排最前，其余按原 sort_order、path 保持相对顺序。
+    r#"
+  CREATE TEMP TABLE _folder_order AS
+  SELECT id,
+         ROW_NUMBER() OVER (
+           PARTITION BY account_id
+           ORDER BY (instr(path, '/') > 0), sort_order, path
+         ) - 1 AS ord
+  FROM folder WHERE role IS NULL;
+  UPDATE folder SET sort_order = (
+    SELECT ord FROM _folder_order WHERE _folder_order.id = folder.id
+  ) WHERE role IS NULL;
+  DROP TABLE _folder_order;
+  "#,
+    // v17：摘要被 CSS 污染（发件平台把 <style> 内容原样拼进 text/plain，列表里显示成
+    // "body { color: ... }"）。这里只把带花括号的摘要置空，下一次同步的 repairSnippets()
+    // 会用新版 toSnippet() 从已落库的 body_text / body_html 重新重算，不需要重新联网。
+    r#"
+  UPDATE message SET snippet = NULL
+  WHERE snippet LIKE '%{%' AND snippet LIKE '%:%';
+  "#,
+];

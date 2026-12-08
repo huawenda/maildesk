@@ -1,19 +1,45 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod attachments;
+mod attachments_export;
 mod bridge;
-// M1 起才会用到（数据库 / 附件目录 / 窗口状态路径），M0 先把路径规则立住
+mod db;
+// M4 起才会用到（窗口状态路径）；数据目录 / 附件目录 / 日志路径已被使用
 #[allow(dead_code)]
 mod env;
 mod ipc;
+mod security;
 
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .manage(ipc::SettingsState::new())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .invoke_handler(tauri::generate_handler![ipc::ipc_request])
         .setup(|app| {
+            // 数据目录复用 %APPDATA%\maildesk：老库直接可见，不需要重新登录
+            app.manage(db::open().map_err(std::io::Error::other)?);
+
+            // 附件缓存启动清理：LRU 收上限 + 补扫 v11 之前的缓存标记，不阻塞窗口
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                let result = db::with_db(&handle, |conn| {
+                    let removed = attachments::prune(conn, attachments::CACHE_LIMIT)?;
+                    if !removed.is_empty() {
+                        let ids: Vec<String> =
+                            removed.iter().map(|(_, attachment)| attachment.clone()).collect();
+                        db::attachments::clear_cached(conn, &ids)?;
+                    }
+                    attachments::backfill_cache_flags(conn)?;
+                    Ok(())
+                });
+                if let Err(error) = result {
+                    eprintln!("[attachments] 启动清理失败：{error}");
+                }
+            });
+
             // 与 Electron 侧一致：完全自绘标题栏、1280×720 起步、首帧底色 #F3F3F3。
             let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("MailDesk")

@@ -42,8 +42,8 @@
 | 阶段 | 内容 | 完成定义（DoD） |
 | --- | --- | --- |
 | M0 骨架（已完成） | Tauri 2 窗口 + 现有 Vite/React 跑起来 + 通道桥骨架 | 窗口能显示、前端 HMR 可用、`app:*` / `window:*` 通道通；`settings:*` 先返回默认值（接库在 M1）；64 通道映射表校验通过 |
-| M1 数据层 | `rusqlite`（bundled + fts5）+ 迁移 v1–v17 + 读写层 | QQ 账户能建库、列表分页、搜索（含 FTS 排序）与现状一致；**老账户凭据可直接解密、无需重新登录** |
-| M2 附件 | 缓存目录、流式落盘、LRU、删除本地副本、唯一副本保护 | 20 MB 附件下载成功、断网重试成功、删除本地副本与保护逻辑一致 |
+| M1 数据层（已完成） | `rusqlite`（bundled + fts5）+ 迁移 v1–v17 + 读写层 | QQ 账户能建库、列表分页、搜索（含 FTS 排序）与现状一致；**老库直接可见**；旧凭据若为 App-Bound 密文则无法跨 exe 解密，首次连接时提示重新输入（见 §6 第 5 条） |
+| M2 附件（本地部分已完成） | 缓存目录、流式落盘、LRU、删除本地副本、唯一副本保护 | 20 MB 附件下载成功、断网重试成功、删除本地副本与保护逻辑一致（**下载/重试依赖 M3 的连接层，届时补齐**） |
 | M3 同步 | 连接、收信、正文、附件、对账、回溯、归档、本地账户 | QQ 与公司账户都能收信；`docs/sync.md` 行为清单逐条勾选通过 |
 | M4 集成 | 托盘、通知、无边框窗口、单实例、日志轮转、窗口状态记忆、关闭到托盘 | 与现有版本功能对照表无缺口 |
 | M5 验收 | 冒烟、性能基线、渲染比对、打包 | `validation.md` 全部通过 |
@@ -66,8 +66,9 @@ src-tauri/
     injected.js        注入 window.mail（等价 Electron preload）
     db/                连接、迁移、查询（对应 src/main/db）
     sync/              连接、收信、正文、附件、对账、回溯、归档（对应 src/main/sync）
-    attachments.rs     缓存目录、流式落盘、LRU（对应 src/main/attachments.ts）
-    security.rs        凭据（DPAPI，兼容现有 credential 表）
+    attachments.rs     缓存目录、LRU、缓存标记补扫（对应 src/main/attachments.ts）
+    attachments_export.rs 保存 / 预览 / 打开 / 批量保存 / 定位 / 删除本地副本
+    security.rs        凭据（v10 + DPAPI；Electron 45 的 App-Bound 密文不可跨 exe 解密）
 ```
 
 前端保持 `src/renderer` 不变；只把 `src/renderer/src/lib/ipc.ts` 注入的后端实现换成 WebView2 桥。
@@ -85,7 +86,7 @@ src-tauri/
 | `env.ts` | `env.rs` | dev/prod 判定、环境变量 |
 | `log.ts` | `log.rs` | `tracing` + `tracing-appender`，5 MB 轮转 |
 | `tray.ts` | `tray.rs` | 托盘图标、菜单、新邮件通知、点击跳转（`notify:open`） |
-| `security/credentials.ts` | `security.rs` | DPAPI 加解密，兼容 `credential` 表 |
+| `security/credentials.ts` | `security.rs` | `v10` + DPAPI 加解密；Electron 45 的 App-Bound 密文无法复用（§6.5） |
 | `attachments.ts` | `attachments.rs` | 缓存目录、`streamToFile`、LRU 1 GB、按邮件清理 |
 | `attachments-export.ts` | `attachments_export.rs` | 保存 / 预览 / 打开 / 批量保存 / 定位 / 删除本地副本 |
 | `net/probe.ts` | `net/probe.rs` | 「测试连接」= verifyOnly 登录，**必须与同步共用连接参数** |
@@ -131,8 +132,11 @@ Tauri 的 dev server 由 `vite.tauri.config.ts` 提供（`npm run dev:tauri`，`
 2. 分段下载的「网关掐流」行为要在公司网络复测（参数本身不变，客户端读 literal 的方式变了）；
 3. IDLE 的兜底策略必须原样搬（QQ 不主动推 + 网关回收空闲会话），否则症状是「能连上但新邮件不出现」；
 4. WebView2 运行时在受管控镜像里可能缺失或被限制版本；
-5. 凭据兼容：现有 `credential` 表是 `scheme = dpapi|plain` + BLOB，**必须继续用 DPAPI 解密**（`CryptUnprotectData`），
-   不要改成 keyring——换存储等于所有老账户重新登录。
+5. **凭据兼容（M1 已实测，结论推翻原假设）**：Electron 45.4.1（Chrome 156）的 `safeStorage` 在 Windows 上
+   已从 DPAPI 迁移到 **App-Bound Encryption**——密文是 `v10` + 约 44 字节短包，与写入时的可执行文件绑定，
+   连换一个 Electron exe 都解不开。因此 Tauri **无法复用**老库凭据；`scheme = dpapi` 里只有更老的
+   真 DPAPI 密文能被 `CryptUnprotectData` 解开。升级后需要重新输入一次密码（QQ 授权码本身不变）。
+   Tauri 自己写回用 `v10` + DPAPI，保证自身往返一致；回滚到 Electron 同样需要重登。
 
 ## 7. 变更记录
 
@@ -141,3 +145,5 @@ Tauri 的 dev server 由 `vite.tauri.config.ts` 提供（`npm run dev:tauri`，`
 | 2026-12-08 | 建立迁移文档：总览、同步移植规格、IPC 契约、环境与验收四份；确定 `experiment/tauri` 分支与 M0–M5 里程碑 |
 | 2026-12-08 | 复审对齐代码：补「数据目录必须复用 `%APPDATA%\maildesk`」「凭据继续用 DPAPI、不换 keyring」；把「双后端可切换」改为「`lib/ipc` 从注入层取 `window.mail`」；M1 完成定义加入「老库可见 + 免重登」 |
 | 2026-12-08 | M0 落地：`src-tauri/`（Cargo + tauri.conf + capabilities）、`ipc.rs` 单一入口分发、`injected.js` 注入 `window.mail`、`vite.tauri.config.ts` 独立 dev server；`npm run check:tauri` 校验 64 通道三边一致；Tauri 窗口用 CDP 验证渲染、`app:*`/`window:*`、事件分发均通 |
+| 2026-12-08 | M1 落地：`rusqlite` 打开老库（`%APPDATA%\maildesk\maildesk.db`）并执行 v1–v17 迁移；账户 / 文件夹 / 邮件列表与详情 / 搜索（FTS + scope LIKE）/ 设置读写 / 附件列表 / 归档规则与预览全部接通，CDP 实测读到 QQ 账户 1 个、收件箱 278 封、搜索命中、正文与附件元数据；**凭据实测为 App-Bound 密文，免重登目标不可达**，改为重登一次 |
+| 2026-12-08 | M2 本地部分落地：缓存目录 `<APPDATA>\maildesk\attachments\<messageId>\<attachmentId>\<文件名>`、LRU 1 GB（保护归档邮件）、启动补扫 v11 前的缓存标记；删除本地副本带唯一副本保护，打开/预览/定位/保存均按缓存文件工作。实测 17 条附件、12 条已缓存、锁定项删除被拒；流式下载与重试等 M3 连接层 |

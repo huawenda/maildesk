@@ -12,6 +12,9 @@
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json --composite false",
     "typecheck": "npm run typecheck:node && npm run typecheck:web",
     "check:docs": "node scripts/check-docs.mjs",
+    "check:tauri": "node scripts/check-tauri-commands.mjs",
+    "dev:tauri": "vite --config vite.tauri.config.ts",
+    "tauri": "tauri",
     "test": "vitest run",
     "test:watch": "vitest",
     "package": "npm run build && electron-builder --win --config electron-builder.yml",
@@ -37,6 +40,7 @@
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
+    "@tauri-apps/cli": "^2.13.0",
     "@types/node": "^24.10.1",
     "@types/react": "^19.2.7",
     "@types/react-dom": "^19.2.3",

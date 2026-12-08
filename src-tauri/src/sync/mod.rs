@@ -5,6 +5,7 @@ pub mod bodies;
 pub mod body;
 pub mod connection;
 pub mod fetch;
+pub mod idle;
 pub mod mailbox;
 pub mod mutate;
 pub mod reconcile;

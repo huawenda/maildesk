@@ -41,15 +41,18 @@ fn run_sync(
             json!({ "state": "idle", "startedAt": started, "lastSyncAt": messages::now() }),
         ),
         Err(error) => {
-            // 事件里只带人话，不带 "code: " 前缀
-            let message = error
-                .split_once(':')
-                .map(|(_, rest)| rest.trim())
-                .unwrap_or(error.as_str());
-            set_status(
-                app,
-                json!({ "state": "error", "startedAt": started, "error": message }),
-            );
+            // 后台轮询失败不推状态事件：否则每 60 秒弹一次 Toast。
+            // 手动同步失败才提示用户。
+            if !only_inbox {
+                let message = error
+                    .split_once(':')
+                    .map(|(_, rest)| rest.trim())
+                    .unwrap_or(error.as_str());
+                set_status(
+                    app,
+                    json!({ "state": "error", "startedAt": started, "error": message }),
+                );
+            }
         }
     }
     result

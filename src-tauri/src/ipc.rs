@@ -422,10 +422,10 @@ fn dispatch(app: &AppHandle, cmd: &str, args: Option<Value>) -> Result<Value, St
                 .and_then(|value| value.get("read"))
                 .and_then(Value::as_bool)
                 .ok_or_else(|| "bad-request: 缺少 read".to_string())?;
-            db::with_db(app, |conn| {
-                messages::set_read(conn, &ids, read)?;
-                Ok(Value::Null)
-            })
+            db::with_db(app, |conn| messages::set_read(conn, &ids, read))?;
+            // 本地已改完，再尽力把标记推回服务器（失败不阻断）
+            let _ = crate::sync::store::push_flags(app, &ids, Some(read), None);
+            Ok(Value::Null)
         }
 
         "messages:set-flagged" => {
@@ -439,10 +439,9 @@ fn dispatch(app: &AppHandle, cmd: &str, args: Option<Value>) -> Result<Value, St
                 .and_then(|value| value.get("flagged"))
                 .and_then(Value::as_bool)
                 .ok_or_else(|| "bad-request: 缺少 flagged".to_string())?;
-            db::with_db(app, |conn| {
-                messages::set_flagged(conn, &ids, flagged)?;
-                Ok(Value::Null)
-            })
+            db::with_db(app, |conn| messages::set_flagged(conn, &ids, flagged))?;
+            let _ = crate::sync::store::push_flags(app, &ids, None, Some(flagged));
+            Ok(Value::Null)
         }
 
         "messages:unread-counts" => db::with_db(app, |conn| to_value(messages::unread_counts(conn)?)),

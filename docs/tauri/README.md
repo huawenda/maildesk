@@ -42,9 +42,9 @@
 | 阶段 | 内容 | 完成定义（DoD） |
 | --- | --- | --- |
 | M0 骨架（已完成） | Tauri 2 窗口 + 现有 Vite/React 跑起来 + 通道桥骨架 | 窗口能显示、前端 HMR 可用、`app:*` / `window:*` 通道通；`settings:*` 先返回默认值（接库在 M1）；64 通道映射表校验通过 |
-| M1 数据层（已完成） | `rusqlite`（bundled + fts5）+ 迁移 v1–v17 + 读写层 | QQ 账户能建库、列表分页、搜索（含 FTS 排序）与现状一致；**老库直接可见**；旧凭据若为 App-Bound 密文则无法跨 exe 解密，首次连接时提示重新输入（见 §6 第 5 条） |
+| M1 数据层（已完成） | `rusqlite`（bundled + fts5）+ 迁移 v1–v17 + 读写层 | QQ 账户能建库、列表分页、搜索（含 FTS 排序）与现状一致；**老库直接可见**；旧凭据若是跨环境 DPAPI blob（本机主密钥解不开），首次连接时提示重新输入并保存（见 §6 第 5 条） |
 | M2 附件（本地部分已完成） | 缓存目录、流式落盘、LRU、删除本地副本、唯一副本保护 | 20 MB 附件下载成功、断网重试成功、删除本地副本与保护逻辑一致（**下载/重试依赖 M3 的连接层，届时补齐**） |
-| M3 同步（进行中） | 连接、收信、正文、附件、对账、回溯、归档、本地账户 | QQ 与公司账户都能收信；`docs/sync.md` 行为清单逐条勾选通过。**已完成连接、扫描、收信、正文与附件下载、同步状态、收件箱轮询、3 分钟对账；IDLE / 回溯 / 归档待做** |
+| M3 同步（进行中） | 连接、收信、正文、附件、对账、回溯、归档、本地账户 | QQ 与公司账户都能收信；`docs/sync.md` 行为清单逐条勾选通过。**已完成连接、扫描、收信、正文与附件下载、同步状态、收件箱轮询、3 分钟对账、已读/星标上行推送；IDLE / 回溯 / 归档待做** |
 | M4 集成 | 托盘、通知、无边框窗口、单实例、日志轮转、窗口状态记忆、关闭到托盘 | 与现有版本功能对照表无缺口 |
 | M5 验收 | 冒烟、性能基线、渲染比对、打包 | `validation.md` 全部通过 |
 
@@ -68,7 +68,7 @@ src-tauri/
     sync/              连接、收信、正文、附件、对账、回溯、归档（对应 src/main/sync）
     attachments.rs     缓存目录、LRU、缓存标记补扫（对应 src/main/attachments.ts）
     attachments_export.rs 保存 / 预览 / 打开 / 批量保存 / 定位 / 删除本地副本
-    security.rs        凭据（v10 + DPAPI；Electron 45 的 App-Bound 密文不可跨 exe 解密）
+    security.rs        凭据（v10 + DPAPI；跨环境 blob 解不开时回退 LocalMachine，仍失败则提示重填）
 ```
 
 前端保持 `src/renderer` 不变；只把 `src/renderer/src/lib/ipc.ts` 注入的后端实现换成 WebView2 桥。
@@ -132,11 +132,11 @@ Tauri 的 dev server 由 `vite.tauri.config.ts` 提供（`npm run dev:tauri`，`
 2. 分段下载的「网关掐流」行为要在公司网络复测（参数本身不变，客户端读 literal 的方式变了）；
 3. IDLE 的兜底策略必须原样搬（QQ 不主动推 + 网关回收空闲会话），否则症状是「能连上但新邮件不出现」；
 4. WebView2 运行时在受管控镜像里可能缺失或被限制版本；
-5. **凭据兼容（M1 已实测，结论推翻原假设）**：Electron 45.4.1（Chrome 156）的 `safeStorage` 在 Windows 上
-   已从 DPAPI 迁移到 **App-Bound Encryption**——密文是 `v10` + 约 44 字节短包，与写入时的可执行文件绑定，
-   连换一个 Electron exe 都解不开。因此 Tauri **无法复用**老库凭据；`scheme = dpapi` 里只有更老的
-   真 DPAPI 密文能被 `CryptUnprotectData` 解开。升级后需要重新输入一次密码（QQ 授权码本身不变）。
-   Tauri 自己写回用 `v10` + DPAPI，保证自身往返一致；回滚到 Electron 同样需要重登。
+5. **凭据兼容（M1 已实测，结论修正）**：库内残留的 Electron 凭据实测是 **246 字节裸 DPAPI blob**
+   （无 `v10`），来自另一个环境（另一台机器 / 另一个 DPAPI 主密钥），本机在用户与机器 scope 下都解不开；
+   Electron 45（Chrome 156）的 `safeStorage` 已改用 App-Bound（`v10` + 约 44 字节短包），同样无法跨 exe 复用。
+   因此首次连接时需要**重新输入一次密码并保存**（QQ 授权码本身不变）。Tauri 写回 `v10` + DPAPI，
+   实测可解、重启后仍可用；回滚到 Electron 同样需要重登。
 
 ## 7. 变更记录
 

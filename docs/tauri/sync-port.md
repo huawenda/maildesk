@@ -105,10 +105,11 @@ loop attempt in 0..5 {
 - `journal_mode=WAL`、`synchronous=NORMAL`（弱 VDI 机器上磁盘延迟高，收益明显）；
 - 迁移 v1–v17 的 SQL 直接沿用，迁移记录同步到 `docs/data-model.md`（切换时合并）；
 - FTS5 `unicode61` 与 `bm25` 排序保持不变；
-- **凭据（M1 已实测，原假设不成立）**：Electron 45 的 `safeStorage` 在 Windows 上已是
-  **App-Bound Encryption**（`v10` + 约 44 字节短包，绑定写入时的 exe），不是 DPAPI blob；
-  跨 exe 解不开，Electron 自己换 exe 也解不开。Rust 侧对 `scheme = dpapi` 仍先尝试
-  `CryptUnprotectData`（只对更老的真 DPAPI 密文有效），失败即视为「需要重登」；`plain` 按 UTF-8 读。
+- **凭据（M1 已实测，原假设不成立）**：老库里可能残留 Electron `safeStorage` 的 `v10` 密文，
+  也可能是**裸 DPAPI blob**（实测 246 字节、无 `v10`）。后者若来自另一台机器 / 另一个环境，
+  本机拿不到对应 DPAPI 主密钥，`CryptUnprotectData` 在用户与机器 scope 下都会失败；
+  Rust 侧 `open()` 先剥离 `v10` 再解，失败回退 `CRYPTPROTECT_LOCAL_MACHINE`，仍失败即视为「需要重填」；
+  `plain` 按 UTF-8 读。重填并保存后由 Tauri 写回 `v10` + DPAPI，实测可解、重启后仍可用。
   Tauri 自己的写入用 `v10` + DPAPI（`security.rs`），保证自身往返一致；回滚到 Electron 同样需要重登。
   **不要换 keyring**，也不要在启动时因为解不开就清空 credential。
 
@@ -149,3 +150,4 @@ loop attempt in 0..5 {
 | 2026-12-08 | 附件下载落地：`sync/attachment.rs` 整封取回后用 mailparse 按文件名 / Content-ID 提取附件，`.part` 落盘后改名并回写 `cached_at`；`attachments:download` 接通，打开 / 预览 / 保存 / 批量保存未缓存时先补下载。M3 后续再把整封取回换成按 BODYSTRUCTURE 分段（大附件与 30MB 上限） |
 | 2026-12-08 | 收件箱轮询：`sync/watcher.rs` 每 60 秒同步一次收件箱（`only_inbox`），启动 5 秒后先跑一轮；与手动同步互斥（connecting/syncing 跳过）。IDLE 与 3 分钟对账仍未实现，行为清单里「QQ 不主动推」的兜底先用轮询覆盖 |
 | 2026-12-08 | 对账落地：每 3 轮轮询对收件箱执行一次 UID+FLAGS 全量比对，删除服务器已不存在的行（含附件缓存）、对齐服务器侧已读/星标；归档行跳过。本地已读尚未上行 STORE，对账只做正向对齐，避免把用户刚点开的邮件改回未读 |
+| 2026-12-08 | 上行推送落地：`messages:set-read` / `set-flagged` 本地写完后调 `sync/store.rs`，按文件夹分组 `UID STORE ±FLAGS.SILENT (\\Seen / \\Flagged)`；本地文件夹与归档行跳过，失败静默（下一轮对账兜底）。对账仍保持正向对齐，未改回双向覆盖 |

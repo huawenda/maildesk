@@ -70,9 +70,17 @@ fn protect(data: &[u8]) -> Option<Vec<u8>> {
 fn unprotect(data: &[u8]) -> Option<Vec<u8>> {
     unsafe {
         let input = blob(data);
-        let mut output = CRYPT_INTEGER_BLOB::default();
-        CryptUnprotectData(&input, None, None, None, None, 0, &mut output).ok()?;
-        Some(take_output(output))
+        // 先按当前用户解；失败再试 LocalMachine（旧环境可能用机器 scope 加密）
+        for flags in [
+            0u32,
+            windows::Win32::Security::Cryptography::CRYPTPROTECT_LOCAL_MACHINE,
+        ] {
+            let mut output = CRYPT_INTEGER_BLOB::default();
+            if CryptUnprotectData(&input, None, None, None, None, flags, &mut output).is_ok() {
+                return Some(take_output(output));
+            }
+        }
+        None
     }
 }
 

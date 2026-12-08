@@ -82,7 +82,7 @@ WebView2 版本不可控，因此固定一组样例邮件做像素级比对（El
 | 阶段 | 验收项 |
 | --- | --- |
 | M0 | 窗口可显示、HMR 可用、`app:*` / `window:*` 通道通（`settings:*` 暂返回默认值）；64 通道集合校验通过 |
-| M1 | 建库、迁移 v1–v17、列表分页、搜索（FTS + bm25）与现状一致；**数据目录指向 `%APPDATA%\maildesk`，老库直接可见**；旧凭据若为 App-Bound 密文则需重登一次（Electron 45 已非 DPAPI，见 README §6.5） |
+| M1 | 建库、迁移 v1–v17、列表分页、搜索（FTS + bm25）与现状一致；**数据目录指向 `%APPDATA%\maildesk`，老库直接可见**；旧凭据若是跨环境 DPAPI blob（本机主密钥解不开）需重填一次并保存；Tauri 写回 `v10` + DPAPI，实测可解 |
 | M2 | 附件缓存目录、LRU、删除本地副本、唯一副本保护已通过本地验证；20 MB 下载 / 断网重试等 M3 连接层接入后补测 |
 | M3 | §2 与 §3 两组冒烟全通过；`sync-port.md` 行为清单逐条勾选 |
 | M4 | 托盘、通知、无边框窗口、单实例、日志轮转与现状功能对照无缺口 |
@@ -115,7 +115,7 @@ WebView2 版本不可控，因此固定一组样例邮件做像素级比对（El
 | 2026-12-08 | 初版：环境矩阵、QQ 冒烟（6 项）、公司账户冒烟、性能基线指标、渲染比对样例、里程碑清单、弱机优化项与回退标准 |
 | 2026-12-08 | 复审：GPU/内存/磁盘从「已知事实」降为「待确认」并补检测方法；基线新增 WebView2 版本与硬件加速；M1 验收加入「数据目录复用 + 免重登」 |
 | 2026-12-08 | M0 实测（Rust 1.99 / Tauri 2.13 / WebView2）：页面渲染正常、无 console 报错；`app:info` / `settings:get` / `app:log-path` / `app:chrome` / `window:*` 通；最大化事件 `window:state` 往返正常；事件分发器与 5 个事件通道的注入实现一致；未迁移通道按 `internal:` 拒绝。标题栏真实拖动、View Transition 仍待目测 |
-| 2026-12-08 | M1 实测：老库（v17）直接打开，读 QQ 账户 1 个、文件夹 12 个（收件箱 278 封）、正文 1447 字 + HTML 7394 字符、附件页 17 条、归档规则沿用库内值；FTS 与 scope LIKE 搜索命中；`settings:set` 写库后读回一致。凭据实测：Electron 45 的 `v10` 密文为 App-Bound（dev 的 electron.exe 也解不开），**免重登不可达**，改为重登一次 |
+| 2026-12-08 | M1 实测：老库（v17）直接打开，读 QQ 账户 1 个、文件夹 12 个（收件箱 278 封）、正文 1447 字 + HTML 7394 字符、附件页 17 条、归档规则沿用库内值；FTS 与 scope LIKE 搜索命中；`settings:set` 写库后读回一致。凭据实测：库内旧密文是 246 字节裸 DPAPI blob（无 `v10`），属于另一环境的主密钥，本机用户 / 机器 scope 都解不开；在 Tauri 里重填并保存后写回 `v10` + DPAPI（249 字节），诊断 `decrypt=OK`，随后全量同步 11 个文件夹 0 错误 |
 | 2026-12-08 | M2 本地实测：附件 17 条 / 已缓存 12 条（251 MB，低于 1 GB 上限）；唯一副本（归档邮件的 `mail.eml`）删除被拒；未缓存附件打开/保存返回 `network:` 提示；非图片预览与缺失文件定位按预期拒绝；阅读器 chip 的 `cachedAt` / `part` 正常 |
 | 2026-12-08 | M3 连接层实测（`imap` crate 2.4.1 + native-tls）：QQ `imap.qq.com:993` 隐式 TLS 能完成握手并进入登录（错误密码返回 `auth`）；`tls-insecure` 路径同样可用；`143` 在本机网络 TCP 超时（未验证 STARTTLS 升级，待公司网络复测）；DNS 失败归类 `network`。`folders:scan` 接线正确：读不到凭据时返回 `auth`，未知账户返回 `not-found` |
 | 2026-12-08 | M3 收信实测：首次真实同步从 QQ 拉回 282 封 header（收件箱 281、测试1 1），主题 RFC2047 解码、发件人、已读、时间正确；本地归档 160 封未受影响。两个踩坑：① `Session::list(None, None)` 是 `LIST "" ""`，只返回根层级，配合「清理服务器已删文件夹」误删过本地缓存，已改为 `list(Some(""), Some("*"))` 并加「结果无 INBOX 就不清理」护栏；② `SELECT "INBOX"` 在 QQ 上返回 NONEXISTENT，裸名不加引号才正常（含空格的名称仍需引号，`Sent Messages`/`Deleted Messages` 仍待排查） |
@@ -125,3 +125,4 @@ WebView2 版本不可控，因此固定一组样例邮件做像素级比对（El
 | 2026-12-08 | 附件下载实测：`sync/attachment.rs` 在未缓存时整封取回并按文件名 / Content-ID 提取，写 `<messageId>/<attachmentId>/<文件名>`（先 `.part` 再改名）并回写 `cached_at`；打开 / 预览 / 保存 / 批量保存都会先补下载。实测已发送邮件里的 `IMG_20261025_212956.jpg`（3.98 MB）下载成功、文件落盘、`cachedAt` 更新；附件提取带单测 |
 | 2026-12-08 | 轮询实测：`sync/watcher.rs` 启动 5 秒后先同步一轮收件箱，之后每 60 秒一次；手动同步（connecting/syncing）期间自动跳过。日志多轮 `{"added":0,"errors":[],"folders":1}`，`sync:status` 保持 idle + lastSyncAt，UI 显示「已同步 · 刚刚」。IDLE 尚未实现，目前新邮件最多延迟 60 秒 |
 | 2026-12-08 | 对账实测：每 3 轮轮询（约 3 分钟）对收件箱执行一次 `UID FETCH 1:* (UID FLAGS)`，与本地 UID 索引比对，删除服务器已不存在的行、对齐服务器侧的已读/星标。首轮日志 `{"flags":3,"removed":0}`。为不回滚本地已读（尚无上行 STORE），对账只做「服务器已读/星标 → 本地」的正向对齐 |
+| 2026-12-08 | 上行推送实测：`sync/store.rs` 把已读/星标变更按文件夹分组后 `UID STORE ±FLAGS.SILENT` 回服务器，失败不阻断本地。实测把「tiamobit@gmail.com 的安全提醒」标已读，日志 `[store] 已推送 1 封：+FLAGS.SILENT (\Seen)`，本地 `isRead = true` |

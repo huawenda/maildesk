@@ -5,4 +5,5 @@ pub mod fetch;
 pub mod mailbox;
 pub mod reconcile;
 pub mod scan;
+pub mod store;
 pub mod watcher;

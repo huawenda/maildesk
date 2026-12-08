@@ -475,6 +475,31 @@ pub fn oldest_uid(conn: &Connection, folder_id: &str) -> Result<Option<i64>, Str
     .map_err(super::db_err)
 }
 
+/// 还没有正文的行（后台正文链按最近优先补）。
+pub fn needing_body_ids(conn: &Connection, limit: i64) -> Result<Vec<String>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id FROM message \
+             WHERE body_text IS NULL AND body_html IS NULL \
+             ORDER BY sent_at DESC, rowid DESC LIMIT ?",
+        )
+        .map_err(super::db_err)?;
+    let rows = stmt
+        .query_map(params![limit], |row| row.get::<_, String>(0))
+        .map_err(super::db_err)?;
+    rows.collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(super::db_err)
+}
+
+pub fn count_needing_body(conn: &Connection) -> Result<i64, String> {
+    conn.query_row(
+        "SELECT COUNT(*) FROM message WHERE body_text IS NULL AND body_html IS NULL",
+        [],
+        |row| row.get(0),
+    )
+    .map_err(super::db_err)
+}
+
 /// 文件夹里本地已有多少封（回溯进度与「是否已补完」判断）。
 pub fn count_in_folder(conn: &Connection, folder_id: &str) -> Result<i64, String> {
     conn.query_row(

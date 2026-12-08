@@ -57,6 +57,8 @@ fn main() {
             sync::watcher::spawn(app.handle().clone());
             // 历史回溯：首屏窗口之外的旧邮件在后台按游标往前补
             sync::backfill::spawn(app.handle().clone());
+            // 正文后台链：缺正文的邮件按最近优先在后台补齐
+            sync::bodies::spawn(app.handle().clone());
 
             // 最大化 / 还原时给前端推 window:state（前端窗口三键依赖它换图标）
             let handle = app.handle().clone();

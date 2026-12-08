@@ -1,6 +1,7 @@
 pub mod archive;
 pub mod attachment;
 pub mod backfill;
+pub mod bodies;
 pub mod body;
 pub mod connection;
 pub mod fetch;

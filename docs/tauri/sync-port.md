@@ -1,0 +1,140 @@
+# 同步链路移植规格
+
+> 目标：把 `src/main/sync/**` 的行为**逐条**搬到 Rust，而不是「重写一个新同步器」。
+> 行为口径的正式描述仍是 [docs/sync.md](../sync.md)；本文只记「怎么对应」和「哪些常量/策略不能丢」。
+
+## 1. 模块映射
+
+| TS（现状） | Rust（目标） | 职责 |
+| --- | --- | --- |
+| `sync/connection.ts` | `sync/connection.rs` | 连接参数构造，测试连接与真实同步共用 |
+| `sync/manager.ts` | `sync/mod.rs` | 引擎注册表、事件广播、附件下载管理、状态聚合 |
+| `sync/engine.ts` | `sync/engine.rs` | 生命周期、队列、定时器、对账/回溯调度 |
+| `sync/folder-refresh.ts` | `sync/folders.rs` | 文件夹清单与 STATUS 刷新 |
+| `sync/reconcile.ts` | `sync/reconcile.rs` | 双向对账（UID/FLAGS/Message-ID 认领） |
+| `sync/bodies.ts` | `sync/bodies.rs` | 正文补齐链与进度 |
+| `sync/body-chunks.ts` | `sync/body_chunks.rs` | 正文按块取回（多封合并成 BODY[part] 批量） |
+| `sync/attachment-download.ts` | `sync/attachment.rs` | 附件分段下载、重试、取消 |
+| `sync/attachment-tail.ts` | `sync/attachment_tail.rs` | 「数据已全但流未结束」判定与收尾 |
+| `sync/parse.ts` | `sync/parse.rs` | BODYSTRUCTURE/part、MIME 解码、摘要 |
+| `sync/archive.ts` | `sync/archive.rs` | 自动归档（先缓存再删服务器副本） |
+| `sync/maintenance.ts` | `sync/maintenance.rs` | 一次性历史修补（附件标记、收件人姓名） |
+| `sync/eml.ts` | `sync/eml.rs` | 导出 `.eml` |
+
+## 2. 连接参数必须一一对应
+
+来源：[connection.ts](../../src/main/sync/connection.ts)。
+
+| 参数 | 现值 | Rust 侧要求 |
+| --- | --- | --- |
+| 隐式 TLS | `security = "tls"` → 直连 993 | `connect_tls` |
+| STARTTLS | `starttls` / `starttls-insecure` → **强制升级** | 必须先发 `STARTTLS` 再握手；不允许机会式降级 |
+| 证书校验 | 仅 `tls` / `starttls` 校验；`*-insecure` 关闭 | `danger_accept_invalid_certs(true)`（native-tls） |
+| 连接超时 | 30 s | 同名参数 |
+| 问候超时 | 30 s | 同名参数 |
+| socket 超时 | 120 s | 同名参数 |
+| clientInfo | `MailDesk <version>` | 保持可识别 |
+
+注意：QQ 账户走「993 + 校验证书 + 授权码」；公司账户走「143 + STARTTLS + 忽略证书」。
+两者必须共用**同一个**连接参数构造函数，禁止测试连接与真实同步各写一套（历史上出过
+「测试报错、保存后能收」的误导）。
+
+## 3. 行为对齐清单（丢一条就会退化成「能连上但不对」）
+
+| 机制 | 现值 | 来源 |
+| --- | --- | --- |
+| 收件箱轮询 | **60 s**（QQ 的 IDLE 不主动推，必须靠轮询兜底） | `engine.ts` `POLL_INTERVAL` |
+| 对账间隔 | **3 min**，每 5 轮做一次深扫 | `engine.ts` `RECONCILE_INTERVAL` / `DEEP_RECONCILE_EVERY` |
+| 文件夹树刷新 | **15 min**（或手动同步 / 进程首轮） | `engine.ts` `FOLDER_REFRESH_INTERVAL` |
+| 进入 IDLE 的延迟 | **5 s**（库默认 15 s，已调短） | `engine.ts` `autoIdleDelay` |
+| 正文连接保活 | **60 s NOOP**；正文连接不参与 IDLE（网关 2–3 分钟回收会话） | `engine.ts` `BODY_KEEPALIVE_MS` |
+| 正文批次 | 每批 500 封，最多 3 轮换连接 | `bodies.ts` `BODY_BATCH` / `BODY_PASSES` |
+| 内联取正文阈值 | 单文件夹 ≤ 150 封时同步内联取，超过交给后台链 | `docs/sync.md` 正文与内联取信一节 |
+| 摘要修复批量 | **50 封/批，最多 200 轮**（避免老数据首启把 500 封 HTML 同时读入内存） | `engine.ts` `repairSnippets()` |
+| 附件分段窗口 | 默认 **2 MB**，最小 256 KB，环境变量可覆盖 | `attachment-download.ts` `ATTACHMENT_CHUNK` |
+| 附件失败重试 | 最多 **5 次**，窗口对半缩小；仅瞬时错误重试 | 同上 `ATTACHMENT_RETRIES` / `ATTACHMENT_TRANSIENT` |
+| 附件判停滞 | 60 s 无新字节判定 stalled | 同上 `ATTACHMENT_STALL_MS` |
+| 流末尾收尾 | 已收字节与 `total` 相差 ≤ 4 字节、且安静超过 5 s → 主动结束，不整段重下（4 字节是 BODYSTRUCTURE 估算误差的容差） | `sync/attachment-tail.ts` |
+| 落盘方式 | 写 `.part` 再 rename；中断不留半截缓存 | `attachments.ts` `streamToFile()` |
+| 附件缓存上限 | 1 GB，按 mtime LRU；归档邮件的附件不参与淘汰 | `attachments.ts` `CACHE_LIMIT` |
+| 下载取消语义 | 取消标记是**每次尝试的局部标志**；取消同时把 job 从任务表摘掉 | `attachment-download.ts`（2026-12-08 修复） |
+
+## 4. 收信主流程（按现有顺序）
+
+1. `refreshFolders()`：LIST + STATUS，写回 `uid_next` / 封数 / 未读；
+2. `syncFolder()`：SELECT → 从 `last_synced_uid + 1` 增量拉（`UID FETCH` 头部 + `BODYSTRUCTURE`）；
+3. 先落库头部并发 `messages { added }`，让列表立刻可见；
+4. 正文：≤ 150 封则同锁内取完，否则交给后台正文链；
+5. 内联取完补发 `messages { added: 0, bodiesDone: true }`，触发摘要/附件标记刷新；
+6. 断流重试包在单文件夹同步外层；重连后从游标继续。
+
+要求：顺序与事件时机保持一致，前端对 `added > 0` / `bodiesDone` 的刷新语义有依赖。
+
+## 5. 附件分段下载（最容易踩坑的一段）
+
+```rust
+// 语义要点，不是最终实现
+loop attempt in 0..5 {
+    if canceled { return None }                       // 局部标志，不是全局 set
+    match fetch_part_ranged(uid, part, offset, chunk) {
+        Ok(bytes) if complete  => finalize_and_rename(),
+        Ok(_) if stalled_60s   => shrink_chunk(),
+        Err(e) if transient    => shrink_chunk(),
+        Err(e)                 => emit_error(); return Err(e),
+    }
+}
+```
+
+- 每块用 `UID FETCH BODY.PEEK[part]<offset.length>`，按 literal **边收边写**，不要整块入内存；
+- 只看 `RFC822.SIZE` 与实际字节判断是否收完；
+- 取消后 `pending` 状态归零，重试必须能立刻重新开始（不允许复用已返回 null 的旧任务）。
+
+## 6. 对账 / 回溯 / 归档 / 本地账户
+
+| 能力 | 移植要点 |
+| --- | --- |
+| 双向对账 | 枚举 UID+FLAGS → 补拉缺失、删本地多余、回读已读；Message-ID 认领「服务器侧移动」 |
+| 历史回溯 | `backfill_uid` 游标向前翻，`< 1` 表示到底；每批结束后推进并落库 |
+| 自动归档 | 先缓存正文与附件，再删服务器副本；附件 LRU 保护归档行 |
+| 本地账户 | `folder.local = 1` 永不参与网络；本地移动/删除、合成负 UID |
+| 待推送已读 | `(folderId, uid) → bool` 队列，对账时批量 `UID STORE` |
+
+## 7. 数据层
+
+- 单写者：所有写操作经一个 `DbActor`（`mpsc`）串行，避免多连接写冲突；读可用连接池；
+- `journal_mode=WAL`、`synchronous=NORMAL`（弱 VDI 机器上磁盘延迟高，收益明显）；
+- 迁移 v1–v17 的 SQL 直接沿用，迁移记录同步到 `docs/data-model.md`（切换时合并）；
+- FTS5 `unicode61` 与 `bm25` 排序保持不变；
+- **凭据沿用现有存储**：`credential` 表的 `scheme = dpapi` BLOB 用 Windows DPAPI（`CryptUnprotectData`）解密，
+  `plain` 继续按 UTF-8 读；**不要换 keyring**（换了老账户全部要重新登录）。Electron 的
+  `shouldReEncrypt` 分支不需要移植。
+
+## 8. 测试策略
+
+| 对象 | 方式 |
+| --- | --- |
+| `parse.ts` 全量逻辑 | 逐函数移植，`#[test]` 对齐现有 [parse.test.ts](../../src/main/sync/parse.test.ts) 的用例 |
+| 迁移与事务 | rusqlite 内存库，复用现有 SQL 与断言 |
+| 分组/格式化 | 仍在前端 TS，`vitest` 不动 |
+| 同步行为 | 公司网络 + QQ 双账户冒烟（见 `validation.md`），不做网络单测 |
+
+## 9. 移植顺序建议
+
+`parse.rs`（纯逻辑、有测试）→ `db`（迁移 + 查询）→ `attachments`（流式落盘 + LRU）→
+`connection`（两种安全形态）→ `bodies` → `engine`（定时器/队列）→ `reconcile`/`archive` →
+`manager`（事件与下载管理）。
+
+## 10. 未决问题
+
+1. Rust IMAP 库对 STARTTLS 的原生支持程度（可能需要手写 `STARTTLS` 命令后升级连接）；
+2. literal 流式读取的 API 形态（决定 watchdog 与「末尾收尾」怎么实现）；
+3. 服务端会话并发上限（正文 worker 数量在 QQ 与公司网关上的实际可用值）；
+4. IDLE 被网关静默断开后的行为差异，是否需要在 Rust 侧重置 60 s 轮询的相位。
+
+## 11. 变更记录
+
+| 日期 | 变更 |
+| --- | --- |
+| 2026-12-08 | 初版：模块映射、连接参数对齐、行为对齐清单（14 项）、分段下载语义、测试策略与未决问题 |
+| 2026-12-08 | 复审：补收尾条件容差（≤4 字节 / `total` 未知不收尾）、凭据沿用 DPAPI 与 `plain` 兜底、修正笔误 |
+| 2026-12-08 | 三轮审：模块映射补 `body-chunks` / `attachment-tail`；行为清单补「文件夹树 15 min 刷新」 |

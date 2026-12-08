@@ -1,3 +1,5 @@
+use std::sync::Mutex;
+
 use serde::Serialize;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
@@ -83,6 +85,16 @@ pub const CHANNELS: &[&str] = &[
     "settings:get",
     "settings:set",
 ];
+
+/// 同步状态快照：`sync:status` 读取，`sync:event` 的 `state` 事件推送同一份。
+/// M3 阶段一只维护 disconnected / connecting / error / idle 四个状态。
+pub struct SyncStatusState(pub Mutex<Value>);
+
+impl SyncStatusState {
+    pub fn new() -> Self {
+        Self(Mutex::new(json!({ "state": "disconnected" })))
+    }
+}
 
 /// 桥的唯一入口：前端 `window.mail` 的每个方法都落到这里。
 /// 返回 `Err` 时字符串必须是 `"<code>: <说明>"`，前端 `describeIpcError` 依赖该格式。
@@ -386,6 +398,11 @@ fn dispatch(app: &AppHandle, cmd: &str, args: Option<Value>) -> Result<Value, St
 
         "messages:get" => {
             let id = single_str(&args)?;
+            // 本地没有正文时才回服务器取一次（点开邮件懒加载）
+            let has_body = db::with_db(app, |conn| messages::has_body(conn, &id))?;
+            if !has_body {
+                crate::sync::body::fetch_body(app, &id)?;
+            }
             db::with_db(app, |conn| to_value(messages::get(conn, &id)?))
         }
 
@@ -526,7 +543,14 @@ fn dispatch(app: &AppHandle, cmd: &str, args: Option<Value>) -> Result<Value, St
         }
 
         // M3 接同步引擎前先给前端一个稳定的空态，避免状态面板一直报错
-        "sync:status" => Ok(json!({ "state": "disconnected" })),
+        "sync:status" => {
+            let state = app.state::<SyncStatusState>();
+            let guard = state
+                .0
+                .lock()
+                .map_err(|_| "internal: 同步状态锁已损坏".to_string())?;
+            Ok(guard.clone())
+        }
         "sync:overview" => Ok(json!({ "generatedAt": messages::now(), "accounts": [] })),
         "sync:now" => {
             let account_id = args.as_ref().and_then(Value::as_str);

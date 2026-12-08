@@ -19,6 +19,7 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
+        .manage(ipc::SyncStatusState::new())
         .invoke_handler(tauri::generate_handler![ipc::ipc_request])
         .setup(|app| {
             // 数据目录复用 %APPDATA%\maildesk：老库直接可见，不需要重新登录

@@ -348,6 +348,93 @@ pub fn reset_after_uid_validity(conn: &Connection, folder_id: &str) -> Result<()
     }
 }
 
+/// 解析正文后要写入的附件元数据（part 暂不写，下载能力在 M3 后续补）。
+pub struct ParsedAttachment {
+    pub filename: Option<String>,
+    pub mime: Option<String>,
+    pub size: Option<i64>,
+    pub content_id: Option<String>,
+}
+
+/// 写入正文与附件元数据；摘要只在正文非空时覆盖已有的空值。
+pub fn set_parsed_body(
+    conn: &Connection,
+    id: &str,
+    text: &str,
+    html: Option<&str>,
+    attachments: &[ParsedAttachment],
+) -> Result<(), String> {
+    let snippet: String = text
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(120)
+        .collect();
+    conn.execute_batch("BEGIN").map_err(super::db_err)?;
+    let step = (|| -> Result<(), String> {
+        conn.execute(
+            "UPDATE message SET body_text = ?, body_html = ?, has_html = ?, has_attachments = ?, \
+             snippet = CASE WHEN snippet IS NULL OR snippet = '' THEN ? ELSE snippet END WHERE id = ?",
+            params![
+                text,
+                html,
+                if html.is_some() { 1 } else { 0 },
+                if attachments.is_empty() { 0 } else { 1 },
+                if snippet.is_empty() { None } else { Some(snippet) },
+                id
+            ],
+        )
+        .map_err(super::db_err)?;
+        conn.execute(
+            "DELETE FROM attachment WHERE message_id = ?",
+            params![id],
+        )
+        .map_err(super::db_err)?;
+        let mut stmt = conn
+            .prepare(
+                "INSERT INTO attachment (id, message_id, filename, mime, size, content_id, local_path, part) \
+                 VALUES (?, ?, ?, ?, ?, ?, NULL, NULL)",
+            )
+            .map_err(super::db_err)?;
+        for item in attachments {
+            stmt.execute(params![
+                uuid::Uuid::new_v4().to_string(),
+                id,
+                item.filename,
+                item.mime,
+                item.size,
+                item.content_id
+            ])
+            .map_err(super::db_err)?;
+        }
+        Ok(())
+    })();
+    match step {
+        Ok(()) => {
+            conn.execute_batch("COMMIT").map_err(super::db_err)?;
+            Ok(())
+        }
+        Err(error) => {
+            let _ = conn.execute_batch("ROLLBACK");
+            Err(error)
+        }
+    }
+}
+
+/// 当前邮件是否已有可用正文（懒加载判断用）。
+pub fn has_body(conn: &Connection, id: &str) -> Result<bool, String> {
+    let value: Option<Option<String>> = conn
+        .query_row(
+            "SELECT body_text FROM message WHERE id = ?",
+            params![id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(super::db_err)?;
+    Ok(matches!(value, Some(Some(_))))
+}
+
 pub fn set_read(conn: &Connection, ids: &[String], read: bool) -> Result<(), String> {
     set_flag(conn, ids, "is_read", read)
 }

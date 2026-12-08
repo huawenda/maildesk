@@ -1,13 +1,49 @@
 use imap::types::Flag;
 use serde_json::{json, Value};
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 
 use crate::db::{self, accounts, folders, messages};
 use crate::sync::connection;
 
+/// 同步状态同时写进 managed state（`sync:status` 读）并推 `sync:event` 的 state 事件。
+fn set_status(app: &AppHandle, status: Value) {
+    if let Some(state) = app.try_state::<crate::ipc::SyncStatusState>() {
+        if let Ok(mut guard) = state.0.lock() {
+            *guard = status.clone();
+        }
+    }
+    crate::bridge::emit(app, "sync:event", &json!({ "type": "state", "status": status }));
+}
+
 /// 一次手动同步：连接每个启用的 IMAP 账户，拉取新 UID 的头部写入本地库。
 /// M3 当前只做 header（不含正文 / 附件 / BODYSTRUCTURE），点开邮件时再补。
 pub fn sync_now(app: &AppHandle, account_id: Option<&str>) -> Result<Value, String> {
+    let started = messages::now();
+    set_status(app, json!({ "state": "connecting", "startedAt": started }));
+
+    let result = sync_all(app, account_id);
+
+    match &result {
+        Ok(_) => set_status(
+            app,
+            json!({ "state": "idle", "startedAt": started, "lastSyncAt": messages::now() }),
+        ),
+        Err(error) => {
+            // 事件里只带人话，不带 "code: " 前缀
+            let message = error
+                .split_once(':')
+                .map(|(_, rest)| rest.trim())
+                .unwrap_or(error.as_str());
+            set_status(
+                app,
+                json!({ "state": "error", "startedAt": started, "error": message }),
+            );
+        }
+    }
+    result
+}
+
+fn sync_all(app: &AppHandle, account_id: Option<&str>) -> Result<Value, String> {
     let targets = db::with_db(app, |conn| match account_id {
         Some(id) => Ok(accounts::get(conn, id)?.into_iter().collect::<Vec<_>>()),
         None => accounts::list(conn),

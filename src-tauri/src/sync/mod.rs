@@ -1,3 +1,4 @@
+pub mod body;
 pub mod connection;
 pub mod fetch;
 pub mod mailbox;

@@ -74,7 +74,14 @@ fn sync_accounts(
     for account in targets {
         let password = db::with_db(app, |conn| Ok(accounts::read_password(conn, &account.id)))?;
         let Some(password) = password else {
-            return Err("auth: 无法读取该账户的密码，请在设置里重新填写一次".to_string());
+            // 手动同步单个账户时如实报错；全量同步（轮询 / 同步全部）跳过这个账户，
+            // 不能让一个解不开的旧凭据把其它账户也拖下水。
+            if account_id.is_some() {
+                return Err("auth: 无法读取该账户的密码，请在设置里重新填写一次".to_string());
+            }
+            #[cfg(debug_assertions)]
+            eprintln!("[sync] 账户 {} 没有可用凭据，已跳过", account.email);
+            continue;
         };
         let target = connection::target_from(&account);
         let mut session = connection::open(&target, &password)?;

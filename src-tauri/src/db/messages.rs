@@ -481,6 +481,76 @@ pub fn set_read(conn: &Connection, ids: &[String], read: bool) -> Result<(), Str
     set_flag(conn, ids, "is_read", read)
 }
 
+/// 文件夹里当前未读数（「全部标为已读」的返回值，要在改库之前取）。
+pub fn count_unread(conn: &Connection, folder_id: &str) -> Result<i64, String> {
+    conn.query_row(
+        "SELECT COUNT(*) FROM message WHERE folder_id = ? AND is_read = 0",
+        params![folder_id],
+        |row| row.get(0),
+    )
+    .map_err(super::db_err)
+}
+
+/// 整个文件夹标为已读（服务器侧由调用方先一次性 STORE，本地只做这一句）。
+pub fn mark_folder_read(conn: &Connection, folder_id: &str) -> Result<usize, String> {
+    conn.execute(
+        "UPDATE message SET is_read = 1 WHERE folder_id = ? AND is_read = 0",
+        params![folder_id],
+    )
+    .map_err(super::db_err)
+}
+
+/// 本地文件夹之间搬移：改 folder_id 并分配新的负数 UID（一次事务，不联网）。
+pub fn move_to_local_folder(
+    conn: &Connection,
+    ids: &[String],
+    target_folder_id: &str,
+) -> Result<usize, String> {
+    if ids.is_empty() {
+        return Ok(0);
+    }
+    conn.execute_batch("BEGIN").map_err(super::db_err)?;
+    let result = (|| -> Result<usize, String> {
+        let min: Option<i64> = conn
+            .query_row(
+                "SELECT MIN(uid) FROM message WHERE folder_id = ?",
+                params![target_folder_id],
+                |row| row.get(0),
+            )
+            .map_err(super::db_err)?;
+        let mut uid = match min {
+            Some(value) if value < 0 => value,
+            _ => 0,
+        };
+        let mut stmt = conn
+            .prepare("UPDATE message SET folder_id = ?, uid = ? WHERE id = ?")
+            .map_err(super::db_err)?;
+        for id in ids {
+            uid -= 1;
+            stmt.execute(params![target_folder_id, uid, id])
+                .map_err(super::db_err)?;
+        }
+        Ok(ids.len())
+    })();
+    match result {
+        Ok(count) => {
+            conn.execute_batch("COMMIT").map_err(super::db_err)?;
+            Ok(count)
+        }
+        Err(error) => {
+            let _ = conn.execute_batch("ROLLBACK");
+            Err(error)
+        }
+    }
+}
+
+/// 清空一个文件夹的本地行（附件走外键级联删除）。
+pub fn clear_folder(conn: &Connection, folder_id: &str) -> Result<(), String> {
+    conn.execute("DELETE FROM message WHERE folder_id = ?", params![folder_id])
+        .map(|_| ())
+        .map_err(super::db_err)
+}
+
 /// 单个附件元数据（打开 / 删除 / 定位时需要文件名、mime 与本地路径）。
 pub fn attachment(conn: &Connection, id: &str) -> Result<Option<Attachment>, String> {
     let mut stmt = conn

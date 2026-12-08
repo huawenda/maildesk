@@ -8,7 +8,7 @@ use crate::db::{self, accounts, folders, messages};
 use crate::sync::connection;
 
 /// 移动 / 复制到另一个服务器文件夹（同账户）。移动 = COPY + 标记 \Deleted + UID EXPUNGE。
-/// 目标为本地账户时暂不支持（本地搬移需要重排本地 UID，留到 M4）。
+/// 本地文件夹之间只做 SQL 搬移；服务器 → 本地需要先缓存正文/附件（同归档），暂不支持。
 pub fn move_or_copy(
     app: &AppHandle,
     ids: &[String],
@@ -17,9 +17,6 @@ pub fn move_or_copy(
 ) -> Result<Value, String> {
     let target = db::with_db(app, |conn| folders::get(conn, target_folder_id))?
         .ok_or_else(|| "not-found: folder".to_string())?;
-    if target.local {
-        return Err("unsupported: 暂不支持移动到本地文件夹".to_string());
-    }
 
     let rows = db::with_db(app, |conn| {
         let mut rows = Vec::new();
@@ -42,13 +39,31 @@ pub fn move_or_copy(
             failed += items.len();
             continue;
         };
-        if folder.local || folder.account_id != target.account_id {
+        if folder.account_id != target.account_id {
             failed += items.len();
             continue;
         }
         // 源就是目标（把邮件「移动」到当前文件夹）：无需动服务器
         if is_move && folder.id == target.id {
             moved += items.len();
+            continue;
+        }
+        if folder.local {
+            if target.local {
+                let local_ids: Vec<String> = items.iter().map(|(id, _)| id.clone()).collect();
+                db::with_db(app, |conn| {
+                    messages::move_to_local_folder(conn, &local_ids, &target.id)
+                })?;
+                moved += local_ids.len();
+            } else {
+                // 本地 → 服务器需要 APPEND 上传，M3 暂不做
+                failed += items.len();
+            }
+            continue;
+        }
+        if target.local {
+            // 服务器 → 本地要先缓存正文与附件再删服务器副本（同归档），暂不支持
+            failed += items.len();
             continue;
         }
         let Some(account) =
@@ -93,7 +108,8 @@ pub fn move_or_copy(
             }
         }
 
-        if copied && is_move {
+        let expunged = copied && is_move;
+        if expunged {
             let _ = session.uid_store(&set, "+FLAGS.SILENT (\\Deleted)");
             let _ = session.uid_expunge(&set);
             let local_ids: Vec<String> = items.iter().map(|(id, _)| id.clone()).collect();
@@ -102,7 +118,13 @@ pub fn move_or_copy(
                 attachments::drop_message_cache(id);
             }
         }
-        let _ = session.logout();
+        if expunged {
+            // QQ 在批量 UID EXPUNGE 后可能补发延迟的完成响应，紧接着 LOGOUT 会读到上一次的
+            // tag，imap crate 直接断言 abort。这里不再发任何命令，直接丢弃连接。
+            drop(session);
+        } else {
+            let _ = session.logout();
+        }
 
         if copied {
             moved += items.len();
@@ -111,7 +133,8 @@ pub fn move_or_copy(
         }
     }
 
-    if moved > 0 {
+    // 本地文件夹没有 IMAP 游标可补，只有服务器目标需要后台补同步
+    if moved > 0 && !target.local {
         refresh_target_async(app.clone(), target_folder_id.to_string(), moved);
     }
     crate::bridge::emit(
@@ -144,6 +167,123 @@ fn refresh_target_async(app: AppHandle, folder_id: String, expected: usize) {
             Err(error) => println!("[mutate] 刷新目标文件夹失败：{error}"),
         }
     });
+}
+
+/// 整箱标为已读：服务端一次 `STORE 1:* +FLAGS \Seen`，本地一次 SQL。
+/// 本地文件夹不联网，直接改库。
+pub fn mark_folder_read(app: &AppHandle, folder_id: &str) -> Result<Value, String> {
+    let folder = db::with_db(app, |conn| folders::get(conn, folder_id))?
+        .ok_or_else(|| "not-found: folder".to_string())?;
+    let updated = db::with_db(app, |conn| messages::count_unread(conn, &folder.id))?;
+    if !folder.local {
+        let account = db::with_db(app, |conn| accounts::get(conn, &folder.account_id))?
+            .ok_or_else(|| "not-found: account".to_string())?;
+        let password = db::with_db(app, |conn| Ok(accounts::read_password(conn, &account.id)))?
+            .ok_or_else(|| "auth: 无法读取该账户的密码，请在设置里重新填写一次".to_string())?;
+        let target = connection::target_from(&account);
+        let mut session = connection::open(&target, &password)?;
+        let mailbox = connection::select_folder(&mut session, &folder.path)?;
+        if mailbox.exists > 0 {
+            session
+                .store("1:*", "+FLAGS.SILENT (\\Seen)")
+                .map_err(connection::map_imap_error)?;
+        }
+        let _ = session.logout();
+    }
+    db::with_db(app, |conn| messages::mark_folder_read(conn, &folder.id))?;
+    crate::bridge::emit(
+        app,
+        "sync:event",
+        &json!({ "type": "messages", "folderId": folder.id, "added": 0 }),
+    );
+    Ok(json!({ "updated": updated }))
+}
+
+/// 清空文件夹：把邮件全部移到「已删除」（可恢复），不永久删除。
+pub fn trash_all(app: &AppHandle, folder_id: &str) -> Result<Value, String> {
+    let folder = db::with_db(app, |conn| folders::get(conn, folder_id))?
+        .ok_or_else(|| "not-found: folder".to_string())?;
+    let trash = db::with_db(app, |conn| folders::list(conn, Some(&folder.account_id)))?
+        .into_iter()
+        .find(|item| item.role.as_deref() == Some("trash"))
+        .ok_or_else(|| "unsupported: 这个账户没有可用的「已删除」文件夹".to_string())?;
+    if trash.id == folder.id {
+        return Err("unsupported: 这个账户没有可用的「已删除」文件夹".to_string());
+    }
+    let ids = db::with_db(app, |conn| messages::ids_in_folder(conn, &folder.id))?;
+    if ids.is_empty() {
+        return Ok(json!({ "moved": 0, "failed": 0 }));
+    }
+    move_or_copy(app, &ids, &trash.id, true)
+}
+
+/// 清空文件夹（服务器与本地永久删除）。本地文件夹只删本地行。
+pub fn empty_folder(app: &AppHandle, folder_id: &str) -> Result<Value, String> {
+    let folder = db::with_db(app, |conn| folders::get(conn, folder_id))?
+        .ok_or_else(|| "not-found: folder".to_string())?;
+    let ids = db::with_db(app, |conn| messages::ids_in_folder(conn, &folder.id))?;
+
+    if folder.local {
+        db::with_db(app, |conn| {
+            messages::clear_folder(conn, &folder.id)?;
+            folders::reset_backfill_uid(conn, &folder.id)
+        })?;
+        for id in &ids {
+            attachments::drop_message_cache(id);
+        }
+        crate::bridge::emit(
+            app,
+            "sync:event",
+            &json!({ "type": "messages", "folderId": folder.id, "added": 0, "removed": ids.len() }),
+        );
+        return Ok(json!({ "deleted": ids.len(), "failed": 0 }));
+    }
+
+    let account = db::with_db(app, |conn| accounts::get(conn, &folder.account_id))?
+        .ok_or_else(|| "not-found: account".to_string())?;
+    let password = db::with_db(app, |conn| Ok(accounts::read_password(conn, &account.id)))?
+        .ok_or_else(|| "auth: 无法读取该账户的密码，请在设置里重新填写一次".to_string())?;
+    let target = connection::target_from(&account);
+    let mut session = connection::open(&target, &password)?;
+    let mailbox = connection::select_folder(&mut session, &folder.path)?;
+    let server_before = mailbox.exists as i64;
+    if server_before > 0 {
+        session
+            .store("1:*", "+FLAGS.SILENT (\\Deleted)")
+            .map_err(connection::map_imap_error)?;
+        session.expunge().map_err(connection::map_imap_error)?;
+        // 批量 EXPUNGE 后这个会话的响应可能已错位，换一条新连接做复查
+        drop(session);
+        session = connection::open(&target, &password)?;
+    }
+    // QQ 对批量 EXPUNGE 不可靠：复查一次，还有残留就按失败返回，本地不动
+    let after = connection::select_folder(&mut session, &folder.path)?;
+    let remaining = after.exists as i64;
+    let _ = session.logout();
+    if remaining > 0 {
+        return Ok(json!({
+            "deleted": (ids.len() as i64 - remaining).max(0),
+            "failed": remaining
+        }));
+    }
+
+    db::with_db(app, |conn| {
+        messages::clear_folder(conn, &folder.id)?;
+        folders::reset_backfill_uid(conn, &folder.id)?;
+        let uid_validity = after.uid_validity.map(|value| value as i64);
+        let uid_next = after.uid_next.map(|value| value as i64);
+        let cursor = uid_next.map(|next| (next - 1).max(0)).unwrap_or(0);
+        folders::update_cursor(conn, &folder.id, uid_validity, uid_next, cursor)
+    })?;
+    for id in &ids {
+        attachments::drop_message_cache(id);
+    }
+    crate::bridge::emit(
+        app,
+        "sync:event",
+        &json!({ "type": "messages", "folderId": folder.id, "added": 0, "removed": ids.len() }),
+    );
+    Ok(json!({ "deleted": (ids.len() as i64).max(server_before), "failed": 0 }))
 }
 
 /// 本地发起的删除，语义与 Electron 版一致：
@@ -239,8 +379,11 @@ pub fn delete_messages(app: &AppHandle, ids: &[String], permanent: bool) -> Resu
             .is_ok();
         if permanent {
             let _ = session.uid_expunge(&set);
+            // 批量 UID EXPUNGE 后不再发 LOGOUT：见 move_or_copy 里的说明
+            drop(session);
+        } else {
+            let _ = session.logout();
         }
-        let _ = session.logout();
 
         if marked {
             db::with_db(app, |conn| messages::delete_messages(conn, &local_ids))?;

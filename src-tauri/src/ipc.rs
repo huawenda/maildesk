@@ -567,9 +567,17 @@ fn dispatch(app: &AppHandle, cmd: &str, args: Option<Value>) -> Result<Value, St
             crate::sync::fetch::sync_now(app, account_id)
         }
 
-        // M2 / M3 逐个补上；先让通道表完整、前端调用能拿到明确的错误而不是崩掉
-        "folders:mark-read" | "folders:empty" | "folders:trash-all" => {
-            Err("internal: 该操作需要 IMAP，M3 接入".to_string())
+        "folders:mark-read" => {
+            let folder_id = single_str(&args)?;
+            crate::sync::mutate::mark_folder_read(app, &folder_id)
+        }
+        "folders:trash-all" => {
+            let folder_id = single_str(&args)?;
+            crate::sync::mutate::trash_all(app, &folder_id)
+        }
+        "folders:empty" => {
+            let folder_id = single_str(&args)?;
+            crate::sync::mutate::empty_folder(app, &folder_id)
         }
         "archive:run" => {
             let account_id = single_str(&args)?;

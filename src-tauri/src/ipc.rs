@@ -571,7 +571,10 @@ fn dispatch(app: &AppHandle, cmd: &str, args: Option<Value>) -> Result<Value, St
         "folders:mark-read" | "folders:empty" | "folders:trash-all" => {
             Err("internal: 该操作需要 IMAP，M3 接入".to_string())
         }
-        "archive:run" => Err("internal: 归档执行需要 IMAP，M3 接入".to_string()),
+        "archive:run" => {
+            let account_id = single_str(&args)?;
+            crate::sync::archive::run(app, &account_id)
+        }
         "messages:delete" => {
             let ids = id_list(
                 args.as_ref()
@@ -586,7 +589,18 @@ fn dispatch(app: &AppHandle, cmd: &str, args: Option<Value>) -> Result<Value, St
             crate::sync::mutate::delete_messages(app, &ids, permanent)
         }
         "messages:move" | "messages:copy" => {
-            Err("internal: 该操作需要 IMAP，M3 接入".to_string())
+            let ids = id_list(
+                args.as_ref()
+                    .and_then(|value| value.get("ids"))
+                    .ok_or_else(|| "bad-request: 缺少邮件 id 列表".to_string())?,
+            )?;
+            let target = args
+                .as_ref()
+                .and_then(|value| value.get("targetFolderId"))
+                .and_then(Value::as_str)
+                .ok_or_else(|| "bad-request: 缺少 targetFolderId".to_string())?;
+            let is_move = matches!(cmd, "messages:move");
+            crate::sync::mutate::move_or_copy(app, &ids, target, is_move)
         }
         "sync:reconnect" => Err("internal: 同步引擎将在 M3 接入".to_string()),
         // 下载管理器在 M3 随连接层一起做：先给稳定的空返回，避免界面报错

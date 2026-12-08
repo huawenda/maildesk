@@ -102,6 +102,68 @@ fn sync_accounts(
     }))
 }
 
+/// 补同步一个服务器文件夹，直到看到 `expected` 封新邮件或试完 `attempts` 轮。
+/// COPY 返回 OK 后，新副本在新连接里可能延迟可见（QQ 自定义文件夹实测会滞后几秒到几十秒），
+/// 目标文件夹又不在轮询范围内，所以由调用方放到后台线程里跑。
+/// 整轮**只登录一次**：每次重试都重连会被服务端当成高频登录。
+pub fn refresh_folder_until(
+    app: &AppHandle,
+    folder_id: &str,
+    expected: usize,
+    attempts: usize,
+    interval: std::time::Duration,
+) -> Result<usize, String> {
+    let folder = db::with_db(app, |conn| folders::get(conn, folder_id))?
+        .ok_or_else(|| "not-found: folder".to_string())?;
+    if folder.local {
+        return Ok(0);
+    }
+    let account = db::with_db(app, |conn| accounts::get(conn, &folder.account_id))?
+        .ok_or_else(|| "not-found: account".to_string())?;
+    let password = db::with_db(app, |conn| Ok(accounts::read_password(conn, &account.id)))?
+        .ok_or_else(|| "auth: 无法读取该账户的密码，请在设置里重新填写一次".to_string())?;
+    let target = connection::target_from(&account);
+
+    let mut added = 0usize;
+    let mut last_error: Option<String> = None;
+    let mut session: Option<imap::Session<native_tls::TlsStream<std::net::TcpStream>>> = None;
+    for attempt in 0..attempts {
+        if added >= expected {
+            break;
+        }
+        if attempt > 0 {
+            std::thread::sleep(interval);
+        }
+        // 每轮重读游标：上一轮已经落库的新 UID 不再重复拉
+        let Some(folder) = db::with_db(app, |conn| folders::get(conn, folder_id))? else {
+            break;
+        };
+        if session.is_none() {
+            session = Some(connection::open(&target, &password)?);
+        }
+        let active = session.as_mut().expect("会话刚建立过");
+        match sync_folder(app, active, &folder) {
+            Ok(count) => added += count,
+            Err(error) => {
+                // 会话可能已被服务端断开：下一轮重连，错误留到最后再报
+                last_error = Some(error);
+                if let Some(mut broken) = session.take() {
+                    let _ = broken.logout();
+                }
+            }
+        }
+    }
+    if let Some(mut active) = session {
+        let _ = active.logout();
+    }
+    if added == 0 {
+        if let Some(error) = last_error {
+            return Err(error);
+        }
+    }
+    Ok(added)
+}
+
 fn sync_folder(
     app: &AppHandle,
     session: &mut imap::Session<native_tls::TlsStream<std::net::TcpStream>>,
@@ -128,7 +190,9 @@ fn sync_folder(
         .map_err(connection::map_imap_error)?;
 
     let mut items: Vec<messages::Incoming> = Vec::new();
-    let mut max_uid = folder.last_synced_uid;
+    // UIDVALIDITY 变化时服务器 UID 全部重排，游标必须从 0 起算：本次 fetch 若为空，
+    // 把旧游标连同新 UIDVALIDITY 写回会让之后永远从「旧值 + 1」拉，整箱再也同步不到。
+    let mut max_uid = if reset { 0 } else { folder.last_synced_uid };
     for fetch in fetches.iter() {
         let Some(uid) = fetch.uid else {
             continue;

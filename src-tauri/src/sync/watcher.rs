@@ -33,6 +33,10 @@ pub fn spawn(app: AppHandle) {
                         }
                     }
                 }
+                // 自动归档每 6 小时检查一次（规则关闭或距上次不足 1 小时会在里面跳过）
+                if round > 0 && round % 360 == 0 {
+                    crate::sync::archive::maybe_run_on_timer(&app);
+                }
             }
             round += 1;
             std::thread::sleep(Duration::from_secs(60));

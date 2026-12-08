@@ -496,6 +496,18 @@ pub fn attachment(conn: &Connection, id: &str) -> Result<Option<Attachment>, Str
     }
 }
 
+/// 一封邮件的全部附件（归档前逐个确认已缓存，顺序与阅读器一致）。
+pub fn attachments(conn: &Connection, message_id: &str) -> Result<Vec<Attachment>, String> {
+    let mut stmt = conn
+        .prepare("SELECT * FROM attachment WHERE message_id = ? ORDER BY filename ASC")
+        .map_err(super::db_err)?;
+    let rows = stmt
+        .query_map(params![message_id], attachment_from_row)
+        .map_err(super::db_err)?;
+    rows.collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(super::db_err)
+}
+
 /// 记下已保存到本地磁盘的副本（PRD FR-04.5：不把附件二进制塞进库）。
 pub fn set_attachment_path(conn: &Connection, id: &str, path: &str) -> Result<(), String> {
     conn.execute(
@@ -806,6 +818,43 @@ pub fn archive_candidates(
         .map_err(super::db_err)?;
     rows.collect::<rusqlite::Result<Vec<_>>>()
         .map_err(super::db_err)
+}
+
+/// 归档落位：写 `archived_at`，并把行搬进 MailDesk 本地文件夹（合成负数 UID，一次事务）。
+/// 归档行从此不再参与对账删除，附件缓存也被 LRU 保护。
+pub fn archive_into_local_folder(
+    conn: &Connection,
+    id: &str,
+    target_folder_id: &str,
+    at: i64,
+) -> Result<(), String> {
+    conn.execute_batch("BEGIN").map_err(super::db_err)?;
+    let result = (|| -> Result<(), String> {
+        let min: Option<i64> = conn
+            .query_row(
+                "SELECT MIN(uid) FROM message WHERE folder_id = ? AND id <> ?",
+                params![target_folder_id, id],
+                |row| row.get(0),
+            )
+            .map_err(super::db_err)?;
+        let uid = match min {
+            Some(value) if value < 0 => value - 1,
+            _ => -1,
+        };
+        conn.execute(
+            "UPDATE message SET folder_id = ?, uid = ?, archived_at = ? WHERE id = ?",
+            params![target_folder_id, uid, at, id],
+        )
+        .map_err(super::db_err)?;
+        Ok(())
+    })();
+    match result {
+        Ok(()) => conn.execute_batch("COMMIT").map_err(super::db_err),
+        Err(error) => {
+            let _ = conn.execute_batch("ROLLBACK");
+            Err(error)
+        }
+    }
 }
 
 pub fn archive_preview(

@@ -126,3 +126,4 @@ WebView2 版本不可控，因此固定一组样例邮件做像素级比对（El
 | 2026-12-08 | 轮询实测：`sync/watcher.rs` 启动 5 秒后先同步一轮收件箱，之后每 60 秒一次；手动同步（connecting/syncing）期间自动跳过。日志多轮 `{"added":0,"errors":[],"folders":1}`，`sync:status` 保持 idle + lastSyncAt，UI 显示「已同步 · 刚刚」。IDLE 尚未实现，目前新邮件最多延迟 60 秒 |
 | 2026-12-08 | 对账实测：每 3 轮轮询（约 3 分钟）对收件箱执行一次 `UID FETCH 1:* (UID FLAGS)`，与本地 UID 索引比对，删除服务器已不存在的行、对齐服务器侧的已读/星标。首轮日志 `{"flags":3,"removed":0}`。为不回滚本地已读（尚无上行 STORE），对账只做「服务器已读/星标 → 本地」的正向对齐 |
 | 2026-12-08 | 上行推送实测：`sync/store.rs` 把已读/星标变更按文件夹分组后 `UID STORE ±FLAGS.SILENT` 回服务器，失败不阻断本地。实测把「tiamobit@gmail.com 的安全提醒」标已读，日志 `[store] 已推送 1 封：+FLAGS.SILENT (\Seen)`，本地 `isRead = true` |
+| 2026-12-08 | 删除实测：`sync/mutate.rs` 默认 `COPY` 到垃圾箱 + `STORE +FLAGS.SILENT (\\Deleted)`，永久删除额外 `UID EXPUNGE`；本地账户直接删行（附件随外键级联）。实测删除「已删除」里的一封「Hear the latest NVIDIA news live from GTC」，文件夹 6 → 5，返回 `{deleted:1,failed:0}` |

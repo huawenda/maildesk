@@ -572,7 +572,20 @@ fn dispatch(app: &AppHandle, cmd: &str, args: Option<Value>) -> Result<Value, St
             Err("internal: 该操作需要 IMAP，M3 接入".to_string())
         }
         "archive:run" => Err("internal: 归档执行需要 IMAP，M3 接入".to_string()),
-        "messages:move" | "messages:copy" | "messages:delete" => {
+        "messages:delete" => {
+            let ids = id_list(
+                args.as_ref()
+                    .and_then(|value| value.get("ids"))
+                    .ok_or_else(|| "bad-request: 缺少邮件 id 列表".to_string())?,
+            )?;
+            let permanent = args
+                .as_ref()
+                .and_then(|value| value.get("permanent"))
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            crate::sync::mutate::delete_messages(app, &ids, permanent)
+        }
+        "messages:move" | "messages:copy" => {
             Err("internal: 该操作需要 IMAP，M3 接入".to_string())
         }
         "sync:reconnect" => Err("internal: 同步引擎将在 M3 接入".to_string()),

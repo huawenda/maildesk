@@ -97,23 +97,28 @@ pub fn open(target: &Target, password: &str) -> Result<Session<TlsStream<TcpStre
     Ok(session)
 }
 
-/// 选文件夹：QQ 的 LIST 名与实际 SELECT 名不一致（`Sent Messages` → `Sent`），
-/// 失败时按别名重试；其余邮箱第一次就成功。
+/// QQ 的 LIST 名与实际命令里用的名字不一致（`Sent Messages` → `Sent`、`Deleted Messages` → `Trash`）。
+/// SELECT / COPY 都按这个候选表逐个尝试，其余邮箱第一个就能命中。
+pub fn candidates(path: &str) -> Vec<String> {
+    let mut names = vec![path.to_string()];
+    if let Some(stripped) = path.strip_suffix(" Messages") {
+        names.push(stripped.to_string());
+    }
+    if path == "Deleted Messages" {
+        names.push("Trash".to_string());
+        names.push("Deleted Items".to_string());
+    }
+    names
+}
+
+/// 选文件夹，失败时按别名重试。
 pub fn select_folder(
     session: &mut Session<TlsStream<TcpStream>>,
     path: &str,
 ) -> Result<imap::types::Mailbox, String> {
-    let mut candidates = vec![path.to_string()];
-    if let Some(stripped) = path.strip_suffix(" Messages") {
-        candidates.push(stripped.to_string());
-    }
-    if path == "Deleted Messages" {
-        candidates.push("Trash".to_string());
-        candidates.push("Deleted Items".to_string());
-    }
     let mut last_error = None;
-    for candidate in &candidates {
-        match session.select(crate::sync::mailbox::literal(candidate)) {
+    for candidate in candidates(path) {
+        match session.select(crate::sync::mailbox::literal(&candidate)) {
             Ok(mailbox) => return Ok(mailbox),
             Err(error) => last_error = Some(error),
         }

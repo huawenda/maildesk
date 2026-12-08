@@ -151,3 +151,4 @@ loop attempt in 0..5 {
 | 2026-12-08 | 收件箱轮询：`sync/watcher.rs` 每 60 秒同步一次收件箱（`only_inbox`），启动 5 秒后先跑一轮；与手动同步互斥（connecting/syncing 跳过）。IDLE 与 3 分钟对账仍未实现，行为清单里「QQ 不主动推」的兜底先用轮询覆盖 |
 | 2026-12-08 | 对账落地：每 3 轮轮询对收件箱执行一次 UID+FLAGS 全量比对，删除服务器已不存在的行（含附件缓存）、对齐服务器侧已读/星标；归档行跳过。本地已读尚未上行 STORE，对账只做正向对齐，避免把用户刚点开的邮件改回未读 |
 | 2026-12-08 | 上行推送落地：`messages:set-read` / `set-flagged` 本地写完后调 `sync/store.rs`，按文件夹分组 `UID STORE ±FLAGS.SILENT (\\Seen / \\Flagged)`；本地文件夹与归档行跳过，失败静默（下一轮对账兜底）。对账仍保持正向对齐，未改回双向覆盖 |
+| 2026-12-08 | 删除落地：`sync/mutate.rs` 按文件夹分组，默认 `UID COPY` 到 trash（候选名逐个尝试）+ `STORE +FLAGS.SILENT (\\Deleted)`，`permanent` 时额外 `UID EXPUNGE`；本地行与附件缓存同步删除（附件走外键级联）。不主动 EXPUNGE 非永久删除，避免清掉用户此前标记的邮件。移动 / 复制仍待做 |

@@ -88,6 +88,30 @@ pub const CHANNELS: &[&str] = &[
 
 /// 同步状态快照：`sync:status` 读取，`sync:event` 的 `state` 事件推送同一份。
 /// M3 阶段一只维护 disconnected / connecting / error / idle 四个状态。
+/// 轮询 / 对账的下一次计划时刻（同步面板倒计时用；watcher 每轮写入）。
+pub struct ScheduleState {
+    pub next_poll_at: Mutex<Option<i64>>,
+    pub next_reconcile_at: Mutex<Option<i64>>,
+    /// 本次会话里每个文件夹最后一次同步完成时刻（面板「状态」列用）。
+    pub folder_sync_at: Mutex<std::collections::HashMap<String, i64>>,
+    /// 当前正在同步的文件夹 id（面板「下载中」）。
+    pub current_folder: Mutex<Option<String>>,
+    /// 最近一次 SELECT 看到的服务端封数（面板「服务端」列，只读快照）。
+    pub folder_server_count: Mutex<std::collections::HashMap<String, i64>>,
+}
+
+impl ScheduleState {
+    pub fn new() -> Self {
+        Self {
+            next_poll_at: Mutex::new(None),
+            next_reconcile_at: Mutex::new(None),
+            folder_sync_at: Mutex::new(std::collections::HashMap::new()),
+            current_folder: Mutex::new(None),
+            folder_server_count: Mutex::new(std::collections::HashMap::new()),
+        }
+    }
+}
+
 pub struct SyncStatusState(pub Mutex<Value>);
 
 impl SyncStatusState {
@@ -561,7 +585,7 @@ fn dispatch(app: &AppHandle, cmd: &str, args: Option<Value>) -> Result<Value, St
                 .map_err(|_| "internal: 同步状态锁已损坏".to_string())?;
             Ok(guard.clone())
         }
-        "sync:overview" => Ok(json!({ "generatedAt": messages::now(), "accounts": [] })),
+        "sync:overview" => sync_overview(app),
         "sync:now" => {
             let account_id = args.as_ref().and_then(Value::as_str);
             crate::sync::fetch::sync_now(app, account_id)
@@ -617,6 +641,107 @@ fn dispatch(app: &AppHandle, cmd: &str, args: Option<Value>) -> Result<Value, St
 
         other => Err(format!("internal: 通道尚未迁移（{other}）")),
     }
+}
+
+/// 同步面板快照：账户 / 文件夹统计 + 当前同步状态。只读本地库，不联网。
+fn sync_overview(app: &AppHandle) -> Result<Value, String> {
+    let status = app
+        .state::<SyncStatusState>()
+        .0
+        .lock()
+        .map_err(|_| "internal: 同步状态锁已损坏".to_string())?
+        .clone();
+    let state = status.get("state").cloned().unwrap_or_else(|| json!("idling"));
+    let (next_poll, next_reconcile, sync_times, current, server_counts) = app
+        .try_state::<ScheduleState>()
+        .map(|schedule| {
+            let poll = schedule.next_poll_at.lock().ok().and_then(|guard| *guard);
+            let reconcile = schedule
+                .next_reconcile_at
+                .lock()
+                .ok()
+                .and_then(|guard| *guard);
+            let times = schedule
+                .folder_sync_at
+                .lock()
+                .map(|guard| guard.clone())
+                .unwrap_or_default();
+            let server = schedule
+                .folder_server_count
+                .lock()
+                .map(|guard| guard.clone())
+                .unwrap_or_default();
+            let current = schedule.current_folder.lock().ok().and_then(|guard| guard.clone());
+            (poll, reconcile, times, current, server)
+        })
+        .unwrap_or((None, None, Default::default(), None, Default::default()));
+    db::with_db(app, |conn| {
+        let mut accounts_out = Vec::new();
+        for account in accounts::list(conn)? {
+            let rows = folders::list(conn, Some(&account.id))?;
+            let mut folders_out = Vec::new();
+            let mut local_total = 0i64;
+            let mut unread_total = 0i64;
+            let mut enabled = 0i64;
+            for folder in &rows {
+                let local = messages::count_in_folder(conn, &folder.id)?;
+                let unread = messages::count_unread(conn, &folder.id)?;
+                local_total += local;
+                unread_total += unread;
+                if folder.enabled && !folder.local {
+                    enabled += 1;
+                }
+                let busy = if current.as_deref() == Some(folder.id.as_str()) {
+                    json!("fetching")
+                } else {
+                    Value::Null
+                };
+                folders_out.push(json!({
+                    "id": folder.id,
+                    "path": folder.path,
+                    "name": folder.name,
+                    "role": folder.role,
+                    "enabled": folder.enabled,
+                    "localCount": local,
+                    "unreadCount": unread,
+                    "serverCount": server_counts.get(&folder.id).copied(),
+                    "lastSyncedUid": folder.last_synced_uid,
+                    "uidNext": folder.uid_next,
+                    "backfillUid": folder.backfill_uid,
+                    "backfill": Value::Null,
+                    "busy": busy,
+                    "lastSyncAt": sync_times.get(&folder.id).copied()
+                }));
+            }
+            let (_, _, missing_body) = messages::account_totals(conn, &account.id)?;
+            accounts_out.push(json!({
+                "accountId": account.id,
+                "email": account.email,
+                "displayName": account.display_name,
+                "host": account.imap_host,
+                "port": account.imap_port,
+                "security": account.security,
+                "state": state,
+                "startedAt": status.get("startedAt").cloned().unwrap_or(Value::Null),
+                "lastSyncAt": status.get("lastSyncAt").cloned().unwrap_or(Value::Null),
+                "error": status.get("error").cloned().unwrap_or(Value::Null),
+                "backfilling": false,
+                "reconciling": false,
+                "pendingTasks": 0,
+                "pendingFlags": 0,
+                "nextPollAt": next_poll,
+                "nextReconcileAt": next_reconcile,
+                "totals": {
+                    "enabledFolders": enabled,
+                    "localMessages": local_total,
+                    "unread": unread_total,
+                    "missingBody": missing_body
+                },
+                "folders": folders_out
+            }));
+        }
+        Ok(json!({ "generatedAt": messages::now(), "accounts": accounts_out }))
+    })
 }
 
 fn parse_hex(value: &str) -> Option<(u8, u8, u8)> {

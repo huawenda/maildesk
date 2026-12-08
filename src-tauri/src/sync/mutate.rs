@@ -162,9 +162,13 @@ fn refresh_target_async(app: AppHandle, folder_id: String, expected: usize) {
             12,
             std::time::Duration::from_millis(2500),
         ) {
-            Ok(0) => println!("[mutate] 刷新目标文件夹后仍没有新邮件：{folder_id}"),
+            Ok(0) => crate::log::warn(format!(
+                "[mutate] 刷新目标文件夹后仍没有新邮件：{folder_id}"
+            )),
             Ok(_) => {}
-            Err(error) => println!("[mutate] 刷新目标文件夹失败：{error}"),
+            Err(error) => {
+                crate::log::warn(format!("[mutate] 刷新目标文件夹失败：{error}"))
+            }
         }
     });
 }

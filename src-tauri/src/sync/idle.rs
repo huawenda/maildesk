@@ -37,8 +37,7 @@ pub fn spawn(app: AppHandle) {
 fn watch(app: &AppHandle, account_id: &str) {
     loop {
         if let Err(error) = idle_once(app, account_id) {
-            #[cfg(debug_assertions)]
-            eprintln!("[idle] {account_id} 会话结束：{error}");
+            crate::log::warn(format!("[idle] {account_id} 会话结束：{error}"));
         }
         std::thread::sleep(RECONNECT_DELAY);
     }
@@ -62,6 +61,8 @@ fn idle_once(app: &AppHandle, account_id: &str) -> Result<(), String> {
     #[cfg(debug_assertions)]
     eprintln!("[idle] 开始监听 {} 的收件箱", account.email);
 
+    // 通知触发同步的最小间隔：QQ 会频繁补发 EXISTS，不限流会变成十几秒一轮的连接风暴
+    let mut last_trigger = std::time::Instant::now() - Duration::from_secs(120);
     loop {
         let outcome = {
             let mut handle = session.idle().map_err(connection::map_imap_error)?;
@@ -71,12 +72,16 @@ fn idle_once(app: &AppHandle, account_id: &str) -> Result<(), String> {
         };
         match outcome {
             Ok(imap::extensions::idle::WaitOutcome::MailboxChanged) => {
-                #[cfg(debug_assertions)]
-                eprintln!("[idle] 收件箱有变化：{}", account.email);
-                std::thread::sleep(SYNC_DEBOUNCE);
-                if !crate::sync::watcher::busy(app) {
-                    let _ = crate::sync::fetch::sync_inbox(app);
+                if last_trigger.elapsed() >= Duration::from_secs(60) {
+                    last_trigger = std::time::Instant::now();
+                    #[cfg(debug_assertions)]
+                    eprintln!("[idle] 收件箱有变化：{}", account.email);
+                    std::thread::sleep(SYNC_DEBOUNCE);
+                    if !crate::sync::watcher::busy(app) {
+                        let _ = crate::sync::fetch::sync_inbox(app);
+                    }
                 }
+                // 冷却期内只重新进入 IDLE，不重复同步
             }
             Ok(imap::extensions::idle::WaitOutcome::TimedOut) => {
                 // 正常保活，重新进入 IDLE

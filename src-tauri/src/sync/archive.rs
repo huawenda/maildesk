@@ -125,7 +125,11 @@ pub fn run(app: &AppHandle, account_id: &str) -> Result<Value, String> {
         );
     }
     if !errors.is_empty() {
-        eprintln!("[archive] 失败 {} 封：{}", failed, errors.join(" | "));
+        crate::log::warn(format!(
+            "[archive] 失败 {} 封：{}",
+            failed,
+            errors.join(" | ")
+        ));
     }
     Ok(result)
 }

@@ -11,9 +11,8 @@ const SECONDARY_LIMIT: i64 = 200;
 /// 同步状态同时写进 managed state（`sync:status` 读）并推 `sync:event` 的 state 事件。
 fn set_status(app: &AppHandle, status: Value) {
     if let Some(state) = app.try_state::<crate::ipc::SyncStatusState>() {
-        if let Ok(mut guard) = state.0.lock() {
-            *guard = status.clone();
-        }
+        let mut guard = state.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        *guard = status.clone();
     }
     crate::bridge::emit(app, "sync:event", &json!({ "type": "state", "status": status }));
 }
@@ -41,7 +40,7 @@ fn run_sync(
     match &result {
         Ok(_) => set_status(
             app,
-            json!({ "state": "idle", "startedAt": started, "lastSyncAt": messages::now() }),
+            json!({ "state": "idling", "startedAt": started, "lastSyncAt": messages::now() }),
         ),
         Err(error) => {
             // 后台轮询失败不推状态事件：否则每 60 秒弹一次 Toast。
@@ -76,7 +75,7 @@ fn sync_accounts(
     let mut errors: Vec<String> = Vec::new();
     for account in targets {
         let password = db::with_db(app, |conn| Ok(accounts::read_password(conn, &account.id)))?;
-        let Some(password) = password else {
+        let Some(_password) = password else {
             // 手动同步单个账户时如实报错；全量同步（轮询 / 同步全部）跳过这个账户，
             // 不能让一个解不开的旧凭据把其它账户也拖下水。
             if account_id.is_some() {
@@ -86,24 +85,64 @@ fn sync_accounts(
             eprintln!("[sync] 账户 {} 没有可用凭据，已跳过", account.email);
             continue;
         };
-        let target = connection::target_from(&account);
-        let mut session = connection::open(&target, &password)?;
-        let folder_rows = db::with_db(app, |conn| folders::list(conn, Some(&account.id)))?;
-        for folder in folder_rows.iter().filter(|folder| {
-            folder.enabled
-                && !folder.local
-                && (!only_inbox || folder.role.as_deref() == Some("inbox"))
-        }) {
-            // 单个文件夹失败（\Noselect 容器、权限、服务端怪癖）不能毁掉整轮同步
-            match sync_folder(app, &mut session, folder) {
-                Ok(count) => {
-                    added += count;
-                    synced_folders += 1;
+        let folder_list: Vec<folders::Folder> =
+            db::with_db(app, |conn| folders::list(conn, Some(&account.id)))?
+                .into_iter()
+                .filter(|folder| {
+                    folder.enabled
+                        && !folder.local
+                        && (!only_inbox || folder.role.as_deref() == Some("inbox"))
+                })
+                .collect();
+        let mut local_added = 0usize;
+        let mut local_folders = 0usize;
+        let mut local_errors: Vec<String> = Vec::new();
+        let mut cursor = 0usize;
+        let mut attempts = 0usize;
+        let mut account_error: Option<String> = None;
+        // 某个箱子让连接状态错位（QQ 异常响应 / imap 解析失败）时丢弃连接，
+        // 从下一个箱子继续，而不是让整轮同步都失败。
+        while cursor < folder_list.len() && attempts < 4 {
+            attempts += 1;
+            let mut next = cursor;
+            let result = crate::sync::session::with_session(app, &account.id, |session| {
+                while next < folder_list.len() {
+                    let folder = &folder_list[next];
+                    match sync_folder(app, session, folder) {
+                        Ok(count) => {
+                            local_added += count;
+                            local_folders += 1;
+                            next += 1;
+                        }
+                        Err(error) => {
+                            crate::log::error(format!("[sync] {} 同步失败：{error}", folder.name));
+                            local_errors.push(format!("{}: {error}", folder.name));
+                            next += 1;
+                            return Err(error);
+                        }
+                    }
                 }
-                Err(error) => errors.push(format!("{}: {error}", folder.name)),
+                Ok(())
+            });
+            cursor = next;
+            if let Err(error) = result {
+                if cursor <= 1 && local_folders == 0 {
+                    account_error = Some(error);
+                }
+                if cursor == 0 {
+                    break;
+                }
             }
         }
-        let _ = session.logout();
+        added += local_added;
+        synced_folders += local_folders;
+        errors.extend(local_errors);
+        if let Some(error) = account_error {
+            if account_id.is_some() {
+                return Err(error);
+            }
+            errors.push(format!("{}: {error}", account.email));
+        }
     }
     Ok(json!({
         "added": added,
@@ -128,15 +167,8 @@ pub fn refresh_folder_until(
     if folder.local {
         return Ok(0);
     }
-    let account = db::with_db(app, |conn| accounts::get(conn, &folder.account_id))?
-        .ok_or_else(|| "not-found: account".to_string())?;
-    let password = db::with_db(app, |conn| Ok(accounts::read_password(conn, &account.id)))?
-        .ok_or_else(|| "auth: 无法读取该账户的密码，请在设置里重新填写一次".to_string())?;
-    let target = connection::target_from(&account);
-
     let mut added = 0usize;
     let mut last_error: Option<String> = None;
-    let mut session: Option<imap::Session<native_tls::TlsStream<std::net::TcpStream>>> = None;
     for attempt in 0..attempts {
         if added >= expected {
             break;
@@ -148,23 +180,13 @@ pub fn refresh_folder_until(
         let Some(folder) = db::with_db(app, |conn| folders::get(conn, folder_id))? else {
             break;
         };
-        if session.is_none() {
-            session = Some(connection::open(&target, &password)?);
-        }
-        let active = session.as_mut().expect("会话刚建立过");
-        match sync_folder(app, active, &folder) {
+        match crate::sync::session::with_session(app, &folder.account_id, |session| {
+            sync_folder(app, session, &folder)
+        }) {
             Ok(count) => added += count,
-            Err(error) => {
-                // 会话可能已被服务端断开：下一轮重连，错误留到最后再报
-                last_error = Some(error);
-                if let Some(mut broken) = session.take() {
-                    let _ = broken.logout();
-                }
-            }
+            // 会话出错时连接池会自动丢弃连接，下一轮重连
+            Err(error) => last_error = Some(error),
         }
-    }
-    if let Some(mut active) = session {
-        let _ = active.logout();
     }
     if added == 0 {
         if let Some(error) = last_error {
@@ -179,8 +201,14 @@ fn sync_folder(
     session: &mut imap::Session<native_tls::TlsStream<std::net::TcpStream>>,
     folder: &folders::Folder,
 ) -> Result<usize, String> {
+    let _current = mark_current(app, &folder.id);
     // QQ 的 LIST 名与实际 SELECT 名不一致，别名重试统一在 connection::select_folder 里
     let mailbox = connection::select_folder(session, &folder.path)?;
+    if let Some(state) = app.try_state::<crate::ipc::ScheduleState>() {
+        if let Ok(mut counts) = state.folder_server_count.lock() {
+            counts.insert(folder.id.clone(), mailbox.exists as i64);
+        }
+    }
     let uid_validity = mailbox.uid_validity.map(|value| value as i64);
     let uid_next = mailbox.uid_next.map(|value| value as i64);
 
@@ -234,17 +262,131 @@ fn sync_folder(
     } else {
         db::with_db(app, |conn| messages::save_incoming(conn, &folder.id, &items))?
     };
+    // 本地行比服务端少（历史上永久删除过、或游标已越过服务端现有 UID）：
+    // 按服务端 UID 列表把缺的行补回来，否则游标 +1 永远追不到这些旧 UID。
+    let repaired = repair_missing(app, session, folder, mailbox.exists as i64, uid_next)?;
+    let added = added + repaired;
     db::with_db(app, |conn| {
         folders::update_cursor(conn, &folder.id, uid_validity, uid_next, max_uid)
     })?;
+    mark_folder_done(app, &folder.id);
     if added > 0 {
         crate::bridge::emit(
             app,
             "sync:event",
             &json!({ "type": "messages", "folderId": folder.id, "added": added }),
         );
+        // 只有增量收到的收件箱新邮件才弹通知：首次同步 / 回溯 / 正文补齐都不提示
+        if !first_sync && folder.role.as_deref() == Some("inbox") {
+            notify_new_mail(app, &items);
+        }
     }
     Ok(added)
+}
+
+fn notify_new_mail(app: &AppHandle, items: &[messages::Incoming]) {
+    use tauri_plugin_notification::NotificationExt;
+    let Some(item) = items.iter().max_by_key(|item| item.uid) else {
+        return;
+    };
+    let from = item
+        .from_name
+        .clone()
+        .filter(|name| !name.is_empty())
+        .or_else(|| item.from_addr.clone())
+        .unwrap_or_default();
+    let subject = item
+        .subject
+        .clone()
+        .filter(|text| !text.is_empty())
+        .unwrap_or_else(|| "（无主题）".to_string());
+    let body = if from.is_empty() {
+        subject
+    } else {
+        format!("{from} · {subject}")
+    };
+    if let Err(error) = app
+        .notification()
+        .builder()
+        .title("新邮件")
+        .body(body)
+        .show()
+    {
+        crate::log::warn(format!("新邮件通知发送失败：{error}"));
+    }
+}
+
+/// 本地缺行修复：服务端比本地多时，把整箱头部（有界 UID 范围）重拉一遍后 upsert。
+/// 用 `1:{highest}` 而不是 `1:*`：QQ 对 `1:*` 的响应偶发无法解析，是「测试1 永远同步不过来」的根因。
+fn repair_missing(
+    app: &AppHandle,
+    session: &mut imap::Session<native_tls::TlsStream<std::net::TcpStream>>,
+    folder: &folders::Folder,
+    server_total: i64,
+    uid_next: Option<i64>,
+) -> Result<usize, String> {
+    let local_count = db::with_db(app, |conn| messages::count_in_folder(conn, &folder.id))?;
+    if server_total <= local_count {
+        return Ok(0);
+    }
+    let highest = uid_next.unwrap_or(0).max(0);
+    if highest < 1 {
+        return Ok(0);
+    }
+    let range = format!("1:{highest}");
+    let fetches = session
+        .uid_fetch(&range, "(UID FLAGS INTERNALDATE ENVELOPE RFC822.SIZE)")
+        .map_err(|error| {
+            crate::log::warn(format!(
+                "[sync] {} 补缺 FETCH 失败（{range}）：{error}",
+                folder.path
+            ));
+            connection::map_imap_error(error)
+        })?;
+    let items: Vec<messages::Incoming> = fetches.iter().map(to_incoming).collect();
+    if items.is_empty() {
+        return Ok(0);
+    }
+    let repaired = db::with_db(app, |conn| {
+        messages::save_incoming(conn, &folder.id, &items)
+    })?;
+    if repaired > 0 {
+        crate::log::info(format!(
+            "[sync] {} 本地缺 {} 封，已补回",
+            folder.path, repaired
+        ));
+    }
+    Ok(repaired)
+}
+
+/// 面板「下载中」标记：进入 sync_folder 时设置，离开时由 Drop 清掉。
+struct CurrentFolder<'a>(&'a AppHandle);
+
+impl Drop for CurrentFolder<'_> {
+    fn drop(&mut self) {
+        if let Some(state) = self.0.try_state::<crate::ipc::ScheduleState>() {
+            if let Ok(mut guard) = state.current_folder.lock() {
+                *guard = None;
+            }
+        }
+    }
+}
+
+fn mark_current<'a>(app: &'a AppHandle, folder_id: &str) -> CurrentFolder<'a> {
+    if let Some(state) = app.try_state::<crate::ipc::ScheduleState>() {
+        if let Ok(mut guard) = state.current_folder.lock() {
+            *guard = Some(folder_id.to_string());
+        }
+    }
+    CurrentFolder(app)
+}
+
+fn mark_folder_done(app: &AppHandle, folder_id: &str) {
+    if let Some(state) = app.try_state::<crate::ipc::ScheduleState>() {
+        if let Ok(mut times) = state.folder_sync_at.lock() {
+            times.insert(folder_id.to_string(), messages::now());
+        }
+    }
 }
 
 pub(crate) fn to_incoming(fetch: &imap::types::Fetch) -> messages::Incoming {

@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use tauri::AppHandle;
 
-use crate::db::{self, accounts, folders, messages};
+use crate::db::{self, folders, messages};
 use crate::sync::connection;
 
 /// 把本地已读 / 星标变更尽力推回服务器：按文件夹分组、每组一次连接。
@@ -39,25 +39,6 @@ pub fn push_flags(
         if folder.local {
             continue;
         }
-        let account = db::with_db(app, |conn| accounts::get(conn, &folder.account_id))?;
-        let Some(account) = account else {
-            continue;
-        };
-        let Some(password) =
-            db::with_db(app, |conn| Ok(accounts::read_password(conn, &account.id)))?
-        else {
-            continue;
-        };
-
-        let target = connection::target_from(&account);
-        let mut session = match connection::open(&target, &password) {
-            Ok(session) => session,
-            Err(_) => continue,
-        };
-        if connection::select_folder(&mut session, &folder.path).is_err() {
-            let _ = session.logout();
-            continue;
-        }
         let set = uids
             .iter()
             .map(|uid| uid.to_string())
@@ -78,19 +59,22 @@ pub fn push_flags(
                 "-FLAGS.SILENT (\\Flagged)"
             });
         }
-        for op in ops {
-            match session.uid_store(&set, op) {
-                Ok(_) => {
-                    #[cfg(debug_assertions)]
-                    eprintln!("[store] 已推送 {} 封：{op}", set.split(',').count());
-                }
-                Err(error) => {
-                    #[cfg(debug_assertions)]
-                    eprintln!("[store] 推送失败：{error}");
+        let _ = crate::sync::session::with_session(app, &folder.account_id, |session| {
+            connection::select_folder(session, &folder.path)?;
+            for op in &ops {
+                match session.uid_store(&set, op) {
+                    Ok(_) => {
+                        #[cfg(debug_assertions)]
+                        eprintln!("[store] 已推送 {} 封：{op}", set.split(',').count());
+                    }
+                    Err(error) => {
+                        #[cfg(debug_assertions)]
+                        eprintln!("[store] 推送失败：{error}");
+                    }
                 }
             }
-        }
-        let _ = session.logout();
+            Ok(())
+        });
     }
     Ok(())
 }

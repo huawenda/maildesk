@@ -17,11 +17,6 @@ pub fn reconcile_inbox(app: &AppHandle) -> Result<Value, String> {
     let mut folders_done = 0usize;
 
     for account in account_list {
-        let Some(password) =
-            db::with_db(app, |conn| Ok(accounts::read_password(conn, &account.id)))?
-        else {
-            continue;
-        };
         let folder_rows = db::with_db(app, |conn| folders::list(conn, Some(&account.id)))?;
         let inbox = folder_rows
             .iter()
@@ -29,13 +24,19 @@ pub fn reconcile_inbox(app: &AppHandle) -> Result<Value, String> {
         let Some(inbox) = inbox else {
             continue;
         };
-        let target = connection::target_from(&account);
-        let mut session = connection::open(&target, &password)?;
-        let (removed_here, flags_here) = reconcile_folder(app, &mut session, inbox)?;
-        removed += removed_here;
-        flags += flags_here;
-        folders_done += 1;
-        let _ = session.logout();
+        // 复用常驻连接
+        match crate::sync::session::with_session(app, &account.id, |session| {
+            reconcile_folder(app, session, inbox)
+        }) {
+            Ok((removed_here, flags_here)) => {
+                removed += removed_here;
+                flags += flags_here;
+                folders_done += 1;
+            }
+            Err(error) => {
+                crate::log::warn(format!("[reconcile] {} 失败：{error}", account.email));
+            }
+        }
     }
 
     if removed + flags > 0 {

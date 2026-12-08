@@ -3,6 +3,16 @@
   // 所有方法签名必须与 src/preload/index.ts 保持一致（参数形状、事件名、取消订阅语义）。
   if (window.mail) return;
 
+  // 关掉 WebView2 的默认右键菜单：应用自己的菜单在冒泡阶段照常工作
+  // （preventDefault 不影响事件传播，只取消浏览器默认行为）。
+  document.addEventListener(
+    "contextmenu",
+    function (event) {
+      event.preventDefault();
+    },
+    true
+  );
+
   var listeners = Object.create(null);
 
   function emit(name, payloadText) {

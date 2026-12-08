@@ -10,5 +10,6 @@ pub mod mailbox;
 pub mod mutate;
 pub mod reconcile;
 pub mod scan;
+pub mod session;
 pub mod store;
 pub mod watcher;

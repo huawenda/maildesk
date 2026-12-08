@@ -4,22 +4,42 @@ mod attachments;
 mod attachments_export;
 mod bridge;
 mod db;
-// M4 起才会用到（窗口状态路径）；数据目录 / 附件目录 / 日志路径已被使用
-#[allow(dead_code)]
 mod env;
 mod ipc;
+mod log;
 mod net;
 mod security;
 mod sync;
+mod tray;
+mod window_state;
 
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
+/// 只有托盘「退出」置 true；否则关窗只是收进托盘。
+pub struct QuitFlag(pub AtomicBool);
+
 fn main() {
+    log::init();
+    log::info("MailDesk 启动");
     tauri::Builder::default()
+        // 单实例插件必须第一个注册：第二个实例启动时唤起已有窗口并自行退出
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }))
+        .manage(QuitFlag(AtomicBool::new(false)))
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .manage(ipc::SyncStatusState::new())
+        .manage(ipc::ScheduleState::new())
+        .manage(sync::session::Sessions::default())
         .invoke_handler(tauri::generate_handler![ipc::ipc_request])
         .setup(|app| {
             // 数据目录复用 %APPDATA%\maildesk：老库直接可见，不需要重新登录
@@ -52,6 +72,8 @@ fn main() {
                 .background_color(tauri::window::Color(243, 243, 243, 255))
                 .initialization_script(include_str!("injected.js"))
                 .build()?;
+            window_state::restore(&win);
+            tray::init(app.handle())?;
 
             // 收件箱自动轮询（60 秒一轮，手动同步期间自动跳过）
             sync::watcher::spawn(app.handle().clone());
@@ -62,15 +84,31 @@ fn main() {
             // IDLE：标准 IMAP 账户秒级感知新邮件（QQ 仍由 60 s 轮询兜底）
             sync::idle::spawn(app.handle().clone());
 
-            // 最大化 / 还原时给前端推 window:state（前端窗口三键依赖它换图标）
+            // 最大化 / 还原时给前端推 window:state；顺便记忆窗口位置与尺寸。
+            // 关窗默认收进托盘，只有托盘「退出」才真正结束进程。
             let handle = app.handle().clone();
-            win.on_window_event(move |event| {
-                if matches!(event, WindowEvent::Resized(_)) {
+            win.on_window_event(move |event| match event {
+                WindowEvent::Resized(_) => {
                     if let Some(window) = handle.get_webview_window("main") {
                         let maximized = window.is_maximized().unwrap_or(false);
                         bridge::emit(&handle, "window:state", &serde_json::json!(maximized));
+                        window_state::save(&window);
                     }
                 }
+                WindowEvent::Moved(_) => {
+                    if let Some(window) = handle.get_webview_window("main") {
+                        window_state::save(&window);
+                    }
+                }
+                WindowEvent::CloseRequested { api, .. } => {
+                    if !handle.state::<QuitFlag>().0.load(Ordering::SeqCst) {
+                        api.prevent_close();
+                        if let Some(window) = handle.get_webview_window("main") {
+                            let _ = window.hide();
+                        }
+                    }
+                }
+                _ => {}
             });
 
             Ok(())

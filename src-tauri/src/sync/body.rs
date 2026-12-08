@@ -7,6 +7,141 @@ use crate::sync::connection;
 /// 整封取回的上限：超过这个尺寸不整封拉（M3 后续改成按 BODYSTRUCTURE 分段）。
 const MAX_RAW_BYTES: i64 = 30 * 1024 * 1024;
 
+type ImapSession = imap::Session<native_tls::TlsStream<std::net::TcpStream>>;
+
+/// 后台正文链用：同一文件夹只登录一次，批量取多封正文。
+/// 逐封新建连接会被 QQ 当成高频登录限流（正文进度卡在 0 / N 的根因）。
+/// 返回（成功写入数, 失败说明）。
+pub fn fetch_bodies(app: &AppHandle, ids: &[String]) -> (usize, Vec<String>) {
+    use std::collections::HashMap;
+    let mut grouped: HashMap<(String, String), Vec<(String, i64)>> = HashMap::new();
+    for id in ids {
+        if let Ok(Some((folder_id, uid))) = db::with_db(app, |conn| messages::locator(conn, id)) {
+            if let Ok(Some(folder)) = db::with_db(app, |conn| folders::get(conn, &folder_id)) {
+                if folder.local {
+                    continue;
+                }
+                grouped
+                    .entry((folder.account_id.clone(), folder.id.clone()))
+                    .or_default()
+                    .push((id.clone(), uid));
+            }
+        }
+    }
+    let mut ok = 0usize;
+    let mut errors: Vec<String> = Vec::new();
+    for ((account_id, folder_id), items) in grouped {
+        let Ok(Some(folder)) = db::with_db(app, |conn| folders::get(conn, &folder_id)) else {
+            continue;
+        };
+        // 复用常驻连接：同一账户的正文不再重复登录
+        match crate::sync::session::with_session(app, &account_id, |session| {
+            connection::select_folder(session, &folder.path)?;
+            let mut local_ok = 0usize;
+            let mut local_errors: Vec<String> = Vec::new();
+            // 一批最多 8 封合并成一条 FETCH：同一会话里少发十几倍命令
+            for chunk in items.chunks(8) {
+                let set = chunk
+                    .iter()
+                    .map(|(_, uid)| uid.to_string())
+                    .collect::<Vec<_>>()
+                    .join(",");
+                let fetched = session.uid_fetch(&set, "BODY.PEEK[]");
+                match fetched {
+                    Ok(fetches) => {
+                        let mut hit: std::collections::HashSet<i64> = std::collections::HashSet::new();
+                        for fetch in fetches.iter() {
+                            let Some(uid) = fetch.uid else { continue };
+                            hit.insert(uid as i64);
+                            let Some((id, _)) = chunk.iter().find(|(_, value)| *value == uid as i64) else {
+                                continue;
+                            };
+                            match fetch.body() {
+                                Some(body) => match parse_body(body) {
+                                    Ok(parsed) => {
+                                        if db::with_db(app, |conn| {
+                                            messages::set_parsed_body(
+                                                conn,
+                                                id,
+                                                &parsed.text,
+                                                parsed.html.as_deref(),
+                                                &parsed.attachments,
+                                            )
+                                        })
+                                        .is_ok()
+                                        {
+                                            local_ok += 1;
+                                        }
+                                    }
+                                    Err(error) => {
+                                        local_errors.push(format!("{}#{uid}: {error}", folder.path))
+                                    }
+                                },
+                                None => local_errors.push(format!(
+                                    "{}#{uid}: 服务器没有返回这封邮件的内容",
+                                    folder.path
+                                )),
+                            }
+                        }
+                        for (_, uid) in chunk {
+                            if !hit.contains(uid) {
+                                local_errors
+                                    .push(format!("{}#{uid}: 合并 FETCH 未返回", folder.path));
+                            }
+                        }
+                    }
+                    Err(_) => {
+                        // 合并失败退回逐封，至少保证能补齐
+                        for (id, uid) in chunk {
+                            match fetch_one(app, session, id, *uid) {
+                                Ok(()) => local_ok += 1,
+                                Err(error) => {
+                                    local_errors.push(format!("{}#{uid}: {error}", folder.path))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Ok((local_ok, local_errors))
+        }) {
+            Ok((local_ok, local_errors)) => {
+                ok += local_ok;
+                errors.extend(local_errors);
+            }
+            Err(error) => errors.push(format!("{}: {error}", folder.path)),
+        }
+    }
+    (ok, errors)
+}
+
+fn fetch_one(
+    app: &AppHandle,
+    session: &mut ImapSession,
+    message_id: &str,
+    uid: i64,
+) -> Result<(), String> {
+    let fetches = session
+        .uid_fetch(uid.to_string(), "BODY.PEEK[]")
+        .map_err(connection::map_imap_error)?;
+    let raw = fetches
+        .iter()
+        .next()
+        .and_then(|fetch| fetch.body())
+        .map(|body| body.to_vec())
+        .ok_or_else(|| "network: 服务器没有返回这封邮件的内容".to_string())?;
+    let parsed = parse_body(&raw)?;
+    db::with_db(app, |conn| {
+        messages::set_parsed_body(
+            conn,
+            message_id,
+            &parsed.text,
+            parsed.html.as_deref(),
+            &parsed.attachments,
+        )
+    })
+}
+
 /// 点开邮件且本地没有正文时调用：SELECT 所在文件夹，按 UID 取整封，解析后落库。
 pub fn fetch_body(app: &AppHandle, message_id: &str) -> Result<(), String> {
     let (folder_id, uid, size) = db::with_db(app, |conn| {

@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "主窗口的最小能力集合；通道统一走自定义 ipc_request，不额外开放前端命令",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "notification:default"]
 }

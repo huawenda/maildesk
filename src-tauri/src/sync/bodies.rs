@@ -5,10 +5,8 @@ use tauri::AppHandle;
 
 use crate::db::{self, messages};
 
-/// 一批补多少封：每封都要整封取回 + 解析，批小一点才能及时让出连接。
-const BATCH: i64 = 8;
-/// 单封之间的间隔，避免连续登录把服务端限流。
-const MESSAGE_GAP: Duration = Duration::from_millis(150);
+/// 一批补多少封：同一文件夹只登录一次，一批稍大一些以减少往返。
+const BATCH: i64 = 16;
 
 /// 正文后台链：按「最近优先」把缺正文的邮件补上（点开前就已在本地）。
 /// 不做多连接并行，保持一条串行链；手动同步期间让路。
@@ -49,22 +47,21 @@ pub fn spawn(app: AppHandle) {
                     continue;
                 }
             };
-            let mut folders: Vec<String> = Vec::new();
-            let mut processed = 0i64;
-            for id in &ids {
-                if let Ok(Some((folder_id, _))) =
+            let folders: Vec<String> = ids
+                .iter()
+                .filter_map(|id| {
                     db::with_db(&app, |conn| messages::locator(conn, id))
-                {
-                    if !folders.contains(&folder_id) {
-                        folders.push(folder_id);
-                    }
-                }
-                if crate::sync::body::fetch_body(&app, id).is_ok() {
-                    processed += 1;
-                }
-                std::thread::sleep(MESSAGE_GAP);
+                        .ok()
+                        .flatten()
+                        .map(|(folder_id, _)| folder_id)
+                })
+                .collect();
+            // 同一文件夹只登录一次：逐封新建连接会被 QQ 限流
+            let (processed, errors) = crate::sync::body::fetch_bodies(&app, &ids);
+            for error in errors.iter().take(3) {
+                crate::log::warn(format!("[bodies] {error}"));
             }
-            done += processed;
+            done += processed as i64;
             if done > total {
                 total = done;
             }
@@ -79,9 +76,11 @@ pub fn spawn(app: AppHandle) {
                 );
             }
             if remaining_after == 0 {
+                crate::log::info("[bodies] 正文补齐完成");
                 total = 0;
                 done = 0;
-                std::thread::sleep(Duration::from_secs(60));
+                // 新邮件通常 20 秒内开始补正文，不必等到 60 秒
+                std::thread::sleep(Duration::from_secs(20));
             } else if processed == 0 {
                 // 整批都失败（超过 30MB、服务端拒绝）：慢一点再试，别空转
                 std::thread::sleep(Duration::from_secs(30));

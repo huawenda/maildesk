@@ -465,6 +465,20 @@ pub fn folder_uid_rows(conn: &Connection, folder_id: &str) -> Result<Vec<UidRow>
         .map_err(super::db_err)
 }
 
+/// 账户维度统计（同步面板用）：本地封数 / 未读 / 缺正文。
+pub fn account_totals(conn: &Connection, account_id: &str) -> Result<(i64, i64, i64), String> {
+    conn.query_row(
+        "SELECT COUNT(m.id),
+                COALESCE(SUM(CASE WHEN m.is_read = 0 THEN 1 ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN m.body_text IS NULL AND m.body_html IS NULL THEN 1 ELSE 0 END), 0)
+           FROM message m JOIN folder f ON f.id = m.folder_id
+          WHERE f.account_id = ?",
+        params![account_id],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )
+    .map_err(super::db_err)
+}
+
 /// 文件夹里本地最小 UID（历史回溯的起点推算；空箱返回 None）。
 pub fn oldest_uid(conn: &Connection, folder_id: &str) -> Result<Option<i64>, String> {
     conn.query_row(

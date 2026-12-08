@@ -22,8 +22,7 @@ pub fn spawn(app: AppHandle) {
             let progressed = match run_round(&app) {
                 Ok(value) => value,
                 Err(error) => {
-                    #[cfg(debug_assertions)]
-                    eprintln!("[backfill] 本轮失败：{error}");
+                    crate::log::warn(format!("[backfill] 本轮失败：{error}"));
                     false
                 }
             };
@@ -69,56 +68,48 @@ fn backfill_batch(app: &AppHandle, folder: &folders::Folder) -> Result<bool, Str
         },
     };
 
-    let Some(account) = db::with_db(app, |conn| accounts::get(conn, &folder.account_id))? else {
-        return Ok(false);
-    };
-    let Some(password) =
-        db::with_db(app, |conn| Ok(accounts::read_password(conn, &account.id)))?
-    else {
-        return Ok(false);
-    };
-    let target = connection::target_from(&account);
-    let mut session = connection::open(&target, &password)?;
-    let mailbox = match connection::select_folder(&mut session, &folder.path) {
-        Ok(mailbox) => mailbox,
-        Err(_) => {
-            let _ = session.logout();
-            return Ok(false);
+    let to = cursor;
+    let from = (to - BACKFILL_BATCH + 1).max(1);
+    let range = format!("{from}:{to}");
+
+    // 复用常驻连接；None 表示 UIDVALIDITY 变了，交给常规同步
+    let step = crate::sync::session::with_session(app, &folder.account_id, |session| {
+        let mailbox = connection::select_folder(session, &folder.path)?;
+        let uid_validity = mailbox.uid_validity.map(|value| value as i64);
+        if folder.uid_validity.is_some() && uid_validity != folder.uid_validity {
+            return Ok(None);
         }
-    };
-    let uid_validity = mailbox.uid_validity.map(|value| value as i64);
-    // UID 体系变了：交给常规同步清空重拉，回溯先让路
-    if folder.uid_validity.is_some() && uid_validity != folder.uid_validity {
-        let _ = session.logout();
+        let server_total = mailbox.exists as i64;
+        let local_total = db::with_db(app, |conn| messages::count_in_folder(conn, &folder.id))?;
+        if server_total > 0 && local_total >= server_total {
+            return Ok(Some((server_total, Vec::new())));
+        }
+        let fetches = session
+            .uid_fetch(&range, "(UID FLAGS INTERNALDATE ENVELOPE RFC822.SIZE)")
+            .map_err(connection::map_imap_error)?;
+        let mut items = Vec::new();
+        for fetch in fetches.iter() {
+            let Some(uid) = fetch.uid else {
+                continue;
+            };
+            let uid = uid as i64;
+            if uid < from || uid > to {
+                continue;
+            }
+            items.push(crate::sync::fetch::to_incoming(fetch));
+        }
+        Ok(Some((server_total, items)))
+    })?;
+    let Some((server_total, items)) = step else {
         return Ok(false);
-    }
-    let server_total = mailbox.exists as i64;
+    };
+
     let local_total = db::with_db(app, |conn| messages::count_in_folder(conn, &folder.id))?;
     if server_total > 0 && local_total >= server_total {
-        let _ = session.logout();
         db::with_db(app, |conn| folders::set_backfill_uid(conn, &folder.id, Some(0)))?;
         emit(app, folder, local_total, server_total, true);
         return Ok(true);
     }
-
-    let to = cursor;
-    let from = (to - BACKFILL_BATCH + 1).max(1);
-    let range = format!("{from}:{to}");
-    let fetches = session
-        .uid_fetch(&range, "(UID FLAGS INTERNALDATE ENVELOPE RFC822.SIZE)")
-        .map_err(connection::map_imap_error)?;
-    let mut items = Vec::new();
-    for fetch in fetches.iter() {
-        let Some(uid) = fetch.uid else {
-            continue;
-        };
-        let uid = uid as i64;
-        if uid < from || uid > to {
-            continue;
-        }
-        items.push(crate::sync::fetch::to_incoming(fetch));
-    }
-    let _ = session.logout();
 
     if !items.is_empty() {
         db::with_db(app, |conn| messages::save_incoming(conn, &folder.id, &items))?;

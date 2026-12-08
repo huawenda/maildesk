@@ -11,19 +11,25 @@
 另有 `attachments:downloads` **一个名字双用**：既可 invoke 取下载快照，也由主进程推送快照，
 所以按「会向前端发消息」来数，事件通道实际是 **6 个**。
 
-## 2. 命名映射
+## 2. 入口形态
 
-Tauri 的 command 名必须是合法标识符，规则固定为：
+M0 实测后定稿：**不为每个通道生成独立 Tauri command**，只注册一个命令 `ipc_request`，
+通道名原样作为参数传入（`ipc_request(cmd, args)`）。理由：
+
+- 64 个 command 要手写 64 个 `#[tauri::command]` 与 `generate_handler!` 列表，命名映射多一层出错面；
+- 单一入口下，Rust 只需要 `match cmd { … }`，通道名与 `channels.ts` 逐字一致，校验脚本直接对账；
+- 权限面也更小：`capabilities` 只放 `core:default`，所有业务调用都走同一条自定义命令。
 
 ```
-"accounts:list"        -> accounts_list
-"app:open-external"    -> app_open_external
-"attachments:save-all" -> attachments_save_all
+前端: window.__TAURI_INTERNALS__.invoke("ipc_request", { cmd: "accounts:list", args })
+Rust: #[tauri::command] fn ipc_request(cmd: String, args: Option<Value>) -> Result<Value, String>
 ```
 
-- 映射表只维护一份（`src-tauri/src/bridge.rs` 的静态表），前端不感知；
-- M0 阶段补一个校验脚本：解析 `channels.ts` 与 Rust 命令表，**两边集合必须完全相同**，
-  用来替代当前 `check:docs` 里「TS 通道 ↔ handler」的对齐校验。
+- `args` 的规则：无参通道传 `null`；单参通道直接传该值（字符串 / 对象）；**多参通道传数组**，
+  Rust 侧按位置解构（现有只有 4 个：`folders:set-enabled`、`folders:rename-local`、
+  `archive:save`、`archive:preview`）；
+- 返回值就是 handler 的结果（`Value::Null` 表示无返回）；
+- 映射表维护在 `src-tauri/src/ipc.rs` 的 `CHANNELS` 常量，前端不感知。
 
 ## 3. 序列化不变量
 
@@ -73,26 +79,39 @@ Tauri 的 command 名必须是合法标识符，规则固定为：
 | `search:query` | `limit` 1–5000，默认 200；展开时 5000 |
 | `attachments:list` | `limit` 1–500，`offset ≤ 1,000,000` |
 
-## 8. 请求/响应协议（桥的设计）
+## 8. 请求/响应与事件的实际实现
 
-不用 `AddHostObjectToScript`（COM，慢且难调），统一走 JSON 消息：
+**请求/响应**：复用 Tauri 自带的 invoke 通道（内部即「带 id 的 JSON 请求 + Promise 响应」），
+不自己另造一套 id 协议：
 
 ```text
-前端 → Rust:  { id, cmd, args }
-Rust → 前端:  { id, ok: true, data } | { id, ok: false, error: "code: 说明" }
-Rust → 前端:  { event: "sync:event", payload: {...} }
+前端 → Rust:  invoke("ipc_request", { cmd, args })
+Rust → 前端:  Ok(data) | Err("code: 说明")   // Promise resolve / reject
 ```
 
-- `id` 用于对应 Promise，超时与取消由前端 `lib/ipc` 层处理；
-- 注入脚本由 `AddScriptToExecuteOnDocumentCreatedAsync` 完成，`window.mail` 的形状保持不变，
-  这样 `src/renderer` 里 95 处调用点都不用改。
+reject 的值是字符串 `"<code>: <说明>"`，正好被前端 `parseIpcError` 的现有正则匹配。
+
+**事件**：不走 `event` 插件，由 Rust 侧 `webview.eval` 调注入脚本里的分发器：
+
+```text
+Rust:  win.eval("window.__maildeskEmit&&window.__maildeskEmit(\"sync:event\", \"<payload JSON 文本>\")")
+前端:  注入脚本 JSON.parse 后逐个调用订阅者，返回取消订阅函数
+```
+
+payload 先序列化为 JSON 文本再作为字符串字面量传入，避免拼接对象字面量带来的转义问题；
+事件频率受 §5 的节流约束，`eval` 次数可控。
+
+**注入**：`window.mail` 由 `WebviewWindowBuilder::initialization_script` 注入
+（底层即 `AddScriptToExecuteOnDocumentCreatedAsync`），全部方法签名与 `src/preload/index.ts`
+逐字一致，因此 `src/renderer` 里 95 处调用点不用改。
 
 ## 9. 与 `check:docs` 的关系
 
 现有校验会检查 `channels.ts ↔ ipc/index.ts`。迁移期方案：
 
 1. 保留现有校验（Electron 侧仍存在）；
-2. 新增 `scripts/check-tauri-commands.mjs`（M0）：`channels.ts` 的 64 个通道 ↔ Rust 命令表；
+2. 新增 `scripts/check-tauri-commands.mjs`（M0 已落地，`npm run check:tauri`）：
+   `channels.ts` ↔ `ipc.rs` 的 `CHANNELS` / `EVENT_CHANNELS` ↔ `injected.js` 三边集合比对；
 3. 切换完成后删除 Electron 侧校验。
 
 ## 10. 变更记录
@@ -101,3 +120,4 @@ Rust → 前端:  { event: "sync:event", payload: {...} }
 | --- | --- |
 | 2026-12-08 | 初版：通道面盘点（64 通道 = 59 handler + 5 纯事件，另 1 个双用）、命名映射规则、序列化不变量、错误契约、6 个事件与节流约束、桥协议、校验方案 |
 | 2026-12-08 | 复审：修正事件通道账目（补 `notify:open`）、纠正内部章节引用 |
+| 2026-12-08 | M0 落地：入口改为单一 `ipc_request(cmd, args)`（不生成 64 个 command）、多参通道用数组、事件用 `eval` + 注入分发器、注入用 `initialization_script`；校验脚本 `check:tauri` 已生效 |

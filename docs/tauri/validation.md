@@ -72,7 +72,7 @@ WebView2 版本不可控，因此固定一组样例邮件做像素级比对（El
 | 能力 | 用在哪 | 验证方法 | 不支持时的降级 |
 | --- | --- | --- | --- |
 | `document.startViewTransition` | 页签切换交叉淡入（React `ViewTransition`） | 切页签观察是否瞬切 | 自动降级为无动画，不算缺陷 |
-| `app-region: drag` / `no-drag` | 标题栏拖动区、按钮排除区 | 拖标题栏能移动窗口、点按钮不拖窗 | 宿主侧 `startDragging()` + CSS 命中区替代 |
+| `app-region: drag` / `no-drag` | 标题栏拖动区、按钮排除区 | 拖标题栏能移动窗口、点按钮不拖窗 | 宿主侧 `startDragging()` + CSS 命中区替代（M0 实测：WebView2 的 CSSOM 能读出 `drag`/`no-drag`，真实拖动仍需目测） |
 | iframe `srcdoc` + `allow-same-origin` 的 `contentDocument` | 阅读器正文测量、右键、快捷键转接 | 打开 HTML 邮件，正文高度自适应、右键菜单可用 | 改用本地临时文件 + 映射域名（改动较大，优先避免） |
 | `backdrop-filter` | 侧栏/标题栏/菜单材质 | 目视有模糊、无白块 | 低性能模式下关闭（`validation.md` §7） |
 | 剪贴板 / 文件对话框 | 复制路径、保存附件 | 实际调用一次 | 由 Rust 侧插件兜底 |
@@ -114,3 +114,4 @@ WebView2 版本不可控，因此固定一组样例邮件做像素级比对（El
 | --- | --- |
 | 2026-12-08 | 初版：环境矩阵、QQ 冒烟（6 项）、公司账户冒烟、性能基线指标、渲染比对样例、里程碑清单、弱机优化项与回退标准 |
 | 2026-12-08 | 复审：GPU/内存/磁盘从「已知事实」降为「待确认」并补检测方法；基线新增 WebView2 版本与硬件加速；M1 验收加入「数据目录复用 + 免重登」 |
+| 2026-12-08 | M0 实测（Rust 1.99 / Tauri 2.13 / WebView2）：页面渲染正常、无 console 报错；`app:info` / `settings:get` / `app:log-path` / `app:chrome` / `window:*` 通；最大化事件 `window:state` 往返正常；事件分发器与 5 个事件通道的注入实现一致；未迁移通道按 `internal:` 拒绝。标题栏真实拖动、View Transition 仍待目测 |

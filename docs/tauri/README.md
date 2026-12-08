@@ -41,7 +41,7 @@
 
 | 阶段 | 内容 | 完成定义（DoD） |
 | --- | --- | --- |
-| M0 骨架 | Tauri 2 窗口 + 现有 Vite/React 跑起来 + 通道桥骨架 | 窗口能显示、前端 HMR 可用、`app:*` / `window:*` 通道通；`settings:*` 先返回默认值（接库在 M1）；64 通道映射表校验通过 |
+| M0 骨架（已完成） | Tauri 2 窗口 + 现有 Vite/React 跑起来 + 通道桥骨架 | 窗口能显示、前端 HMR 可用、`app:*` / `window:*` 通道通；`settings:*` 先返回默认值（接库在 M1）；64 通道映射表校验通过 |
 | M1 数据层 | `rusqlite`（bundled + fts5）+ 迁移 v1–v17 + 读写层 | QQ 账户能建库、列表分页、搜索（含 FTS 排序）与现状一致；**老账户凭据可直接解密、无需重新登录** |
 | M2 附件 | 缓存目录、流式落盘、LRU、删除本地副本、唯一副本保护 | 20 MB 附件下载成功、断网重试成功、删除本地副本与保护逻辑一致 |
 | M3 同步 | 连接、收信、正文、附件、对账、回溯、归档、本地账户 | QQ 与公司账户都能收信；`docs/sync.md` 行为清单逐条勾选通过 |
@@ -57,9 +57,13 @@
 src-tauri/
   Cargo.toml
   tauri.conf.json
+  capabilities/        前端可用能力（M0 只有 core:default）
   src/
     main.rs            窗口、托盘、单实例、通道注册
-    bridge.rs          JS ↔ Rust 消息协议（请求 id、事件推送）
+    bridge.rs          JS ↔ Rust 消息协议（Tauri invoke + eval 事件推送）
+    ipc.rs             通道表 + ipc_request 分发（对应 src/main/ipc）
+    env.rs             数据目录（显式复用 %APPDATA%\maildesk）
+    injected.js        注入 window.mail（等价 Electron preload）
     db/                连接、迁移、查询（对应 src/main/db）
     sync/              连接、收信、正文、附件、对账、回溯、归档（对应 src/main/sync）
     attachments.rs     缓存目录、流式落盘、LRU（对应 src/main/attachments.ts）
@@ -106,6 +110,10 @@ src-tauri/
 生产用虚拟主机名把 `out/renderer` 映射成 `https://app.local`，不要用 `file://`（避免跨域与 CSP 差异）。
 迁移期 **不改** `package.json` 的 `main`（仍指向 Electron），Tauri 在 `src-tauri/` 独立构建，前端目录共用。
 
+Tauri 的 dev server 由 `vite.tauri.config.ts` 提供（`npm run dev:tauri`，`beforeDevCommand` 自动拉起）：
+它与 `npm run dev`（electron-vite）**互斥**，不要同时开——M1 起两个进程会同时写同一个 SQLite。
+启动只跑 `npm run tauri dev`。
+
 ## 5. 文档与契约原则
 
 - **TS 侧仍是唯一事实来源**：`src/shared/types.ts`、`src/shared/channels.ts`、`src/shared/errors.ts` 不动；
@@ -132,3 +140,4 @@ src-tauri/
 | --- | --- |
 | 2026-12-08 | 建立迁移文档：总览、同步移植规格、IPC 契约、环境与验收四份；确定 `experiment/tauri` 分支与 M0–M5 里程碑 |
 | 2026-12-08 | 复审对齐代码：补「数据目录必须复用 `%APPDATA%\maildesk`」「凭据继续用 DPAPI、不换 keyring」；把「双后端可切换」改为「`lib/ipc` 从注入层取 `window.mail`」；M1 完成定义加入「老库可见 + 免重登」 |
+| 2026-12-08 | M0 落地：`src-tauri/`（Cargo + tauri.conf + capabilities）、`ipc.rs` 单一入口分发、`injected.js` 注入 `window.mail`、`vite.tauri.config.ts` 独立 dev server；`npm run check:tauri` 校验 64 通道三边一致；Tauri 窗口用 CDP 验证渲染、`app:*`/`window:*`、事件分发均通 |

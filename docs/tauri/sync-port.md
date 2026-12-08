@@ -147,3 +147,4 @@ loop attempt in 0..5 {
 | 2026-12-08 | M3 正文与状态：`sync/body.rs` 在本地无正文时 `SELECT` 后 `UID FETCH BODY.PEEK[]`，mailparse 拆 plain/html/附件元数据；`set_parsed_body` 事务写库。`sync:status` 改为 managed state（disconnected/connecting/error/idle + lastSyncAt），同步前后推 `sync:event` 的 state 事件。正文整封上限 30MB，超过暂不拉 |
 | 2026-12-08 | 稳定性与 QQ 兼容：`ipc_request` 改 async，避免同步期间阻塞主线程；扫描去掉逐个 STATUS；SELECT 失败时按别名重试（QQ 的 `Sent Messages` 实际是 `Sent`，`Deleted Messages` 是 `Trash`/`Deleted Items`）。imapflow 不做这层映射，原项目两个箱子一直是空的 |
 | 2026-12-08 | 附件下载落地：`sync/attachment.rs` 整封取回后用 mailparse 按文件名 / Content-ID 提取附件，`.part` 落盘后改名并回写 `cached_at`；`attachments:download` 接通，打开 / 预览 / 保存 / 批量保存未缓存时先补下载。M3 后续再把整封取回换成按 BODYSTRUCTURE 分段（大附件与 30MB 上限） |
+| 2026-12-08 | 收件箱轮询：`sync/watcher.rs` 每 60 秒同步一次收件箱（`only_inbox`），启动 5 秒后先跑一轮；与手动同步互斥（connecting/syncing 跳过）。IDLE 与 3 分钟对账仍未实现，行为清单里「QQ 不主动推」的兜底先用轮询覆盖 |

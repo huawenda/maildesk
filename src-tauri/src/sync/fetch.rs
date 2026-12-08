@@ -16,12 +16,24 @@ fn set_status(app: &AppHandle, status: Value) {
 }
 
 /// 一次手动同步：连接每个启用的 IMAP 账户，拉取新 UID 的头部写入本地库。
-/// M3 当前只做 header（不含正文 / 附件 / BODYSTRUCTURE），点开邮件时再补。
 pub fn sync_now(app: &AppHandle, account_id: Option<&str>) -> Result<Value, String> {
+    run_sync(app, account_id, false)
+}
+
+/// 后台轮询只刷新收件箱：60 秒一轮，命令量小，不容易被服务端限流。
+pub fn sync_inbox(app: &AppHandle) -> Result<Value, String> {
+    run_sync(app, None, true)
+}
+
+fn run_sync(
+    app: &AppHandle,
+    account_id: Option<&str>,
+    only_inbox: bool,
+) -> Result<Value, String> {
     let started = messages::now();
     set_status(app, json!({ "state": "connecting", "startedAt": started }));
 
-    let result = sync_all(app, account_id);
+    let result = sync_accounts(app, account_id, only_inbox);
 
     match &result {
         Ok(_) => set_status(
@@ -43,7 +55,11 @@ pub fn sync_now(app: &AppHandle, account_id: Option<&str>) -> Result<Value, Stri
     result
 }
 
-fn sync_all(app: &AppHandle, account_id: Option<&str>) -> Result<Value, String> {
+fn sync_accounts(
+    app: &AppHandle,
+    account_id: Option<&str>,
+    only_inbox: bool,
+) -> Result<Value, String> {
     let targets = db::with_db(app, |conn| match account_id {
         Some(id) => Ok(accounts::get(conn, id)?.into_iter().collect::<Vec<_>>()),
         None => accounts::list(conn),
@@ -60,10 +76,11 @@ fn sync_all(app: &AppHandle, account_id: Option<&str>) -> Result<Value, String> 
         let target = connection::target_from(&account);
         let mut session = connection::open(&target, &password)?;
         let folder_rows = db::with_db(app, |conn| folders::list(conn, Some(&account.id)))?;
-        for folder in folder_rows
-            .iter()
-            .filter(|folder| folder.enabled && !folder.local)
-        {
+        for folder in folder_rows.iter().filter(|folder| {
+            folder.enabled
+                && !folder.local
+                && (!only_inbox || folder.role.as_deref() == Some("inbox"))
+        }) {
             // 单个文件夹失败（\Noselect 容器、权限、服务端怪癖）不能毁掉整轮同步
             match sync_folder(app, &mut session, folder) {
                 Ok(count) => {

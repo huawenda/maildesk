@@ -53,6 +53,9 @@ fn main() {
                 .initialization_script(include_str!("injected.js"))
                 .build()?;
 
+            // 收件箱自动轮询（60 秒一轮，手动同步期间自动跳过）
+            sync::watcher::spawn(app.handle().clone());
+
             // 最大化 / 还原时给前端推 window:state（前端窗口三键依赖它换图标）
             let handle = app.handle().clone();
             win.on_window_event(move |event| {

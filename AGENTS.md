@@ -4,7 +4,7 @@ Windows 单平台的桌面邮件客户端，只走 IMAP 收信，不发信、不
 
 ## 事实来源
 
-- `docs/PRD.md` 是唯一规格来源（当前 v0.4）。改布局、交互、文案、颜色之前先改 PRD，再改代码；PRD 里没写的，先补一节再动手。PRD 开头的「目录」与文末「变更记录」由 `check:docs` 校验：加章节要进目录，行为变化要递增版本并追加一行。
+- `docs/PRD.md` 是唯一规格来源（当前版本见文末「变更记录」）。改布局、交互、文案、颜色之前先改 PRD，再改代码；PRD 里没写的，先补一节再动手。PRD 开头的「目录」与文末「变更记录」由 `check:docs` 校验：加章节要进目录，行为变化要递增版本并追加一行。
 - `docs/sync.md` 是同步链路的实现说明书（生命周期、串行/并行、游标、事件、已知坑）。改 `src/main/sync/` 或同步相关的数据写入时必须同步更新它，并在文末「变更记录」追加一条；只改代码不改文档视为未完成。
 - 早期视觉参考（`docs/ui-refs/` 的对比页与产品截图、`docs/palette-compare.png` 调色对照）已于 2026-11-27 由用户删除，不要再引用或恢复；设计依据以 `DESIGN.md` 与实际 token 为准。
 - `DESIGN.md` 是设计语言的机器可读摘要（Stitch DESIGN.md 格式，给设计 agent 读：token / 字号 / 圆角 / 组件 / Do's & Don'ts）。**它只是镜像**：token 的唯一取值处仍然是 `globals.css` 的 `:root`，改颜色时必须同时更新 `globals.css`、`DESIGN.md` 和 `docs/PRD.md` 6.2 的取值表；`design-rules` / AGENTS 只写 token 名、不写色值。`npm run check:docs` 会核对这三处的 token 取值、所有文档正文里的 hex（必须在 CSS 或例外清单里）以及 PRD 目录，**不要在正文里复述 hex**。
@@ -13,6 +13,7 @@ Windows 单平台的桌面邮件客户端，只走 IMAP 收信，不发信、不
 - `docs/diagnostics.md` 是服务器健康诊断的历史设计与实现记录；该功能已于 2026-12-03 从源码下线（入口、IPC、`net/diagnostics.ts`、`ServerDiagnosticsDialog` 均删除），如无用户明确要求不要据此重建。
 - `docs/data-model.md` 是 SQLite 实现说明（表身份、事务、搜索、迁移纪律与删除级联）；改 `src/main/db/**` 或加迁移时必须同步它并追加「迁移记录」。
 - `docs/testing.md` 是单测约定（哪些能进 vitest、临时库与 `window.mail` 桩、覆盖清单）；加测试前先读。
+- `docs/tauri/README.md` 是 **Tauri 迁移期**的文档入口（另有 `sync-port.md` / `ipc-contract.md` / `validation.md`）：目标栈、模块映射、行为对齐清单、IPC 契约与环境验收都在这四份里。迁移期间 `PRD.md` / `sync.md` / `data-model.md` 仍描述现役 Electron 实现，不要按迁移文档去改它们。
 - 有疑问不要猜产品意图，直接问用户；但实现细节（组件拆分、命名、状态管理）自己定，不要反问。
 
 ## 技术栈（已锁定，不要替换）
@@ -23,6 +24,8 @@ Electron 45 · electron-vite 6 · Vite 8 · React 19 · TypeScript 5.9 · Tailwi
 M4 已落地：`dompurify`（正文清洗）、`electron-log`（`src/main/log.ts`，`initLogging()` 必须在 `app.whenReady` 里、`openDb` 之前后都行但只能调一次）、托盘与 Toast（`src/main/tray.ts`，图标走 `resources/`，打包由 `extraResources` 拷贝）。
 
 不要引入 Next.js 生态（`next/*`、`next-themes`、`next/font`、`next/image`），本项目是纯 Vite + file:// 加载，路由用 `HashRouter`（如需要），构建 `base: './'`。
+
+**迁移期例外（分支 `experiment/tauri`）**：目标栈以 `docs/tauri/README.md` 为准（Tauri 2 + Rust + 系统 WebView2，前端继续用 React / Vite / Tailwind）。本节锁定的是**现役 Electron 实现**，不是对迁移目标的约束；同一个提交里不要混改两侧，Electron 的修复与 Tauri 的迁移各自独立提交。
 
 ## 命令
 
@@ -62,19 +65,20 @@ docs/                PRD、sync、rendering、data-model、testing、design-rule
 
 ## 代码约定
 
-- 渲染进程**永远不碰 Node / IMAP**，所有数据走 `window.mail`（preload 暴露的 `MailApi`）。新增能力先加 `src/shared/types.ts` 的类型，再加 IPC，最后接 UI。
+- 渲染进程**永远不碰 Node / IMAP**，所有数据走 `window.mail`（Electron 由 preload 的 `contextBridge` 注入，Tauri 由宿主注入同名对象）。新增能力先加 `src/shared/types.ts` 的类型，再加 IPC，最后接 UI。
 - **全局禁选**：`body` 上 `user-select: none`，阅读器 `article` 用 `select-text` 放开，iframe 里的邮件正文天然可选中，表单控件单独 `user-select: text`；`img/a` 加 `-webkit-user-drag: none`。不要为了省事在根节点放开选择，列表拖动会刷出一片蓝色文字（用户实测）。
 - 颜色只能引用语义 token（`bg-card`、`text-muted-foreground`、`border-border`…），不要在组件里写死 hex；token 只在 `globals.css` 的 `:root` 里定义（**只维护浅色主题，没有 `.dark`**）。**静态叠层（列头、分组条）用 `foreground/[0.0x]`，不要用 `white/[0.0x]`；hover 与选中全应用只有一套 `--row-hover` / `--row-selected`（`--accent` 与 `--row-hover` 同值，菜单/按钮的 `hover:bg-accent` 与列表一致；侧栏 `--nav-hover`/`--nav-selected` 同口径，2026-11-27 起不再单独维护一套蓝。例外：标题栏控件——☰ 账户菜单、折叠/密度/深浅切换/窗口三键——hover 用 `hover:bg-foreground/10`）**：白色叠层在浅色主题下等于没画，用户会反馈"浅色没法用/看着累"（2026-11-22 实测）。配色（2026-11-27 定稿 A 方案：冷中性 + 单一蓝，取代 QQ 浅蓝灰）：外壳 `--background`（Win11 默认标题栏灰）、列表/阅读器画布 `--card`、墨阶 `--foreground` / `--muted-foreground` / `--ink-faint`、结构线 `--border`、表格与行 `--table-line` / `--row-line`、浮面 `--muted`、主色 `--primary`；不要再回到带蓝调的旧外壳或灰蓝交互色。`--background` 同时用于窗口底色（`src/main/index.ts` 的 `backgroundColor` 要跟着改）。
 - 列表与正文都在本地：同步时把正文一并落库（点开不再请求服务器），列表只读 header + snippet；UI 开发期一律用 `fixtures/messages.json` + `lib/mock.ts` 的 fillers（**类型定义在 `lib/message.ts`，mock 只造数据**，业务组件不要从 mock 引类型），不要为了“看着像真的”偷偷接网络。**演示数据默认不出现，dev 下也要 `VITE_DEMO=1 npm run dev` 才注入**（`mock.ts` 用 `import.meta.env.DEV && import.meta.env.VITE_DEMO === "1"` 门控 `folders` / `labels` / `messages` / fillers，正式包永远是空数组并把 fixtures JSON 摇掉；2026-11-29 起默认关闭，避免没有账户时侧栏冒出假标签、假同步状态）：正式包没有账户时列表显示「还没有配置账户」引导、侧栏不出现「标签」，绝不能出现演示邮件或「已同步 · 1 分钟前」这类假状态。
 - 类名合并用 `cn()`；组件文件一个导出组件 + 局部常量，不用默认导出。
 - **日志**：主进程业务日志统一走 `src/main/log.ts` 的 `logger`（electron-log，落 `%APPDATA%/maildesk/logs/main.log`）；`src/main/sync/*` 已全部改成 `logger.info/warn/error`。例外：`sync/parse.ts` 保持 `console.warn`——它是纯模块，vitest 里不能 import electron。
 - 文案中文、标识符英文；时间与未读数用 `tabular-nums`。
+- **迁移期契约**：通道名、错误码、数据结构仍以 `src/shared/channels.ts`、`types.ts`、`errors.ts` 为唯一来源，Rust 侧只做镜像（命名映射与不变量见 `docs/tauri/ipc-contract.md`）；不要在 Rust 里另起一套命名。
 
 ## 设计红线（完整规则见 docs/design-rules.md）
 
 改 UI 之前先读 `docs/design-rules.md`。这里只留最容易被无意破坏的几条：
 
-- **五套主题**：浅色（默认冷灰浅色）/ 雾青（近白冷壳 + 深青主色）/ 纯白（Apple 系：羊皮纸灰外壳 + 单一蓝）/ 黑白（Vercel 系：近白外壳 + 近黑单色）/ 深色（深灰外壳）；三款浅色主题的列表与阅读画布都保持纯白；颜色只能引用语义 token，组件里不写 hex。**深色下阅读器页头与画布跟随主题，但邮件正文 iframe 保持源版式、不反色**。
+- **两套主题**：浅色（默认冷灰浅色）/ 深色（深灰外壳）；雾青、纯白、黑白、Linear、Raycast 等历史值读取时按组回落到这两套（见 `lib/theme.tsx`），不要再新增主题或恢复旧主题。列表与阅读画布在浅色下保持纯白；颜色只能引用语义 token，组件里不写 hex。**深色下阅读器页头与画布跟随主题，但邮件正文 iframe 保持源版式、不反色**。
 - **三栏固定**：侧栏 220（整块收起为 0）/ 列表 380（可拖 320 ~ 半窗）/ 正文满宽；无 Rail、无 Ribbon。
 - **画布**：四边距 0，四边都不画边框（2026-12-07 去掉上 / 左框线）；侧栏展开时左上圆角。
 - **侧栏 = gap + 绝对定位面板**：peek 只动 transform（画布一帧不动），停靠动 gap；浮层描边用绝对定位线，不能用 border（会挤 1px）。
@@ -92,16 +96,17 @@ docs/                PRD、sync、rendering、data-model、testing、design-rule
 - 只有这三种情况才用自动化截图（`MAILDESK_CAPTURE` / `MAILDESK_CAPTURE_LIGHT`）：需要像素级比对、用户肉眼无法确认、以及 debug（白屏/溢出/渲染错误）。
 - 每次改完跑 `npm run typecheck`；结构性改动再跑 `npm run build`。
 - 改到纯逻辑（`src/main/sync/parse.ts`、`lib/grouping.ts`、`lib/format.ts`、数据库迁移/事务）时先补或改 `*.test.ts` 再跑 `npm test`，别只靠真实邮箱手测；测试写法与边界见 `docs/testing.md`。
-- 改过 `PRD.md` / `DESIGN.md` / `AGENTS.md` / `README.md` / `sync.md` / `rendering.md` / `data-model.md` / `testing.md` 或 `channels.ts` / `ipc/index.ts` 后，跑 `npm run check:docs`（相对链接、AGENTS/design-rules 引用的路径、DESIGN token 与 `globals.css` 的一致性、PRD 目录与取值表、文档正文色值、通道与 handler 对齐）。
+- 改过 `PRD.md` / `DESIGN.md` / `AGENTS.md` / `README.md` / `sync.md` / `rendering.md` / `data-model.md` / `testing.md` / `attachments-page.md` 或 `channels.ts` / `ipc/index.ts` 后，跑 `npm run check:docs`（相对链接、AGENTS/design-rules 引用的路径、DESIGN token 与 `globals.css` 的一致性、PRD 目录与取值表、文档正文色值、通道与 handler 对齐）。
+- `check:docs` **不扫描 `docs/tauri/`**：改迁移文档后要人工核对其中的相对链接与仓库路径；M0 起补跑「通道 ↔ Rust 命令」校验脚本（方案见 `docs/tauri/ipc-contract.md`）。
 - 改同步层（`src/main/sync/**`、`src/main/db/messages.ts` 的同步相关函数、`SyncEvent` 契约）后，除 typecheck 外必须更新 `docs/sync.md`：改对应行为小节，并在「变更记录」追加一条。
 - 改数据库 schema、迁移、删除级联或搜索 SQL（`src/main/db/**`）后，必须更新 `docs/data-model.md`：改对应小节，并在「迁移记录」追加一条。
 - 后台 `npm run dev` 属于用户资产：不要随手 kill。截图脚本与 dev 冲突（单实例锁），需要时先停 dev，截完立即重启并告知用户。
 - **Shell**：默认只用 `pwsh`（PowerShell 7）。不要用 `cmd /c` 包命令（`%VAR%` 改用 `$env:VAR`），也不要调用 Windows PowerShell 5.1（`powershell.exe`）；只有确实需要 `.bat` / `.cmd` 批处理语义时才例外，并在命令里说明。其他 shell / 运行时（bash、node、npx 等）不限制。需要 shell 打印中文时，先写 `[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)` 和 `$OutputEncoding = [System.Text.UTF8Encoding]::new($false)`（`chcp 65001` 改不动 .NET 缓存的 936，仍会输出 GBK 字节变成乱码）；更稳的做法是用 read/grep 工具读文件，不靠 shell 打印中文。
 - **提交与推送必须由用户明确指令触发**：不要自作主张 `git commit` / `git push`，改完代码停在“工作区脏”的状态等用户说提交。用户说“提交”只做 commit，说“推送”才 push。
 - **出包（`npm run package`）同样是明确指令才做**：改了主进程、图标、`resources/` 或配置都不算授权，不要顺手重打安装包；改完就停在源码/资产状态，等用户说“出包”再打。
-- 仓库分支 `main`。提交信息用中文 Conventional Commits（`feat:` / `fix:` / `docs:` / `chore:` / `refactor:`），一次提交只做一件事，body 写清“为什么”。
+- 默认分支 `main`；当前工作分支以 `git status` 为准（Cupertino 视觉在 `experiment/cupertino-theme`，Tauri 迁移在 `experiment/tauri`）。提交信息用中文 Conventional Commits（`feat:` / `fix:` / `docs:` / `chore:` / `refactor:`），一次提交只做一件事，body 写清“为什么”。
 - 不要提交 `node_modules/`、`out/`、`release/`、`.capture/`。
-- 不新增依赖前先说明理由；能用一个现成库解决的不要手写。
+- 不新增依赖前先说明理由；能用一个现成库解决的不要手写。Rust 侧同理，优先官方 Tauri 插件，其次成熟 crate。
 
 ## 已知坑
 
@@ -111,6 +116,8 @@ docs/                PRD、sync、rendering、data-model、testing、design-rule
 - `HtmlBody` / `Reader` / `MessageList` 的渲染与滚动 → 搜 `iframe` / `ResizeObserver` / `滚动条` / `虚拟`；
 - 图标、托盘、`npm run package` / `electron-builder.yml` → 搜 `托盘` / `打包` / `icon`；
 - `MAILDESK_CAPTURE*` / 自动化截图 → 搜 `CAPTURE` / `截图`。
+
+迁移分支的**环境类**坑（STARTTLS + 忽略证书、网关断流、IDLE 会话回收、WebView2 版本/能力）记入 `docs/tauri/validation.md`，不要写进 pitfalls.md。
 
 踩到新的坑时追加到 `docs/pitfalls.md`，**不要写回本文件**。
 

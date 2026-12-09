@@ -3,7 +3,7 @@ use std::time::Duration;
 use serde_json::json;
 use tauri::AppHandle;
 
-use crate::db::{self, messages};
+use crate::db::{self, messages, settings};
 
 /// 一批补多少封：同一文件夹只登录一次，一批稍大一些以减少往返。
 const BATCH: i64 = 16;
@@ -20,13 +20,15 @@ pub fn spawn(app: AppHandle) {
                 std::thread::sleep(Duration::from_secs(2));
                 continue;
             }
-            let remaining = match db::with_db(&app, |conn| messages::count_needing_body(conn)) {
-                Ok(value) => value,
-                Err(_) => {
-                    std::thread::sleep(Duration::from_secs(10));
-                    continue;
-                }
-            };
+            let days = db::with_db(&app, |conn| Ok(settings::body_prefetch_days(conn))).unwrap_or(0);
+            let remaining =
+                match db::with_db(&app, |conn| messages::count_needing_body_since(conn, days)) {
+                    Ok(value) => value,
+                    Err(_) => {
+                        std::thread::sleep(Duration::from_secs(10));
+                        continue;
+                    }
+                };
             if remaining == 0 {
                 if total > 0 {
                     emit_progress(&app, done, total, true);
@@ -40,7 +42,7 @@ pub fn spawn(app: AppHandle) {
                 total = remaining;
                 done = 0;
             }
-            let ids = match db::with_db(&app, |conn| messages::needing_body_ids(conn, BATCH)) {
+            let ids = match db::with_db(&app, |conn| messages::needing_body_ids(conn, BATCH, days)) {
                 Ok(ids) => ids,
                 Err(_) => {
                     std::thread::sleep(Duration::from_secs(10));
@@ -66,7 +68,8 @@ pub fn spawn(app: AppHandle) {
                 total = done;
             }
             let remaining_after =
-                db::with_db(&app, |conn| messages::count_needing_body(conn)).unwrap_or(remaining);
+                db::with_db(&app, |conn| messages::count_needing_body_since(conn, days))
+                    .unwrap_or(remaining);
             emit_progress(&app, done, total, remaining_after == 0);
             for folder_id in folders {
                 crate::bridge::emit(

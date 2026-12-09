@@ -17,6 +17,12 @@ const MAX_RAW_BYTES: i64 = 30 * 1024 * 1024;
 const MAX_PART_BYTES: i64 = 48 * 1024 * 1024;
 /// 分段窗口 2 MB：公司网关按响应时长掐流，小窗口更稳，进度也更细。
 const CHUNK_BYTES: usize = 2 * 1024 * 1024;
+/// 断流重试时窗口最小缩到多少：再小就全是往返开销了。
+const MIN_CHUNK_BYTES: usize = 256 * 1024;
+/// 单个文件最多拆多少段（服务端若忽略 range，避免死循环）。
+const MAX_CHUNKS: usize = 4096;
+/// 同一次下载里断流续传的最大次数。
+const MAX_SEGMENT_ATTEMPTS: usize = 4;
 
 /// 取消下载的统一错误前缀：下载管理器据此把任务标成 canceled 而不是 error。
 pub const CANCELED: &str = "canceled: 已取消下载";
@@ -90,25 +96,22 @@ pub fn download_to_cache_with(
             if plan.octets.unwrap_or(0) > MAX_PART_BYTES {
                 return Err("unsupported: 附件超过 48MB，暂不下载".to_string());
             }
-            crate::sync::download_session::with_session(app, &account_id, |session| {
-                connection::select_folder(session, &folder.path)?;
-                fetch_part(session, uid, &plan, is_canceled, on_progress)
-            })?
+            download_part(app, &account_id, &folder.path, uid, &plan, is_canceled, on_progress)?
         }
         None => {
             if size.unwrap_or(0) > MAX_RAW_BYTES {
                 return Err("unsupported: 这封邮件超过 30MB，暂不整封下载附件".to_string());
             }
-            crate::sync::download_session::with_session(app, &account_id, |session| {
-                connection::select_folder(session, &folder.path)?;
-                let raw =
-                    fetch_ranged(session, uid, None, None, size, is_canceled, on_progress)?;
-                extract_attachment(
-                    &raw,
-                    meta.filename.as_deref(),
-                    meta.content_id.as_deref(),
-                )
-            })?
+            download_whole(
+                app,
+                &account_id,
+                &folder.path,
+                uid,
+                size,
+                &meta,
+                is_canceled,
+                on_progress,
+            )?
         }
     };
 
@@ -294,43 +297,136 @@ fn decode_filename(raw: &str) -> String {
     raw.to_string()
 }
 
-/// 取附件所在 part：先取该 part 的 MIME 头（用于解码），再分段取正文。
-fn fetch_part(
-    session: &mut ImapSession,
+/// 取附件所在 part 的 MIME 头（解码传输编码用）。
+fn fetch_mime(session: &mut ImapSession, uid: i64, plan: &PartPlan) -> Result<Vec<u8>, String> {
+    let query = format!("BODY.PEEK[{}.MIME]", plan.label);
+    let fetches = session
+        .uid_fetch(uid.to_string(), query)
+        .map_err(connection::map_imap_error)?;
+    Ok(fetches
+        .iter()
+        .find_map(|fetch| {
+            fetch.section(&SectionPath::Part(
+                plan.path.clone(),
+                Some(MessageSection::Mime),
+            ))
+        })
+        .map(|bytes| bytes.to_vec())
+        .unwrap_or_default())
+}
+
+/// 分段下载单个 part：断流时保留已收字节，缩小窗口并在新连接上从断点续传。
+fn download_part(
+    app: &AppHandle,
+    account_id: &str,
+    folder_path: &str,
     uid: i64,
     plan: &PartPlan,
     is_canceled: &dyn Fn() -> bool,
     on_progress: &dyn Fn(i64, Option<i64>),
 ) -> Result<Vec<u8>, String> {
-    let mime = {
-        let query = format!("BODY.PEEK[{}.MIME]", plan.label);
-        let fetches = session
-            .uid_fetch(uid.to_string(), query)
-            .map_err(connection::map_imap_error)?;
-        fetches
-            .iter()
-            .find_map(|fetch| {
-                fetch.section(&SectionPath::Part(
-                    plan.path.clone(),
-                    Some(MessageSection::Mime),
-                ))
-            })
-            .map(|bytes| bytes.to_vec())
-            .unwrap_or_default()
-    };
-    if mime.is_empty() {
-        return Err("unsupported: 服务器没有返回附件编码信息，请重试".to_string());
+    let mut out: Vec<u8> = Vec::new();
+    let mut chunk = CHUNK_BYTES;
+    let mut attempt = 0;
+    loop {
+        let result = crate::sync::download_session::with_session(app, account_id, |session| {
+            connection::select_folder(session, folder_path)?;
+            let mime = fetch_mime(session, uid, plan)?;
+            fetch_ranges(
+                session,
+                uid,
+                Some(&plan.label),
+                Some(&plan.path),
+                plan.octets,
+                chunk,
+                is_canceled,
+                on_progress,
+                &mut out,
+            )?;
+            Ok(mime)
+        });
+        match result {
+            Ok(mime) => {
+                if mime.is_empty() {
+                    return Err("unsupported: 服务器没有返回附件编码信息，请重试".to_string());
+                }
+                return decode_part(&mime, &out);
+            }
+            Err(error) => {
+                if is_canceled() {
+                    return Err(CANCELED.to_string());
+                }
+                if !error.starts_with("network:") || attempt >= MAX_SEGMENT_ATTEMPTS {
+                    return Err(error);
+                }
+                attempt += 1;
+                chunk = (chunk / 2).max(MIN_CHUNK_BYTES);
+                crate::log::warn(format!(
+                    "[attach] 分段中断，从 {} 字节续传（窗口 {} KB）：{error}",
+                    out.len(),
+                    chunk / 1024
+                ));
+                std::thread::sleep(std::time::Duration::from_millis(800 * attempt as u64));
+            }
+        }
     }
-    let encoded = fetch_ranged(
-        session,
-        uid,
-        Some(&plan.label),
-        Some(&plan.path),
-        plan.octets,
-        is_canceled,
-        on_progress,
-    )?;
-    decode_part(&mime, &encoded)
+}
+
+/// 整封回退路径：同样支持断点续传，取完再按文件名 / Content-ID 提取附件。
+fn download_whole(
+    app: &AppHandle,
+    account_id: &str,
+    folder_path: &str,
+    uid: i64,
+    total: Option<i64>,
+    meta: &messages::Attachment,
+    is_canceled: &dyn Fn() -> bool,
+    on_progress: &dyn Fn(i64, Option<i64>),
+) -> Result<Vec<u8>, String> {
+    let mut out: Vec<u8> = Vec::new();
+    let mut chunk = CHUNK_BYTES;
+    let mut attempt = 0;
+    loop {
+        let result = crate::sync::download_session::with_session(app, account_id, |session| {
+            connection::select_folder(session, folder_path)?;
+            fetch_ranges(
+                session,
+                uid,
+                None,
+                None,
+                total,
+                chunk,
+                is_canceled,
+                on_progress,
+                &mut out,
+            )
+        });
+        match result {
+            Ok(()) => {
+                return extract_attachment(
+                    &out,
+                    meta.filename.as_deref(),
+                    meta.content_id.as_deref(),
+                )
+            }
+            Err(error) => {
+                if is_canceled() {
+                    return Err(CANCELED.to_string());
+                }
+                if !error.starts_with("network:") || attempt >= MAX_SEGMENT_ATTEMPTS {
+                    return Err(error);
+                }
+                attempt += 1;
+                chunk = (chunk / 2).max(MIN_CHUNK_BYTES);
+                crate::log::warn(format!(
+                    "[attach] 整封分段中断，从 {} 字节续传（窗口 {} KB）：{error}",
+                    out.len(),
+                    chunk / 1024
+                ));
+                std::thread::sleep(std::time::Duration::from_millis(800 * attempt as u64));
+            }
+        }
+    }
 }
 
 /// 把 MIME 头 + 编码后的正文拼成单段邮件，交给 mailparse 解码传输编码。
@@ -351,25 +447,27 @@ fn decode_part(mime_headers: &[u8], encoded: &[u8]) -> Result<Vec<u8>, String> {
 }
 
 /// 用 `BODY.PEEK[...]<start.len>` 分段取回（整封或单个 part）。
-/// `label = None` 表示整封；每次取回后回调进度，取消在下一段前生效。
-fn fetch_ranged(
+/// `label = None` 表示整封；已收字节累积在 `out` 里，重连后从 `out.len()` 继续。
+/// 每次取回后回调进度，取消在下一段前生效。
+fn fetch_ranges(
     session: &mut ImapSession,
     uid: i64,
     label: Option<&str>,
     path: Option<&[u32]>,
     total: Option<i64>,
+    chunk: usize,
     is_canceled: &dyn Fn() -> bool,
     on_progress: &dyn Fn(i64, Option<i64>),
-) -> Result<Vec<u8>, String> {
-    let mut out: Vec<u8> = Vec::new();
-    for _ in 0..512 {
+    out: &mut Vec<u8>,
+) -> Result<(), String> {
+    for _ in 0..MAX_CHUNKS {
         if is_canceled() {
             return Err(CANCELED.to_string());
         }
         let start = out.len();
         let query = match label {
-            Some(label) => format!("BODY.PEEK[{label}]<{start}.{CHUNK_BYTES}>"),
-            None => format!("BODY.PEEK[]<{start}.{CHUNK_BYTES}>"),
+            Some(label) => format!("BODY.PEEK[{label}]<{start}.{chunk}>"),
+            None => format!("BODY.PEEK[]<{start}.{chunk}>"),
         };
         let fetches = session
             .uid_fetch(uid.to_string(), &query)
@@ -389,7 +487,7 @@ fn fetch_ranged(
         out.extend_from_slice(&bytes);
         on_progress(out.len() as i64, total);
         // 不足一窗说明已经取到末尾；有总量时也以总量收口
-        if received < CHUNK_BYTES {
+        if received < chunk {
             break;
         }
         if let Some(total) = total {
@@ -401,7 +499,7 @@ fn fetch_ranged(
     if out.is_empty() {
         return Err("network: 服务器没有返回这封邮件的内容".to_string());
     }
-    Ok(out)
+    Ok(())
 }
 
 /// 按文件名（其次 Content-ID）在整封 MIME 里找到对应附件并解码。

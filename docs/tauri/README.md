@@ -161,5 +161,7 @@ Tauri 的 dev server 由 `vite.tauri.config.ts` 提供（`npm run dev:tauri`，`
 | 2026-12-09 | M3 附件分段下载：进度不再是 0% 不动——`sync/attachment.rs` 取 `BODYSTRUCTURE` 定位附件 part，用 2 MB 窗口 `BODY.PEEK[part]<start.len>` 分段下载并逐段推进度；正文按 `BODY[part.MIME]` 头解码。匹配不到才回退整封（30 MB 上限），匹配到则单附件上限 48 MB；实测 31.5 MB 附件（整封 >30 MB）可下载，落盘大小与库一致，取消在下一段前生效 |
 | 2026-12-09 | M3 附件下载连接池：新增 `sync/download_session.rs`，附件走每账户一条独立常驻连接，与收信 / 正文隔离；连下多个附件不再反复登录（QQ 登录频率敏感）。网络类错误自动重试 2 次并重置进度；`sync:reconnect` 接通（丢同步 + 下载连接后立刻同步），账户参数变更 / 删除账户同步清理连接池 |
 | 2026-12-09 | M3 新邮件附件预取：`sync/prefetch.rs` 串行队列接上设置项——增量收到的新邮件若正文未落库先挂起，正文链写库后入队，worker 按 `attachmentPrefetch` 与单附件上限逐个静默下载（复用下载连接池）；实测自寄一封带 PNG 的测试邮件，正文落库后附件自动缓存。另加 MIME 扩展名兜底，修复缺失 Content-Type 的图片附件无法预览 |
+| 2026-12-09 | M3 附件断流续传：分段下载保留已收字节，断流后窗口对半缩小并换新连接从断点续传（最多 4 次，2 MB → 256 KB），整封回退同样适用；不再从 0 重下 |
+| 2026-12-09 | M3 正文链设置接通：`bodyConcurrency` 拆单封任务多连接并行（worker 0 主连接 + `sync/body_session.rs` 连接池），`bodyPrefetchDays` 限制只补最近 N 天、更早的懒加载；实测 5 并发建立 4 条正文连接、7 天窗口只补回近期正文 |
 | 2026-12-09 | 同步面板补全 + 正文链根因修复：`sync:overview` 补齐 `nextPollAt` / `nextReconcileAt`（watcher 每轮写入）、每个文件夹的 `lastSyncAt` / `busy` / `serverCount`（本次会话快照）；正文链改为同文件夹单会话批量取 16 封——原实现逐封登录会被 QQ 限流，导致「缺正文 197 封」一直不降、进度停在 0 / 197 |
 | 2026-12-09 | 修复同步面板与右键菜单：`sync:overview` 由空快照改为真实统计（账户 / 文件夹 / 本地封数 / 未读 / 缺正文），面板不再显示「还没有配置账户」；同步结束状态由 `idle` 改为前端认识的 `idling`（此前时间线显示「状态 → undefined」）；`injected.js` 关闭 WebView2 默认右键菜单（冒泡阶段应用菜单不受影响） |

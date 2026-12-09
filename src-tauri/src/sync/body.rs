@@ -28,92 +28,169 @@ pub fn fetch_bodies(app: &AppHandle, ids: &[String]) -> (usize, Vec<String>) {
             }
         }
     }
-    let mut ok = 0usize;
-    let mut errors: Vec<String> = Vec::new();
+    // 先拆成单封任务，再按 worker 轮转——同一个文件夹也可以多连接并行（慢链路的关键）
+    let mut tasks: Vec<(String, String, String, i64)> = Vec::new();
     for ((account_id, folder_id), items) in grouped {
         let Ok(Some(folder)) = db::with_db(app, |conn| folders::get(conn, &folder_id)) else {
             continue;
         };
-        // 复用常驻连接：同一账户的正文不再重复登录
-        match crate::sync::session::with_session(app, &account_id, |session| {
-            connection::select_folder(session, &folder.path)?;
-            let mut local_ok = 0usize;
-            let mut local_errors: Vec<String> = Vec::new();
-            // 一批最多 8 封合并成一条 FETCH：同一会话里少发十几倍命令
-            for chunk in items.chunks(8) {
-                let set = chunk
-                    .iter()
-                    .map(|(_, uid)| uid.to_string())
-                    .collect::<Vec<_>>()
-                    .join(",");
-                let fetched = session.uid_fetch(&set, "BODY.PEEK[]");
-                match fetched {
-                    Ok(fetches) => {
-                        let mut hit: std::collections::HashSet<i64> = std::collections::HashSet::new();
-                        for fetch in fetches.iter() {
-                            let Some(uid) = fetch.uid else { continue };
-                            hit.insert(uid as i64);
-                            let Some((id, _)) = chunk.iter().find(|(_, value)| *value == uid as i64) else {
-                                continue;
-                            };
-                            match fetch.body() {
-                                Some(body) => match parse_body(body) {
-                                    Ok(parsed) => {
-                                        if db::with_db(app, |conn| {
-                                            messages::set_parsed_body(
-                                                conn,
-                                                id,
-                                                &parsed.text,
-                                                parsed.html.as_deref(),
-                                                &parsed.attachments,
-                                            )
-                                        })
-                                        .is_ok()
-                                        {
-                                            crate::sync::prefetch::body_saved(app, id);
-                                            local_ok += 1;
-                                        }
+        for (id, uid) in items {
+            tasks.push((account_id.clone(), folder.path.clone(), id, uid));
+        }
+    }
+    if tasks.is_empty() {
+        return (0, Vec::new());
+    }
+
+    let concurrency = db::with_db(app, |conn| Ok(crate::db::settings::body_concurrency(conn)))
+        .unwrap_or(1)
+        .clamp(1, 6) as usize;
+    let workers = concurrency.min(tasks.len());
+    let mut ok = 0usize;
+    let mut errors: Vec<String> = Vec::new();
+    if workers <= 1 {
+        for (account_id, path, items) in group_tasks(tasks) {
+            let (local_ok, local_errors) = process_group(app, 0, &account_id, &path, &items);
+            ok += local_ok;
+            errors.extend(local_errors);
+        }
+        return (ok, errors);
+    }
+
+    let mut buckets: Vec<Vec<(String, String, String, i64)>> =
+        (0..workers).map(|_| Vec::new()).collect();
+    for (index, task) in tasks.into_iter().enumerate() {
+        buckets[index % workers].push(task);
+    }
+    let mut handles = Vec::new();
+    for (index, bucket) in buckets.into_iter().enumerate() {
+        if bucket.is_empty() {
+            continue;
+        }
+        let handle = app.clone();
+        handles.push(std::thread::spawn(move || {
+            let mut ok = 0usize;
+            let mut errors: Vec<String> = Vec::new();
+            for (account_id, path, items) in group_tasks(bucket) {
+                let (local_ok, local_errors) = process_group(&handle, index, &account_id, &path, &items);
+                ok += local_ok;
+                errors.extend(local_errors);
+            }
+            (ok, errors)
+        }));
+    }
+    for handle in handles {
+        match handle.join() {
+            Ok((local_ok, local_errors)) => {
+                ok += local_ok;
+                errors.extend(local_errors);
+            }
+            Err(_) => errors.push("正文 worker 异常退出".to_string()),
+        }
+    }
+    (ok, errors)
+}
+
+/// 把单封任务按 (账户, 文件夹) 归并，供一个 worker 顺序 SELECT 并取回。
+fn group_tasks(
+    tasks: Vec<(String, String, String, i64)>,
+) -> Vec<(String, String, Vec<(String, i64)>)> {
+    use std::collections::BTreeMap;
+    let mut map: BTreeMap<(String, String), Vec<(String, i64)>> = BTreeMap::new();
+    for (account_id, path, id, uid) in tasks {
+        map.entry((account_id, path)).or_default().push((id, uid));
+    }
+    map.into_iter()
+        .map(|((account_id, path), items)| (account_id, path, items))
+        .collect()
+}
+
+/// 处理一个文件夹的一小组邮件：同一批最多 8 封合并成一条 FETCH。
+fn process_group(
+    app: &AppHandle,
+    worker: usize,
+    account_id: &str,
+    folder_path: &str,
+    items: &[(String, i64)],
+) -> (usize, Vec<String>) {
+    let run = |session: &mut ImapSession| -> Result<(usize, Vec<String>), String> {
+        connection::select_folder(session, folder_path)?;
+        let mut local_ok = 0usize;
+        let mut local_errors: Vec<String> = Vec::new();
+        // 一批最多 8 封合并成一条 FETCH：同一会话里少发十几倍命令
+        for chunk in items.chunks(8) {
+            let set = chunk
+                .iter()
+                .map(|(_, uid)| uid.to_string())
+                .collect::<Vec<_>>()
+                .join(",");
+            let fetched = session.uid_fetch(&set, "BODY.PEEK[]");
+            match fetched {
+                Ok(fetches) => {
+                    let mut hit: std::collections::HashSet<i64> = std::collections::HashSet::new();
+                    for fetch in fetches.iter() {
+                        let Some(uid) = fetch.uid else { continue };
+                        hit.insert(uid as i64);
+                        let Some((id, _)) = chunk.iter().find(|(_, value)| *value == uid as i64) else {
+                            continue;
+                        };
+                        match fetch.body() {
+                            Some(body) => match parse_body(body) {
+                                Ok(parsed) => {
+                                    if db::with_db(app, |conn| {
+                                        messages::set_parsed_body(
+                                            conn,
+                                            id,
+                                            &parsed.text,
+                                            parsed.html.as_deref(),
+                                            &parsed.attachments,
+                                        )
+                                    })
+                                    .is_ok()
+                                    {
+                                        crate::sync::prefetch::body_saved(app, id);
+                                        local_ok += 1;
                                     }
-                                    Err(error) => {
-                                        local_errors.push(format!("{}#{uid}: {error}", folder.path))
-                                    }
-                                },
-                                None => local_errors.push(format!(
-                                    "{}#{uid}: 服务器没有返回这封邮件的内容",
-                                    folder.path
-                                )),
-                            }
-                        }
-                        for (_, uid) in chunk {
-                            if !hit.contains(uid) {
-                                local_errors
-                                    .push(format!("{}#{uid}: 合并 FETCH 未返回", folder.path));
-                            }
+                                }
+                                Err(error) => {
+                                    local_errors.push(format!("{folder_path}#{uid}: {error}"))
+                                }
+                            },
+                            None => local_errors
+                                .push(format!("{folder_path}#{uid}: 服务器没有返回这封邮件的内容")),
                         }
                     }
-                    Err(_) => {
-                        // 合并失败退回逐封，至少保证能补齐
-                        for (id, uid) in chunk {
-                            match fetch_one(app, session, id, *uid) {
-                                Ok(()) => local_ok += 1,
-                                Err(error) => {
-                                    local_errors.push(format!("{}#{uid}: {error}", folder.path))
-                                }
+                    for (_, uid) in chunk {
+                        if !hit.contains(uid) {
+                            local_errors
+                                .push(format!("{folder_path}#{uid}: 合并 FETCH 未返回"));
+                        }
+                    }
+                }
+                Err(_) => {
+                    // 合并失败退回逐封，至少保证能补齐
+                    for (id, uid) in chunk {
+                        match fetch_one(app, session, id, *uid) {
+                            Ok(()) => local_ok += 1,
+                            Err(error) => {
+                                local_errors.push(format!("{folder_path}#{uid}: {error}"))
                             }
                         }
                     }
                 }
             }
-            Ok((local_ok, local_errors))
-        }) {
-            Ok((local_ok, local_errors)) => {
-                ok += local_ok;
-                errors.extend(local_errors);
-            }
-            Err(error) => errors.push(format!("{}: {error}", folder.path)),
         }
+        Ok((local_ok, local_errors))
+    };
+    let result = if worker == 0 {
+        crate::sync::session::with_session(app, account_id, run)
+    } else {
+        crate::sync::body_session::with_session(app, account_id, worker, run)
+    };
+    match result {
+        Ok(value) => value,
+        Err(error) => (0, vec![format!("{folder_path}: {error}")]),
     }
-    (ok, errors)
 }
 
 fn fetch_one(

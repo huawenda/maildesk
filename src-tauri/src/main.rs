@@ -41,6 +41,7 @@ fn main() {
         .manage(ipc::ScheduleState::new())
         .manage(sync::session::Sessions::default())
         .manage(sync::download_session::DownloadSessions::default())
+        .manage(sync::body_session::BodySessions::default())
         .manage(sync::download::DownloadManager::default())
         .manage(sync::prefetch::PrefetchState::default())
         .invoke_handler(tauri::generate_handler![ipc::ipc_request])

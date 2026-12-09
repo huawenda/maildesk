@@ -36,6 +36,24 @@ pub fn page_size(conn: &Connection) -> i64 {
     value.clamp(20, 1000)
 }
 
+/// 正文预下载范围（天）；0 = 全部，更早的邮件点开时再取。
+pub fn body_prefetch_days(conn: &Connection) -> i64 {
+    let value = get_raw(conn, "bodyPrefetchDays")
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .and_then(|value| value.as_i64())
+        .unwrap_or(0);
+    value.clamp(0, 3650)
+}
+
+/// 正文链最多几条连接（1–6，默认 5）；服务端限制会话时调低。
+pub fn body_concurrency(conn: &Connection) -> i64 {
+    let value = get_raw(conn, "bodyConcurrency")
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .and_then(|value| value.as_i64())
+        .unwrap_or(5);
+    value.clamp(1, 6)
+}
+
 pub fn get_settings(conn: &Connection) -> Result<Value, String> {
     let mut merged = default_settings();
     let base = merged

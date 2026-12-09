@@ -490,27 +490,63 @@ pub fn oldest_uid(conn: &Connection, folder_id: &str) -> Result<Option<i64>, Str
 }
 
 /// 还没有正文的行（后台正文链按最近优先补）。
-pub fn needing_body_ids(conn: &Connection, limit: i64) -> Result<Vec<String>, String> {
-    let mut stmt = conn
-        .prepare(
-            "SELECT id FROM message \
-             WHERE body_text IS NULL AND body_html IS NULL \
-             ORDER BY sent_at DESC, rowid DESC LIMIT ?",
-        )
-        .map_err(super::db_err)?;
-    let rows = stmt
-        .query_map(params![limit], |row| row.get::<_, String>(0))
-        .map_err(super::db_err)?;
-    rows.collect::<rusqlite::Result<Vec<_>>>()
-        .map_err(super::db_err)
+/// `days > 0` 时只取最近这些天的邮件，更早的点开时再懒加载。
+pub fn needing_body_ids(
+    conn: &Connection,
+    limit: i64,
+    days: i64,
+) -> Result<Vec<String>, String> {
+    let cutoff = (days > 0).then(|| now() - days * 86_400_000);
+    let ids: Vec<String> = match cutoff {
+        Some(cutoff) => {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT id FROM message \
+                     WHERE body_text IS NULL AND body_html IS NULL \
+                       AND (sent_at IS NULL OR sent_at >= ?) \
+                     ORDER BY sent_at DESC, rowid DESC LIMIT ?",
+                )
+                .map_err(super::db_err)?;
+            let rows = stmt
+                .query_map(params![cutoff, limit], |row| row.get::<_, String>(0))
+                .map_err(super::db_err)?;
+            rows.collect::<rusqlite::Result<Vec<_>>>()
+                .map_err(super::db_err)?
+        }
+        None => {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT id FROM message \
+                     WHERE body_text IS NULL AND body_html IS NULL \
+                     ORDER BY sent_at DESC, rowid DESC LIMIT ?",
+                )
+                .map_err(super::db_err)?;
+            let rows = stmt
+                .query_map(params![limit], |row| row.get::<_, String>(0))
+                .map_err(super::db_err)?;
+            rows.collect::<rusqlite::Result<Vec<_>>>()
+                .map_err(super::db_err)?
+        }
+    };
+    Ok(ids)
 }
 
-pub fn count_needing_body(conn: &Connection) -> Result<i64, String> {
-    conn.query_row(
-        "SELECT COUNT(*) FROM message WHERE body_text IS NULL AND body_html IS NULL",
-        [],
-        |row| row.get(0),
-    )
+/// 正文链的剩余量：与 `needing_body_ids` 同一口径（受预下载天数限制）。
+pub fn count_needing_body_since(conn: &Connection, days: i64) -> Result<i64, String> {
+    match (days > 0).then(|| now() - days * 86_400_000) {
+        Some(cutoff) => conn.query_row(
+            "SELECT COUNT(*) FROM message \
+             WHERE body_text IS NULL AND body_html IS NULL \
+               AND (sent_at IS NULL OR sent_at >= ?)",
+            params![cutoff],
+            |row| row.get(0),
+        ),
+        None => conn.query_row(
+            "SELECT COUNT(*) FROM message WHERE body_text IS NULL AND body_html IS NULL",
+            [],
+            |row| row.get(0),
+        ),
+    }
     .map_err(super::db_err)
 }
 

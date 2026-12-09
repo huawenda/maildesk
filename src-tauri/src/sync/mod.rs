@@ -3,6 +3,7 @@ pub mod attachment;
 pub mod backfill;
 pub mod bodies;
 pub mod body;
+pub mod body_session;
 pub mod connection;
 pub mod download;
 pub mod download_session;

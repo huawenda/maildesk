@@ -127,6 +127,7 @@ impl SyncStatusState {
 /// 返回 `Err` 时字符串必须是 `"<code>: <说明>"`，前端 `describeIpcError` 依赖该格式。
 #[tauri::command]
 pub async fn ipc_request(app: AppHandle, cmd: String, args: Option<Value>) -> Result<Value, String> {
+    crate::startup::mark_once("首个 IPC");
     dispatch(&app, &cmd, args)
 }
 

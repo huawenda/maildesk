@@ -9,6 +9,7 @@ mod ipc;
 mod log;
 mod net;
 mod security;
+mod startup;
 mod sync;
 mod tray;
 mod window_state;
@@ -23,6 +24,7 @@ pub struct QuitFlag(pub AtomicBool);
 fn main() {
     log::init();
     log::info("MailDesk 启动");
+    startup::mark("进程启动");
     tauri::Builder::default()
         // 单实例插件必须第一个注册：第二个实例启动时唤起已有窗口并自行退出
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
@@ -48,6 +50,7 @@ fn main() {
         .setup(|app| {
             // 数据目录复用 %APPDATA%\maildesk：老库直接可见，不需要重新登录
             app.manage(db::open().map_err(std::io::Error::other)?);
+            startup::mark("数据库就绪");
 
             // 附件缓存启动清理：LRU 收上限 + 补扫 v11 之前的缓存标记，不阻塞窗口
             let handle = app.handle().clone();
@@ -75,7 +78,15 @@ fn main() {
                 .decorations(false)
                 .background_color(tauri::window::Color(243, 243, 243, 255))
                 .initialization_script(include_str!("injected.js"))
+                .on_page_load(|_window, payload| {
+                    use tauri::webview::PageLoadEvent;
+                    match payload.event() {
+                        PageLoadEvent::Started => startup::mark_once("页面开始加载"),
+                        PageLoadEvent::Finished => startup::mark_once("页面加载完成"),
+                    }
+                })
                 .build()?;
+            startup::mark("窗口创建完成");
             window_state::restore(&win);
             tray::init(app.handle())?;
 

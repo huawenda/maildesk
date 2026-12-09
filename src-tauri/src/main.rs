@@ -117,6 +117,8 @@ fn main() {
                         window_state::save(&window);
                     }
                 }
+                // 系统主题变化：浅色任务栏换深色 M，深色任务栏换白色 M
+                WindowEvent::ThemeChanged(theme) => tray::apply_theme(&handle, *theme),
                 WindowEvent::CloseRequested { api, .. } => {
                     if !handle.state::<QuitFlag>().0.load(Ordering::SeqCst) {
                         api.prevent_close();

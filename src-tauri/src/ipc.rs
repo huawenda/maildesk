@@ -291,11 +291,25 @@ fn dispatch(app: &AppHandle, cmd: &str, args: Option<Value>) -> Result<Value, St
                 .cloned()
                 .unwrap_or_else(|| json!({}));
             let patch: accounts::AccountPatch = parse(&patch_value, "账户补丁")?;
-            db::with_db(app, |conn| to_value(accounts::update(conn, &id, patch)?))
+            // 只改显示名不用重连；连服务器的参数变了，丢掉两个连接池，让新凭据立刻生效
+            let reconnect = patch.email.is_some()
+                || patch.imap_host.is_some()
+                || patch.imap_port.is_some()
+                || patch.security.is_some()
+                || patch.username.is_some()
+                || patch.password.is_some();
+            let account = db::with_db(app, |conn| to_value(accounts::update(conn, &id, patch)?))?;
+            if reconnect {
+                crate::sync::session::drop_session(app, &id);
+                crate::sync::download_session::drop_session(app, &id);
+            }
+            Ok(account)
         }
 
         "accounts:remove" => {
             let id = single_str(&args)?;
+            crate::sync::session::drop_session(app, &id);
+            crate::sync::download_session::drop_session(app, &id);
             db::with_db(app, |conn| {
                 accounts::remove(conn, &id)?;
                 Ok(Value::Null)
@@ -503,72 +517,61 @@ fn dispatch(app: &AppHandle, cmd: &str, args: Option<Value>) -> Result<Value, St
                 "附件查询",
             )?;
             db::with_db(app, |conn| {
-                let (items, total) = attachments::list(conn, &query)?;
+                let active = if query.status.as_deref() == Some("downloading") {
+                    Some(crate::sync::download::active_ids(app))
+                } else {
+                    None
+                };
+                let (items, total) = attachments::list(conn, &query, active.as_deref())?;
                 Ok(json!({ "items": to_value(items)?, "total": total }))
             })
         }
 
-        // M1 还没有下载管理器：快照返回空数组，让浮层 / 附件页正常渲染
-        "attachments:downloads" => Ok(json!([])),
+        // 会话内下载快照：浮层 / 附件页挂载时初始化，之后靠 attachments:downloads 推送增量全量
+        "attachments:downloads" => Ok(crate::sync::download::snapshot(app)),
 
         // ── 附件导出侧（M2：本地缓存已有文件即可用） ────────────────────────
         "attachments:open" => {
             let message_id = require_str(&args, "messageId")?;
             let attachment_id = require_str(&args, "attachmentId")?;
-            db::with_db(app, |conn| {
-                attachments_export::open(app, conn, &message_id, &attachment_id)
-            })
+            attachments_export::open(app, &message_id, &attachment_id)
         }
 
         "attachments:preview" => {
             let message_id = require_str(&args, "messageId")?;
             let attachment_id = require_str(&args, "attachmentId")?;
-            db::with_db(app, |conn| {
-                attachments_export::preview(app, conn, &message_id, &attachment_id)
-            })
+            attachments_export::preview(app, &message_id, &attachment_id)
         }
 
         "attachments:download" => {
             let message_id = require_str(&args, "messageId")?;
             let attachment_id = require_str(&args, "attachmentId")?;
-            Ok(
-                match crate::sync::attachment::download_to_cache(app, &message_id, &attachment_id) {
-                    Ok(_) => json!({ "ok": true }),
-                    Err(error) => json!({ "ok": false, "error": error }),
-                },
-            )
+            // 后台线程下载：立即返回，进度/完成/失败走 attachments:downloads + attachments:progress
+            crate::sync::download::start(app, &message_id, &attachment_id, "manual")
         }
 
         "attachments:locate" => {
             let message_id = require_str(&args, "messageId")?;
             let attachment_id = require_str(&args, "attachmentId")?;
             let action = require_str(&args, "action")?;
-            db::with_db(app, |conn| {
-                attachments_export::locate(app, conn, &message_id, &attachment_id, &action)
-            })
+            attachments_export::locate(app, &message_id, &attachment_id, &action)
         }
 
         "attachments:delete" => {
             let message_id = require_str(&args, "messageId")?;
             let attachment_id = require_str(&args, "attachmentId")?;
-            db::with_db(app, |conn| {
-                attachments_export::delete(conn, &message_id, &attachment_id)
-            })
+            attachments_export::delete(app, &message_id, &attachment_id)
         }
 
         "attachments:save" => {
             let message_id = require_str(&args, "messageId")?;
             let attachment_id = require_str(&args, "attachmentId")?;
-            db::with_db(app, |conn| {
-                attachments_export::save(app, conn, &message_id, &attachment_id)
-            })
+            attachments_export::save(app, &message_id, &attachment_id)
         }
 
         "attachments:save-all" => {
             let message_id = single_str(&args)?;
-            db::with_db(app, |conn| {
-                attachments_export::save_all(app, conn, &message_id)
-            })
+            attachments_export::save_all(app, &message_id)
         }
 
         // ── 设置 ────────────────────────────────────────────────────────────
@@ -637,10 +640,23 @@ fn dispatch(app: &AppHandle, cmd: &str, args: Option<Value>) -> Result<Value, St
             let is_move = matches!(cmd, "messages:move");
             crate::sync::mutate::move_or_copy(app, &ids, target, is_move)
         }
-        "sync:reconnect" => Err("internal: 同步引擎将在 M3 接入".to_string()),
-        // 下载管理器在 M3 随连接层一起做：先给稳定的空返回，避免界面报错
-        "attachments:reveal" | "attachments:cancel" => Ok(json!(false)),
-        "attachments:clear-downloads" => Ok(Value::Null),
+        "sync:reconnect" => {
+            let account_id = single_str(&args)?;
+            // 丢掉常驻连接后立刻跑一轮该账户的同步：界面能看到「正在连接」，成功了状态自然回 idling
+            crate::sync::session::drop_session(app, &account_id);
+            crate::sync::download_session::drop_session(app, &account_id);
+            crate::sync::fetch::sync_now(app, Some(account_id.as_str()))?;
+            Ok(json!(true))
+        }
+        "attachments:cancel" => {
+            let attachment_id = single_str(&args)?;
+            Ok(json!(crate::sync::download::cancel(app, &attachment_id)))
+        }
+        "attachments:reveal" => {
+            let attachment_id = single_str(&args)?;
+            Ok(json!(crate::sync::download::reveal(app, &attachment_id)?))
+        }
+        "attachments:clear-downloads" => Ok(json!(crate::sync::download::clear(app))),
 
         other => Err(format!("internal: 通道尚未迁移（{other}）")),
     }

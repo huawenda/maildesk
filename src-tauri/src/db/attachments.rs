@@ -118,12 +118,19 @@ fn build_where(query: &AttachmentListQuery) -> (String, Vec<SqlValue>) {
 pub fn list(
     conn: &Connection,
     query: &AttachmentListQuery,
+    active_ids: Option<&[String]>,
 ) -> Result<(Vec<AttachmentListItem>, i64), String> {
-    // 「下载中」不落库：状态在下载管理器的内存里（M2 接），M1 直接返回空页
+    // 「下载中」不落库：id 集合由下载管理器提供，这里只负责按 id 查行（其余筛选项照常生效）
+    let (mut where_sql, mut params) = build_where(query);
     if query.status.as_deref() == Some("downloading") {
-        return Ok((Vec::new(), 0));
+        let ids = active_ids.unwrap_or(&[]);
+        if ids.is_empty() {
+            return Ok((Vec::new(), 0));
+        }
+        let placeholders = vec!["?"; ids.len()].join(", ");
+        where_sql.push_str(&format!(" AND a.id IN ({placeholders})"));
+        params.extend(ids.iter().map(|id| SqlValue::Text(id.clone())));
     }
-    let (where_sql, params) = build_where(query);
     let total: i64 = conn
         .query_row(
             &format!("SELECT COUNT(*) AS n {JOINS} WHERE {where_sql}"),

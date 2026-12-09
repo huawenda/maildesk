@@ -70,6 +70,7 @@ pub fn fetch_bodies(app: &AppHandle, ids: &[String]) -> (usize, Vec<String>) {
                                         })
                                         .is_ok()
                                         {
+                                            crate::sync::prefetch::body_saved(app, id);
                                             local_ok += 1;
                                         }
                                     }
@@ -139,7 +140,9 @@ fn fetch_one(
             parsed.html.as_deref(),
             &parsed.attachments,
         )
-    })
+    })?;
+    crate::sync::prefetch::body_saved(app, message_id);
+    Ok(())
 }
 
 /// 点开邮件且本地没有正文时调用：SELECT 所在文件夹，按 UID 取整封，解析后落库。
@@ -184,7 +187,9 @@ pub fn fetch_body(app: &AppHandle, message_id: &str) -> Result<(), String> {
             parsed.html.as_deref(),
             &parsed.attachments,
         )
-    })
+    })?;
+    crate::sync::prefetch::body_saved(app, message_id);
+    Ok(())
 }
 
 struct ParsedBody {
@@ -209,7 +214,7 @@ fn parse_body(raw: &[u8]) -> Result<ParsedBody, String> {
 }
 
 fn walk(part: &ParsedMail, out: &mut ParsedBody) {
-    let mime = part.ctype.mimetype.to_lowercase();
+    let mut mime = part.ctype.mimetype.to_lowercase();
     let disposition = part.get_content_disposition();
     let filename = disposition
         .params
@@ -221,6 +226,12 @@ fn walk(part: &ParsedMail, out: &mut ParsedBody) {
     let is_attachment = matches!(disposition.disposition, DispositionType::Attachment)
         || (filename.is_some() && !mime.starts_with("text/"));
     if is_attachment {
+        // part 没写 Content-Type 时 mailparse 给 octet-stream：按扩展名兜底
+        if mime == "application/octet-stream" {
+            if let Some(inferred) = crate::attachments::infer_mime(filename.as_deref()) {
+                mime = inferred.to_string();
+            }
+        }
         let size = part.get_body_raw().map(|bytes| bytes.len() as i64).ok();
         out.attachments.push(messages::ParsedAttachment {
             filename,

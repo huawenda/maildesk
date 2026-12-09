@@ -514,6 +514,42 @@ pub fn count_needing_body(conn: &Connection) -> Result<i64, String> {
     .map_err(super::db_err)
 }
 
+/// 增量同步后按 UID 反查邮件 id（新邮件自动预取附件用）。归档行不参与。
+pub fn ids_by_uids(
+    conn: &Connection,
+    folder_id: &str,
+    uids: &[i64],
+) -> Result<Vec<String>, String> {
+    if uids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let placeholders = vec!["?"; uids.len()].join(",");
+    let sql = format!(
+        "SELECT id FROM message WHERE folder_id = ? AND uid IN ({placeholders}) \
+         AND archived_at IS NULL ORDER BY uid"
+    );
+    let mut stmt = conn.prepare(&sql).map_err(super::db_err)?;
+    let mut values: Vec<SqlValue> = vec![SqlValue::Text(folder_id.to_string())];
+    values.extend(uids.iter().map(|uid| SqlValue::Integer(*uid)));
+    let rows = stmt
+        .query_map(params_from_iter(values), |row| row.get::<_, String>(0))
+        .map_err(super::db_err)?;
+    rows.collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(super::db_err)
+}
+
+/// 这封邮件还没有正文（附件元数据要等正文解析后才存在）。
+pub fn lacks_body(conn: &Connection, id: &str) -> Result<bool, String> {
+    let missing: i64 = conn
+        .query_row(
+            "SELECT body_text IS NULL AND body_html IS NULL FROM message WHERE id = ?",
+            params![id],
+            |row| row.get(0),
+        )
+        .map_err(super::db_err)?;
+    Ok(missing == 1)
+}
+
 /// 文件夹里本地已有多少封（回溯进度与「是否已补完」判断）。
 pub fn count_in_folder(conn: &Connection, folder_id: &str) -> Result<i64, String> {
     conn.query_row(

@@ -40,6 +40,9 @@ fn main() {
         .manage(ipc::SyncStatusState::new())
         .manage(ipc::ScheduleState::new())
         .manage(sync::session::Sessions::default())
+        .manage(sync::download_session::DownloadSessions::default())
+        .manage(sync::download::DownloadManager::default())
+        .manage(sync::prefetch::PrefetchState::default())
         .invoke_handler(tauri::generate_handler![ipc::ipc_request])
         .setup(|app| {
             // 数据目录复用 %APPDATA%\maildesk：老库直接可见，不需要重新登录
@@ -81,6 +84,8 @@ fn main() {
             sync::backfill::spawn(app.handle().clone());
             // 正文后台链：缺正文的邮件按最近优先在后台补齐
             sync::bodies::spawn(app.handle().clone());
+            // 新邮件附件预取：正文落库后按设置静默下载（可关、单附件有上限）
+            sync::prefetch::spawn(app.handle().clone());
             // IDLE：标准 IMAP 账户秒级感知新邮件（QQ 仍由 60 s 轮询兜底）
             sync::idle::spawn(app.handle().clone());
 

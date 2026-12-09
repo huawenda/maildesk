@@ -35,6 +35,43 @@ pub fn safe_filename(name: &str) -> String {
     }
 }
 
+/// 有些邮件（尤其转发/网关重打包）的 part 没有 Content-Type，mailparse 会给出
+/// `application/octet-stream`。按扩展名兜底，图片预览与图标才不会被误判。
+pub fn infer_mime(filename: Option<&str>) -> Option<&'static str> {
+    let extension = filename?
+        .rsplit_once('.')
+        .map(|(_, ext)| ext.to_ascii_lowercase())?;
+    let mime = match extension.as_str() {
+        "jpg" | "jpeg" => "image/jpeg",
+        "png" => "image/png",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "bmp" => "image/bmp",
+        "svg" => "image/svg+xml",
+        "pdf" => "application/pdf",
+        "zip" => "application/zip",
+        "rar" => "application/vnd.rar",
+        "7z" => "application/x-7z-compressed",
+        "gz" => "application/gzip",
+        "doc" => "application/msword",
+        "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "xls" => "application/vnd.ms-excel",
+        "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "ppt" => "application/vnd.ms-powerpoint",
+        "pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "txt" => "text/plain",
+        "html" | "htm" => "text/html",
+        "mp4" => "video/mp4",
+        "mov" => "video/quicktime",
+        "mkv" => "video/x-matroska",
+        "mp3" => "audio/mpeg",
+        "eml" => "message/rfc822",
+        "ics" => "text/calendar",
+        _ => return None,
+    };
+    Some(mime)
+}
+
 pub fn cache_path(message_id: &str, attachment_id: &str, filename: &str) -> PathBuf {
     cache_root()
         .join(message_id)

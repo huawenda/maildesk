@@ -325,6 +325,11 @@ fn sync_folder(
         if !first_sync && folder.role.as_deref() == Some("inbox") {
             notify_new_mail(app, &items);
         }
+        // 新邮件附件预取：正文已在本地就立刻排队，否则等正文链写库后再排
+        if !first_sync {
+            let uids: Vec<i64> = items.iter().map(|item| item.uid).collect();
+            crate::sync::prefetch::track_new(app, &folder.id, &uids);
+        }
     }
     Ok(added)
 }

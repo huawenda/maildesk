@@ -56,9 +56,9 @@ Rust: #[tauri::command] fn ipc_request(cmd: String, args: Option<Value>) -> Resu
 | 通道 | 方向 | payload | 频率约束 |
 | --- | --- | --- | --- |
 | `sync:event` | Rust → 前端 | `SyncEvent` | 事件驱动，进度类已按同类合并 |
-| `attachments:state` | Rust → 前端 | `AttachmentStateEvent` | 开始/结束各一次 |
-| `attachments:progress` | Rust → 前端 | `AttachmentProgress`（带 `source`） | **约 120 ms 节流**，不要每次回调都发 |
-| `attachments:downloads` | Rust → 前端 | `DownloadTask[]` | 最多 **5 次/秒**（仅进行中任务） |
+| `attachments:state` | Rust → 前端 | `AttachmentStateEvent` | 开始 / cached / error / canceled 各一次 |
+| `attachments:progress` | Rust → 前端 | `AttachmentProgress`（带 `source`） | 每取回一段（2 MB 窗口）推一次；整封回退时同样按窗口推 |
+| `attachments:downloads` | Rust → 前端 | `DownloadTask[]` | 任务开始 / 结束 / 取消时推全量快照（含最近完成的手动下载，最多 20 条） |
 | `window:state` | Rust → 前端 | `boolean`（是否最大化） | 窗口状态变化时 |
 | `notify:open` | Rust → 前端 | `string`（messageId） | 托盘通知被点击时，一次 |
 

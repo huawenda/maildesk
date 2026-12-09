@@ -44,3 +44,17 @@ pub fn with_session<T>(
         }
     }
 }
+
+/// 主动丢弃某账户的常驻连接（「重连」按钮 / 账户参数变更后调用），下一次操作自动重新登录。
+/// 连接池的互斥锁保证调用时没有别的线程正在用这条连接。
+pub fn drop_session(app: &AppHandle, account_id: &str) {
+    let state = app.state::<Sessions>();
+    let mut guard = state
+        .0
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(mut session) = guard.remove(account_id) {
+        let _ = session.logout();
+        crate::log::info(format!("[session] {account_id} 主动断开"));
+    }
+}

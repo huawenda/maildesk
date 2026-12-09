@@ -17,8 +17,15 @@
     "withGlobalTauri": false
   },
   "bundle": {
-    "active": false,
-    "targets": "all",
-    "icon": ["../build/icon.ico", "../build/icon.png"]
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["../build/icon.ico", "../build/icon.png"],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["SimpChinese"],
+        "displayLanguageSelector": false
+      }
+    }
   }
 }

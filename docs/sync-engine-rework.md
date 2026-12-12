@@ -1,0 +1,724 @@
+# MailDesk 同步引擎改造设计
+
+> 状态：设计草案（P1 已实施，P2 未开始）
+> 日期：2026-12-13
+> 实施状态：P0/P1 已落地——迁移 v18、`src/main/db/sync-state.ts`、`pending_flag`、`server_snapshot`、`sync_pass`、启动浅对账与 13 例单测；QRESYNC/CONDSTORE 规划器、删除守卫、epoch 重建仍在 P2/P3。
+> 适用分支：Electron（`main`）
+> 现有行为：见 [docs/sync.md](sync.md)
+> 产品规格：见 [docs/PRD.md](PRD.md)
+
+本文回答一个问题：**怎样把 MailDesk 的 IMAP 同步从“能跑”做到“专业邮件客户端级别”**。它记录目标架构、状态机规范、数据事实、实施顺序与验收标准；实现落地后，具体行为细节并入 `docs/sync.md`，本文保留决策与设计依据。
+
+---
+
+## 0. 摘要
+
+**决策：留在 Electron，继续用 imapflow，不嵌入第三方同步引擎。**
+
+改造只做三件事：
+
+1. **把同步事实持久化**：UIDVALIDITY、UIDNEXT、HIGHESTMODSEQ、待推送标志、扫描快照全部落 SQLite，进程随时被杀都能续跑。
+2. **把同步逻辑状态机化**：抽出纯函数 `planPass()`，输入“本地事实 + 服务端观察”，输出“下一组命令 + 新事实”，可用 vitest 直接测。
+3. **QRESYNC 优先、逐级回退**：有 QRESYNC 走 modseq 增量；只有 CONDSTORE 走 `CHANGEDSINCE` + UID 集合；都没有才全量扫描，并加删除守卫。
+
+**不同时做进程拆分。** 把同步挪进 `utilityProcess` 是 Phase 4 的可选项，只有指标触发时才做；它和状态机改造必须分开发布，否则出问题无法定位。
+
+**不采用**：Mailspring-Sync（GPLv3、C++ 构建、数据模型不兼容）、neverest sidecar（它是 CLI + 自己的 pimdir 库）、Delta Chat core（聊天模型）、mbsync（Maildir + Cygwin）、EmailEngine（商业授权）。理由见 §1.4。
+
+---
+
+## 1. 背景
+
+### 1.1 现状
+
+当前同步层约 5,400 行 TypeScript，核心文件：
+
+| 文件 | 职责 |
+| --- | --- |
+| `src/main/sync/engine.ts` | 连接、队列、增量、正文、回溯、对账、本地操作 |
+| `src/main/sync/bodies.ts` | 正文链，多连接并行 |
+| `src/main/sync/reconcile.ts` | UID/FLAGS 全量比对、Message-ID 认领移动 |
+| `src/main/sync/attachment-download.ts` | 附件流式下载、缓存、取消 |
+| `src/main/db/messages.ts` | upsert、正文写入、搜索 |
+| `src/main/db/folders.ts` | 文件夹、游标、可见性 |
+
+它已经解决了大量真实问题：QQ 幽灵 UID、无 UIDPLUS 的 MOVE、多 UID EXPUNGE 漏删、网关掐流、内嵌图、断流重试、本地账户与归档。这些不能丢。
+
+### 1.2 真正的问题
+
+不是“IMAP 协议不会写”，而是**同步状态没有成为一等公民**：
+
+- `lastReconcileStatus` 只在内存（`engine.ts`），重启后首轮必然是深度扫描；`docs/sync.md` §19 已把它列为“未做 1”。
+- `pendingFlags` 是内存 `Map`，进程退出即丢；已读回写没有持久化队列。
+- 增量只靠 `last_synced_uid` 连续水位，没有 `HIGHESTMODSEQ`；服务端的“删除、改标志”只能靠每 3/15 分钟枚举 `1:*` 发现。
+- UIDVALIDITY 变化直接 `clearFolderMessages` 再重拉：正文、已读、附件缓存全部丢失，只靠重新下载补。
+- 所有任务（bootstrap、轮询、对账、点开正文）共用一条 Promise 串行链；正文/附件虽走独立连接，但仍与 UI 同在主进程事件循环。
+- 同一套逻辑维护了 Electron（TS）和 Tauri（Rust）两份实现，两边都在漂移。
+
+### 1.3 为什么“换引擎”不是答案
+
+第三方引擎只提供 **“IMAP mailbox ↔ 它自己的 store”**。MailDesk 的本地账户、归档、跨账户移动、附件缓存、EML 重建、摘要修复、UI 事件，都不在任何引擎里。嵌入意味着：
+
+- 换掉 `db/` 的 schema 与全部查询；
+- 换掉 `ipc/` 与 `manager.ts` 的契约；
+- 再写一层镜像适配，把它的 item 翻译成 MailDesk 的 message/folder；
+- 接受它的进程模型、构建链和许可证。
+
+这不是“替换 5,400 行”，是“换数据层 + 写适配层 + 保留原功能”，总工作量更大，风险更高。
+
+### 1.4 候选引擎结论（决策记录）
+
+| 候选 | 结论 | 原因 |
+| --- | --- | --- |
+| Foundry376/Mailspring-Sync | 不采用 | 唯一完整的桌面邮件同步引擎，但 GPLv3 传染、C++11 + MailCore2/libetpan + VS 工程、只拉近 3 个月正文、深度耦合 Mailspring 的 thread/identity/metadata |
+| pimalaya/neverest | 不采用（sidecar） | MIT/Apache、Rust、活跃，但它是 **CLI**，同步进自己的 pimdir store；不是可链接的库。sidecar 会引入进程协议与第二套数据模型 |
+| chatmail/core（Delta Chat） | 不采用 | MPL-2.0、工程成熟、JSON-RPC 客户端好用，但它是聊天模型：只管 INBOX + DeltaChat 文件夹，需要 SMTP，不具备邮件客户端的文件夹/标签/附件语义 |
+| isync/mbsync | 只作参考 | C CLI、IMAP↔Maildir、Windows 依赖 Cygwin/MSYS2。但它的持久化事实模型与迁移规则是事实标准，值得照抄 |
+| OfflineIMAP | 不采用 | Python、Maildir、Windows 支持差 |
+| imapflow / MailKit / go-imap | 保留 imapflow | 都是客户端库，不含同步算法。imapflow 已支持 CONDSTORE/QRESYNC/IDLE/流式/UIDPLUS/MOVE，是 Node 侧最成熟的选择 |
+| EmailEngine | 不采用 | 商业 source-available，需要 Redis 与付费授权 |
+
+---
+
+## 2. 目标与非目标
+
+### 2.1 目标（可验收）
+
+1. **正确性**：任何一次同步中断、重连、UIDVALIDITY 变化，都不产生重复行、不丢已读状态、不因半截列表误删邮件。
+2. **增量性**：支持 QRESYNC 的服务器上，一次增量 = 一次带参数的 SELECT + 一次 `CHANGEDSINCE` FETCH，不做 `1:*` 全量扫描。
+3. **可恢复**：进程在任意阶段被 kill，下一次启动从持久化事实继续；不重新下载已有正文。
+4. **可测试**：同步决策是纯函数，不依赖 Electron、网络、SQLite；表驱动单测覆盖所有迁移。
+5. **可观测**：每一轮同步留下结构化摘要（模式、耗时、新增/变化/删除数、重试、QRESYNC 命中），面板可读。
+6. **稳定性**：72 小时浸泡、多账户、弱网、公司网关掐流下无未处理异常、无重连风暴、无内存持续增长。
+
+### 2.2 非目标
+
+- 不做发信、SMTP、Exchange/EWS/Graph。
+- 不做移动端、多语言、插件系统。
+- 不追求 Gmail 标签语义的完整实现；现有文件夹模型不变。
+- 不在本次改造中替换 UI、IPC 契约或本地账户/归档行为。
+- 不为了“架构好看”做进程拆分；只有指标触发才做。
+
+---
+
+## 3. 设计原则与不变量
+
+### 3.1 原则
+
+1. **服务器是邮件的真相，本地库是缓存 + 用户状态。**
+   正文、头部可以重下；已读、星标、归档、本地文件夹、附件缓存路径不能丢。
+2. **事实必须持久化。** 任何“下次要接着做”的信息都必须在 SQLite 里，不能在内存。
+3. **崩溃即安全（crash-only）。** 不依赖优雅退出；每批写入是事务；事实与数据在同一事务提交。
+4. **宁可不删，不可误删。** 服务端列表不完整、UID 体系变化、返回空列表时，默认不动本地数据。
+5. **每个账户一个写者。** 网络可以并行，数据库写入按账户串行；事务内不做 I/O。
+6. **协议能力决定路径。** QRESYNC → CONDSTORE → 全量，逐级回退，能力按会话缓存。
+7. **纯决策，脏执行。** `planPass()` 只算“做什么”；执行器负责连接、重试、事务、事件。
+8. **一次只改一件事。** 状态机、进程拆分、provider 适配分批发布，每批可回滚。
+
+### 3.2 不变量（实现时必须成立）
+
+| 编号 | 不变量 |
+| --- | --- |
+| I1 | `last_synced_uid` 永远不会超过“头部已提交”的 UID；游标推进与批次写入在同一事务。 |
+| I2 | 删除本地行必须满足其一：服务端明确 `VANISHED`，或完整扫描 + 删除守卫通过。 |
+| I3 | UIDVALIDITY 变化时，先保留可认领的本地状态，再清理；不允许“先清空再祈祷重下”。 |
+| I4 | 头部同步永远不覆盖已有正文；正文写入只补空值。 |
+| I5 | 所有多行写入在单个事务内；事务内不做网络、文件、定时器操作。 |
+| I6 | 同一账户同一时刻只有一个写事务；同一连接只有一个 mailbox lock。 |
+| I7 | 待推送的已读/星标在进程重启后仍然存在。 |
+| I8 | 标志冲突以服务器为准，除非本地操作明确未同步且带 `UNCHANGEDSINCE` 成功。 |
+| I9 | 已归档行（`archived_at` 非空、服务器无 UID）不参与对账、不推送、不被删除守卫波及。 |
+| I10 | 任何“服务端列表为空 / 缺少超过一半”的观察，默认视为可疑，不触发删除。 |
+
+---
+
+## 4. 目标架构
+
+### 4.1 分层
+
+```
+┌──────────────────────────────────────────────────────────┐
+│ L4 领域层  local accounts / archive / move / copy / cache │  保留现有
+├──────────────────────────────────────────────────────────┤
+│ L3 执行器  connection / scheduler / pools / events / tx    │  现有 engine 重组
+├──────────────────────────────────────────────────────────┤
+│ L2 状态机  facts + planPass() + guards + transitions       │  新增（纯函数）
+├──────────────────────────────────────────────────────────┤
+│ L1 协议    imapflow（QRESYNC / CONDSTORE / IDLE / UIDPLUS）│  保留
+├──────────────────────────────────────────────────────────┤
+│ L0 存储    node:sqlite（WAL）+ 同步事实表                  │  新增列/表
+└──────────────────────────────────────────────────────────┘
+```
+
+### 4.2 运行时边界
+
+**本次改造保持在主进程内。** 理由：状态机与持久化本身已经能解决 80% 的问题；进程拆分同时改 IPC、DB 访问路径和生命周期，失败时无法判断是状态机还是进程边界的问题。
+
+Phase 4 的候选形态（仅当指标触发）：
+
+```
+renderer ── window.mail ── main（窗口/托盘/IPC 代理）
+                              │ MessagePort
+                        sync host（utilityProcess）
+                          ├─ AccountSupervisor × N
+                          ├─ 连接池（前台 IDLE / 后台扫描 / 正文 / 附件）
+                          ├─ Store（node:sqlite，WAL）
+                          └─ EventBus → main → renderer
+```
+
+触发条件（任一）：
+
+- 同步期间主进程事件循环 p95 延迟 > 50ms，且已排除正文解析以外的原因；
+- 单次同步崩溃导致窗口不可用的情况每月 ≥ 1 次；
+- 账户数 ≥ 5 且并发正文/附件导致 UI 明显卡顿。
+
+### 4.3 模块职责
+
+| 模块 | 职责 | 变化 |
+| --- | --- | --- |
+| `sync/facts.ts` | 读写 `FolderFacts`、`pending_flag`、`sync_pass` | 新增 |
+| `sync/plan.ts` | 纯函数 `planPass()`、删除守卫、能力选择 | 新增 |
+| `sync/executor.ts` | 执行命令、事务、重试、事件 | 从 `engine.ts` 抽出 |
+| `sync/qresync.ts` | 收集 SELECT 期间的 VANISHED/FETCH 观察 | 新增 |
+| `sync/engine.ts` | 账户生命周期、定时器、连接、把执行器串起来 | 变薄 |
+| `sync/reconcile.ts` | 全量回退与安全网，不再承担日常增量 | 降级为 fallback |
+| `sync/bodies.ts` / `attachment-download.ts` | 不变 | 保持 |
+| `db/folders.ts` / `db/messages.ts` | 事实列、epoch、claim 查询 | 扩展 |
+
+---
+
+## 5. 持久化事实模型
+
+### 5.1 事实清单
+
+**账户级**
+
+| 事实 | 位置 | 说明 |
+| --- | --- | --- |
+| 服务器能力 | `account` 或 `folder` 的 `caps_json` | QRESYNC/CONDSTORE/UIDPLUS/MOVE/IDLE，登录后缓存 |
+| 上次完整扫描 | `folder.last_full_scan_at` | 安全网调度用 |
+| 上次错误 | `folder.last_error` | 面板与退避判断 |
+
+**文件夹级（每箱）**
+
+| 事实 | 列 | 说明 |
+| --- | --- | --- |
+| UID 体系 | `uid_validity` | 变化即 epoch +1 |
+| 服务端下一个 UID | `uid_next` | 新邮件上界 |
+| 最高 modseq | `highest_modseq`（TEXT） | QRESYNC 游标；用十进制字符串避免 BigInt 绑定问题 |
+| 增量水位 | `last_synced_uid` | 已提交的最高 UID |
+| 回溯游标 | `backfill_uid` | 保持现有语义 |
+| 同步纪元 | `sync_epoch` | UIDVALIDITY 重建时递增 |
+| 扫描快照 | `server_snapshot`（JSON） | 上次 STATUS/SELECT 的 messages/unseen/uidnext/modseq |
+| 扫描类型/时间 | `last_scan_kind` / `last_scan_at` | 观测与调度 |
+
+**邮件级**
+
+| 事实 | 列 | 说明 |
+| --- | --- | --- |
+| 服务端 UID | `uid` | 只在当前 epoch 有意义 |
+| modseq | `modseq`（TEXT） | 推送标志时做 `UNCHANGEDSINCE` 基准 |
+| epoch | `sync_epoch` | 与文件夹对齐 |
+| 标志 | `flags_json` / `is_read` / `is_flagged` | 现有 |
+
+**待推送操作**
+
+`pending_flag` 表：`account_id, folder_id, uid, seen, base_modseq, created_at, attempts, last_error`。替代内存 `Map`。
+
+### 5.2 DDL（迁移 v18 起，只追加）
+
+```sql
+ALTER TABLE folder ADD COLUMN highest_modseq TEXT;
+ALTER TABLE folder ADD COLUMN sync_epoch INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE folder ADD COLUMN last_scan_kind TEXT;
+ALTER TABLE folder ADD COLUMN last_scan_at INTEGER;
+ALTER TABLE folder ADD COLUMN last_full_scan_at INTEGER;
+ALTER TABLE folder ADD COLUMN server_snapshot TEXT;
+ALTER TABLE folder ADD COLUMN caps_json TEXT;
+ALTER TABLE folder ADD COLUMN last_error TEXT;
+
+ALTER TABLE message ADD COLUMN modseq TEXT;
+ALTER TABLE message ADD COLUMN sync_epoch INTEGER NOT NULL DEFAULT 0;
+
+CREATE INDEX idx_message_epoch ON message(folder_id, sync_epoch);
+CREATE INDEX idx_message_claim ON message(folder_id, message_id);
+
+CREATE TABLE pending_flag (
+  account_id TEXT NOT NULL,
+  folder_id TEXT NOT NULL REFERENCES folder(id) ON DELETE CASCADE,
+  uid INTEGER NOT NULL,
+  seen INTEGER NOT NULL,
+  base_modseq TEXT,
+  created_at INTEGER NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  last_error TEXT,
+  PRIMARY KEY (folder_id, uid)
+);
+CREATE INDEX idx_pending_flag_account ON pending_flag(account_id);
+
+CREATE TABLE sync_pass (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  account_id TEXT NOT NULL,
+  folder_id TEXT NOT NULL,
+  kind TEXT NOT NULL,          -- bootstrap | delta | reconcile | backfill
+  mode TEXT NOT NULL,          -- qresync | condstore | full | reset | noop
+  started_at INTEGER NOT NULL,
+  finished_at INTEGER,
+  result TEXT,                 -- JSON：new/changed/vanished/retried/error
+  error TEXT
+);
+CREATE INDEX idx_sync_pass_account ON sync_pass(account_id, started_at DESC);
+CREATE INDEX idx_sync_pass_account ON sync_pass(account_id, started_at DESC);
+```
+
+**为什么 modseq 存 TEXT**：IMAP modseq 是 63 位无符号数，超出 JS `Number` 的安全整数范围；`node:sqlite` 对 BigInt 绑定有兼容坑（项目已踩过 `uidValidity` 的同类问题）。统一以十进制字符串存取，比较在 JS 里用 `BigInt`。
+
+### 5.3 事实的生命周期
+
+- **登录成功**：写 `caps_json`。
+- **每次 SELECT 成功**：更新 `uid_validity`、`uid_next`、`highest_modseq`、`server_snapshot`。
+- **每批头部提交**：游标与批次同事务推进。
+- **每轮结束**：写 `sync_pass` 摘要，更新 `last_scan_kind/at`。
+- **UIDVALIDITY 变化**：`sync_epoch += 1`，旧事实归档到 `sync_pass.result`，新事实清空后重建。
+- **账户删除**：级联清理，含 `pending_flag`、`sync_pass`。
+
+### 5.4 写事务与并发
+
+- `PRAGMA journal_mode = WAL`、`synchronous = NORMAL`、`busy_timeout = 5000`（现状已开）。
+- 一个进程一个 `DatabaseSync` 连接；Node 单线程 + 同步事务，本身不会交错。
+- **事务内只做 SQL**。正文/附件内容先算好，再进事务；大批正文按 `BODY_CHUNK` 分批。
+- **单事务行数上限 200**，避免长事务阻塞事件循环；正文写入单独分批，不跟游标事务混在一起。
+- 多账户并行时，SQLite 仍是单写者；事务保持短小，失败按账户隔离。
+
+---
+
+## 6. 状态机
+
+### 6.1 形态
+
+采用**“每趟（pass）一个纯规划器”**，不做协程式全状态机。理由：现有引擎已有成熟的连接、重试、事务骨架，全量协程化风险过高；`planPass()` 已经能把“决策”从“执行”里剥出来，得到同样的可测试性。
+
+```ts
+type Trigger = "bootstrap" | "idle" | "poll" | "manual" | "reconcile" | "backfill"
+
+interface PassInput {
+  facts: FolderFacts
+  caps: ServerCaps
+  local: LocalSummary          // 本地行数、最大 UID、待推送数、epoch
+  trigger: Trigger
+  now: number
+}
+
+type Mode = "noop" | "delta-qresync" | "delta-condstore" | "full-scan" | "reset"
+
+interface PassPlan {
+  mode: Mode
+  commands: Command[]
+  guard: { maxDeletes: number | null }
+}
+
+function planPass(input: PassInput): PassPlan
+```
+
+执行器：
+
+```
+for attempt in 1..3:
+  facts = loadFacts()
+  plan  = planPass(facts, caps, local, trigger)
+  try:
+    obs = execute(plan)          // 网络
+    commit(plan, obs)            // 单事务：数据 + 事实
+    return
+  catch transient:
+    backoff(attempt); continue
+  catch permanent:
+    markError(plan, error); return
+```
+
+### 6.2 状态与迁移
+
+| 条件 | 模式 | 命令序列 | 结束事实 |
+| --- | --- | --- | --- |
+| `trigger = manual` 且距上次完整扫描 > 12h | `full-scan` | SELECT → FETCH 1:* (UID FLAGS) 分块 → 守卫 → 推送标志 → 拉新头 | modseq、uid_next、快照 |
+| `uid_validity` 与本地不一致 | `reset` | 建 carry → 清 epoch 行 → SELECT → 分窗拉头 → Message-ID 认领 → 守卫清理 | 新 epoch 事实 |
+| 有 QRESYNC 且 `highest_modseq` 非空 | `delta-qresync` | SELECT(QRESYNC) → 收集 VANISHED/FETCH → 推送待发标志 → 拉新头 | 新 modseq |
+| 有 CONDSTORE | `delta-condstore` | SELECT → FETCH (CHANGEDSINCE) → UID 集合差 → 推送 → 拉新头 | 新 modseq |
+| 都没有 | `full-scan` | 同第一行 | 新快照 |
+| `uid_next` 未变、无待推送、无 IDLE 事件 | `noop` | STATUS（按节流） | 快照时间 |
+
+### 6.3 QRESYNC 路径
+
+imapflow 已支持：
+
+```ts
+const client = new ImapFlow({ ...opts, qresync: true })
+
+// SELECT 期间，服务端用 untagged VANISHED / FETCH 返回增量；
+// imapflow 把它们转成 expunge（vanished: true）与 flags 事件。
+const mb = await client.mailboxOpen(path, {
+  changedSince: facts.highestModseq ? BigInt(facts.highestModseq) : undefined,
+  uidValidity: facts.uidValidity ?? undefined
+})
+```
+
+执行顺序：
+
+1. SELECT 前注册 `expunge`、`flags` 监听，把观察收进本趟缓冲区。
+2. SELECT 返回 `uidValidity` / `highestModseq` / `exists`。
+   - `uidValidity` 不一致 → 放弃本趟增量，转 `reset`。
+   - `highestModseq` 缺失或 `noModseq` → 转 CONDSTORE/full。
+3. 应用观察：
+   - `vanished`（含 `earlier`）→ 收集待删 UID；
+   - `flags` 变化 → 更新本地标志与 modseq。
+4. 推送 `pending_flag`（带 `UNCHANGEDSINCE base_modseq`）。返回 `MODIFIED` 的 UID 以服务器为准，丢弃本地待推送项。
+5. 拉新头部：`last_synced_uid + 1 .. uid_next - 1`，按 500 封 / 4MB 预算分窗。
+6. 删除守卫通过后，在同一事务里应用删除、更新事实。
+
+### 6.4 CONDSTORE 路径
+
+无 QRESYNC 但支持 CONDSTORE 时：
+
+1. SELECT，拿 `highestModseq`。
+2. `FETCH 1:* (UID FLAGS) (CHANGEDSINCE <modseq>)`：只拿变化的标志。
+3. 删除无法由 CHANGEDSINCE 直接得到：用 `UID SEARCH ALL` 或分块 `FETCH (UID)` 取当前 UID 集合，与本地做差。
+4. 走删除守卫后应用。
+
+### 6.5 全量回退
+
+服务器既无 QRESYNC 也无 CONDSTORE（部分 QQ/自建服务器）：
+
+1. `FETCH 1:* (UID FLAGS)` 按 5,000 UID 分块，只取 UID+FLAGS，不取头部。
+2. 与本地集合比对，得到 added / vanished / flags。
+3. 删除前必须过守卫（§6.7）。
+4. 新 UID 的头部按增量窗口拉取。
+
+这条路保留今天的正确性，但不再是日常路径；只在能力缺失或安全网轮次使用。
+
+### 6.6 UIDVALIDITY 重建
+
+目标：**不丢已读、星标、附件缓存；正文按需重下。**
+
+1. 开新 epoch：`sync_epoch += 1`，清空 `highest_modseq`、`last_synced_uid`、`backfill_uid`。
+2. 把当前 epoch 的行写入 `rekey_carry`（临时表）：`old_message_id, rfc_message_id, is_read, is_flagged, flags_json`。
+   - 只搬元数据，不搬正文，避免大字段复制；正文由正文链重下。
+3. 删除当前 epoch 的 `message` 行（附件元数据随外键级联；附件缓存文件按 RFC Message-ID 命名，不删）。
+4. 重新 LIST/SELECT，按窗口拉头部，逐批插入新行。
+5. 每插入一批，按 `rfc_message_id` 在 carry 里认领：
+   - 唯一命中 → 复用 `old_message_id` 作为新行主键，恢复已读/星标；附件缓存路径天然对上；
+   - 无命中或多命中 → 不猜，保留新行，多命中记日志。
+6. 全部扫描完成后，carry 里未认领的行丢弃；发 `reconcile` 事件。
+7. 若 RFC Message-ID 缺失（部分营销邮件），退化为按 `(subject, from, sent_at, size)` 指纹认领；仍不唯一则保留两份，不自动合并。
+
+> 长期方案（Phase 3 可选）：把“邮件身份”与“UID 位置”彻底解耦，引入 `message_location(message_id, folder_id, uid, epoch)`。届时 UIDVALIDITY 重置只是重写映射，不触碰正文与附件。本阶段先用 carry，避免大范围改查询。
+
+### 6.7 删除守卫
+
+```
+known = 当前 epoch 本地存活 UID（排除 archived、pending）
+server = 服务端本次观察到的 UID 集合
+missing = known - server
+
+if server.size === 0 && known.size >= 20:     拒绝，记 guard-empty
+if missing.size > known.size / 2 && known.size >= 20:  拒绝，记 guard-mass
+if 本次观察被标记为不完整（FETCH 错误、超时、分块失败）: 拒绝
+else: 删除 missing
+```
+
+被拒绝时：
+
+- 不删任何行；
+- 写 `folder.last_error = "guard:mass-absence"`；
+- 发一条 `state` 事件（错误可见），但**不**把整个账户置为 error；
+- 下一轮完整扫描再判断。
+
+### 6.8 标志冲突
+
+- 本地 `markRead` 先写 `pending_flag`（持久化），再乐观更新本地行。
+- 推送时 `STORE <uid> (UNCHANGEDSINCE <base_modseq>) +FLAGS (\Seen)`。
+- 成功 → 删 `pending_flag`，用响应里的新 modseq 更新行。
+- `MODIFIED` → 服务器已变，读回该 UID 的标志，覆盖本地，删 `pending_flag`，记 `flag-conflict`。
+- 没有 modseq 的服务器 → 直接 `STORE`，以服务器返回为准。
+
+### 6.9 移动与复制
+
+- 有 UIDPLUS：用 `COPYUID`/`APPENDUID` 原地改行，避免对账。
+- 无 UIDPLUS（QQ）：标记 `pending_move`（可复用 `pending_flag` 表加 `kind`），立刻改本地；下一轮对账按 RFC Message-ID 认领，认领不到才删。
+- 跨账户/本地账户路径保持现有 `moveToLocalFolder` / `moveToServerFolder` / `eml.ts`，不进入本次状态机。
+
+---
+
+## 7. 调度与并发
+
+### 7.1 每账户串行执行器
+
+- 保留 `schedule()` 的串行语义：bootstrap、手动同步、IDLE 增量、轮询、对账、标志推送共用一条链。
+- 链上任务只做“规划 + 网络 + 短事务”；正文/附件不进链。
+- 队列长度、当前任务、下次定时写入 `AccountSyncSnapshot`，面板可见。
+
+### 7.2 前台与后台
+
+- **前台连接**：IDLE 收件箱，处理 `exists` 触发的增量与用户操作。
+- **后台连接**：定时增量、完整扫描、回溯；不参与 IDLE。
+- 同一账户同一时刻只允许一个 mailbox lock；后台扫描遇到前台占用时让路，反之亦然。
+
+### 7.3 正文与附件池
+
+保持现状，明确上限：
+
+| 池 | 默认 | 上限 | 说明 |
+| --- | --- | --- | --- |
+| 正文 worker | `bodyConcurrency`（5） | 6 | 主连接算 1，其余懒连 |
+| 附件窗口 | 2MB | 8MB | 公司网关按响应时长掐流 |
+| 正文 FETCH 预算 | 32MB | — | 图片编码 + 文本 |
+| 单附件上限 | 40MB | — | 服务器限制 |
+
+### 7.4 定时器与退避
+
+| 定时器 | 现状 | 改造后 |
+| --- | --- | --- |
+| IDLE | 收件箱 | 保持；QRESYNC 下事件直接带 UID |
+| 轮询 | 60s 全启用文件夹 | 保持，作为 QQ 兜底；QRESYNC 服务器可放宽到 5min |
+| 对账 | 3min / 15min 深度 | QRESYNC 下改为事件驱动；保留 12h 安全网完整扫描 |
+| 重连 | 2s→60s 指数退避 | 保持，加 ±20% 抖动，避免多账户同步重连 |
+| 健康检查 | 30s `client.usable` | 保持 |
+
+### 7.5 连接健康
+
+- 半开 socket 不会触发 `close`；30s 检查 + 操作前检查。
+- 每次操作前确认 `client.usable`，不可用则丢弃并重连，不拿死连接连续失败。
+- 重连成功后不重跑 bootstrap 全量，只重跑未完成 pass；事实让续跑自然发生。
+
+---
+
+## 8. 错误模型
+
+| 类别 | 例子 | 处理 |
+| --- | --- | --- |
+| 认证 | 密码/授权码错误 | 永久；置 `auth`，停止重试，提示用户 |
+| TLS | 证书、握手 | 永久（除非用户切换跳过校验）；置 `tls` |
+| 网络 | 超时、拒绝、断流 | 瞬时；就地重试 3 次（1s/2s/4s），再账户级退避 |
+| 协议 | 意外响应、能力不符 | 降级路径；记 `protocol`，不无限重试 |
+| 服务器怪癖 | QQ 幽灵 UID、STATUS 解析失败 | 已知坑；按 provider 规则跳过/改用 SELECT |
+| 存储 | SQLite busy、磁盘满 | 退避 + 错误可见；不推进事实 |
+| 守卫 | 大量缺失、空列表 | 不删；记 `guard:*`；下轮完整扫描 |
+| 永久拒绝 | `NO [CANNOT]`、`TOOBIG` | 记录并跳过该邮件/操作，不阻塞整个文件夹 |
+
+规则：
+
+- 逐文件夹隔离；单箱失败不影响其他箱。
+- 瞬时错误不改变事实；失败的事务整体回滚。
+- 永久错误写 `folder.last_error` 与 `sync_pass`，UI 可见但不弹窗轰炸。
+- 重试有上限（就地 3 次、账户级不限次但退避到 60s），避免风暴。
+
+---
+
+## 9. 正文、附件与 MIME
+
+保持现有策略，只明确边界：
+
+- 正文只补空值，永不覆盖；`body_text ≤ 512KB`，`body_html ≤ 24MB`。
+- 内嵌图：单张编码 ≤ 10MB，整封 ≤ 16MB；`cid:` 转 `data:`；失败记 part/原因。
+- 附件只存元数据 + 缓存文件，二进制不入库；`.part` 写入后 `rename`。
+- 附件下载 `chunkSize` 2MB，失败对半缩小；60s 无字节判 stalled；整段重试 5 次。
+- 正文链与附件链不进入同步串行队列；新邮件自动预取只走 worker 连接。
+- 所有上限来自设置或常量，不散落在调用点。
+
+---
+
+## 10. 与现有功能的关系
+
+| 功能 | 影响 | 约束 |
+| --- | --- | --- |
+| 本地账户 / 本地文件夹 | 无 | `kind='local'` 不进入引擎 |
+| 本地归档 | 无 | `archived_at` 行不参与对账/删除守卫 |
+| 跨账户移动 / 复制 | 无 | 继续走 `manager` 四路分支 |
+| 附件缓存 | 保留 | UIDVALIDITY 重建时按 RFC Message-ID 保住缓存 |
+| 搜索 / 摘要 / 未读 | 无 | 事实列不改变查询语义 |
+| 托盘 / Toast | 无 | `messages.added > 0` 语义不变 |
+| 同步状态面板 | 扩展 | 增加模式、modseq 年龄、守卫拒绝数、待推送数 |
+
+---
+
+## 11. 性能预算
+
+| 指标 | 目标 | 测量方式 |
+| --- | --- | --- |
+| 启动到 idle（2 万封） | ≤ 2s | 日志时间戳 |
+| 增量 pass（QRESYNC） | p50 ≤ 800ms，p95 ≤ 3s | `sync_pass` |
+| 完整扫描（2 万封） | ≤ 60s | `sync_pass` |
+| 单次同步阻塞主线程 | 无单任务 > 50ms | `perf_hooks` 事件循环延迟 |
+| 常驻内存 | ≤ 250MB + 池窗口 | 进程 RSS |
+| 数据库增长 | 正文/附件元数据线性；不重复存二进制 | 文件大小 |
+
+---
+
+## 12. 可观测性
+
+### 12.1 结构化日志
+
+```
+[sync] pass account=<id> folder=<path> kind=delta mode=qresync
+       uidv=<n> modseq=<n> new=<n> changed=<n> vanished=<n>
+       pushed=<n> retries=<n> ms=<n> result=ok
+```
+
+失败追加 `error=<code>: <message>`、`phase=<select|fetch|store|commit>`。
+
+### 12.2 计数器（`sync:overview` 扩展）
+
+- `mode`：本趟模式；
+- `highestModseqAgeMs`：距上次成功 modseq 的时间；
+- `pendingFlags`：持久化待推送数；
+- `guardRejections`：本账户累计守卫拒绝；
+- `lastPass`：最近一条 `sync_pass` 摘要；
+- `reconnects`：会话内重连次数。
+
+### 12.3 诊断
+
+新增只读 IPC `sync:dump`（账户级）：返回 `FolderFacts`、`pending_flag`、最近 20 条 `sync_pass`。不发起 IMAP 请求，用于用户报障时一键导出。
+
+---
+
+## 13. 测试策略
+
+遵循 [docs/testing.md](testing.md)：单测不引 Electron。
+
+### 13.1 纯状态机（主力）
+
+表驱动覆盖：
+
+- QRESYNC：新增、标志变化、VANISHED、`VANISHED EARLIER`、modseq 不变 → noop；
+- CONDSTORE：CHANGEDSINCE、UID 集合差；
+- 全量：UID 空洞、空箱、部分列表；
+- UIDVALIDITY：变化/不变、Message-ID 唯一/缺失/重复、carry 认领；
+- 删除守卫：空列表、缺失过半、缺失 49%、pending/archived 排除；
+- 标志冲突：UNCHANGEDSINCE 成功/MODIFIED；
+- 能力组合：QRESYNC+UIDPLUS、CONDSTORE-only、两者皆无、`noModseq`。
+
+每个用例断言：`plan.mode`、命令序列、`nextFacts`、是否触发守卫。
+
+### 13.2 故障注入
+
+- 在 SELECT、FETCH 中途、事务提交前、事务提交后各断开一次；
+- 断言：重启后事实一致，无重复行，无未提交游标；
+- 断言：正文不重复下载，附件缓存仍在。
+
+### 13.3 协议兼容
+
+- 录制的 IMAP 会话回放：QQ、163、Gmail、Outlook、iCloud、Dovecot；
+- 若引入 `imapkit`（postalsys 的进程内 IMAP 服务器）作为 devDependency，用它覆盖 QRESYNC/UIDVALIDITY/断流；引入前评估包体积与维护状态；
+- 每个 provider 至少一条“删除、移动、改已读”端到端手测记录。
+
+### 13.4 浸泡
+
+- 72 小时、3 账户、2 万封、弱网模拟（延迟 300ms、1% 丢包）；
+- 指标：无未处理异常、无重连风暴（≤ 1 次/分钟）、RSS 无持续增长、`sync_pass` 无长期失败。
+
+---
+
+## 14. 实施计划
+
+| 阶段 | 内容 | 退出标准 |
+| --- | --- | --- |
+| **P0 基线（1–2 天）** | 加 `sync_pass`、事件循环延迟、`sync:dump`；不改行为 | 能回答“现在每轮做了什么、多久” |
+| **P1 持久化（3–5 天）** | v18 迁移；`highest_modseq`、`pending_flag`、`sync_epoch`；持久化对账快照；启动不再深度扫描 | 重启后不重扫；待推送标志不丢；迁移可回滚 |
+| **P2 状态机（1–2 周）** | `facts.ts` / `plan.ts` / `executor.ts`；QRESYNC 与 CONDSTORE 路径；全量保留 fallback | QRESYNC 服务器增量零 `1:*`；表驱动单测通过；QQ 行为不变 |
+| **P3 安全与重建（1 周）** | 删除守卫；UIDVALIDITY carry 认领；移动幂等；标志冲突；epoch 索引 | 故障注入全过；UIDVALIDITY 重建不丢已读；无误删 |
+| **P4 进程拆分（可选，1–2 周）** | 仅指标触发；`utilityProcess` 承载同步 + DB；主进程代理 | 事件循环 p95 恢复；崩溃可单独重启 |
+| **P5 Provider 硬化（持续）** | QQ/163/Gmail/Outlook/iCloud/Dovecot 矩阵；浸泡 | 72h 浸泡通过；已知坑表更新 |
+
+**发布策略**：P1/P2 用设置项 `syncEngineV2` 门控；默认关闭，内部账户先开；观察一周无回归再默认开启。P3 的安全逻辑始终生效，不依赖门控。
+
+**文档同步**：P1 更新 [docs/data-model.md](data-model.md) 并追加迁移记录；P2/P3 更新 [docs/sync.md](sync.md) 与「变更记录」；新踩的坑写入 [docs/pitfalls.md](pitfalls.md)。
+
+---
+
+## 15. 验收标准
+
+- [ ] 同一账户连续运行 30 天，`(folder_id, uid)` 无重复，搜索无重复结果。
+- [ ] 在 SELECT、FETCH、事务提交前、提交后分别 kill 进程，重启后续跑，正文不重复下载。
+- [ ] UIDVALIDITY 变化后，已读/星标恢复率 ≥ 99%（有 RFC Message-ID 的邮件）；附件缓存不丢。
+- [ ] 服务端返回空列表/缺失过半时，本地零删除，面板可见 `guard:*`。
+- [ ] QRESYNC 服务器上，一次增量不出现 `FETCH 1:*`；`sync_pass` 显示 `mode=delta-qresync`。
+- [ ] QQ 账户行为与改造前一致：IDLE 不推送靠轮询；MOVE 无 UIDPLUS 靠对账；多 UID EXPUNGE 补删。
+- [ ] 同步期间主进程事件循环 p95 延迟 ≤ 50ms（不含附件大流量）。
+- [ ] 所有新增决策逻辑有表驱动单测；`npm test` 通过。
+- [ ] `npm run typecheck`、`npm run check:docs` 通过。
+
+---
+
+## 16. 风险与回退
+
+| 风险 | 影响 | 缓解 |
+| --- | --- | --- |
+| 服务器 QRESYNC 实现有 bug（iCloud/James 类） | 增量错乱 | 能力探测 + 回退 CONDSTORE；`noModseq` 直接降级；保留 12h 完整扫描 |
+| Message-ID 缺失/重复 | 重建时无法认领 | 指纹回退；不唯一则保留两份，不自动合并 |
+| 大邮箱迁移耗时 | 首启卡顿 | 迁移分批、可中断；事实列默认空，不阻塞启动 |
+| 迁移后查询变慢 | 列表卡 | 新索引 `(folder_id, sync_epoch)`、`(folder_id, message_id)`；EXPLAIN 验证 |
+| 双分支继续漂移 | 维护翻倍 | 若确定 Electron，冻结 Tauri 同步层；状态机规范保持语言中立，供未来移植 |
+| imapflow 行为变化 | 增量路径回归 | 锁定版本；协议回放测试；升级前跑 provider 矩阵 |
+
+**回退**：schema 只增不改；关闭 `syncEngineV2` 即回到旧路径，新增列被忽略；`pending_flag` 保留不删，重新开启后继续推送。
+
+---
+
+## 17. 待决问题
+
+1. **是否在 P3 引入 `message_location`**，彻底解耦身份与 UID？收益大，但查询改动面大；建议先 carry，观察 UIDVALIDITY 重置频率。
+2. **UIDVALIDITY 重建是否搬正文**？当前设计只搬元数据，正文重下；若用户流量敏感，可对 ≤ 1MB 的正文做 carry。
+3. **进程拆分的触发阈值**是否需要更保守（例如只在账户数 ≥ 5 时）。
+4. **Gmail 标签**是否纳入后续版本；本次不做，但事实模型不应阻碍。
+
+---
+
+## 附录 A：Pass 迁移表（实现对照）
+
+| 当前 | 观察 | 下一模式 | 关键动作 |
+| --- | --- | --- | --- |
+| any | `uidValidity` 不一致 | reset | epoch+1、carry、重新拉头 |
+| any | 认证/TLS 失败 | 终止 | 置错误，不重试 |
+| delta-qresync | `highestModseq` 缺失 | delta-condstore/full | 降级 |
+| delta-qresync | 观察完整 | 提交 | 应用 vanished/flags、拉新头 |
+| delta-condstore | UID 集合完整 | 提交 | 差集 + 守卫 |
+| full-scan | 分块失败 | 中止 | 不删除、不推进游标 |
+| 任一 | 服务端返回空/缺失过半 | 守卫拒绝 | 不删、记错误 |
+
+## 附录 B：命令与事件契约（新增部分）
+
+| 命令 | 作用 |
+| --- | --- |
+| `SELECT_QRESYNC(folder, uidValidity, modseq)` | 带增量参数选中 |
+| `FETCH_CHANGED_SINCE(modseq)` | 只取变化标志 |
+| `FETCH_HEADERS(from, to, budget)` | 分窗取头部 |
+| `STORE_FLAGS(uids, seen, baseModseq)` | 带 `UNCHANGEDSINCE` 推送 |
+| `UID_SET(folder)` | CONDSTORE 路径取当前 UID 集合 |
+| `APPLY_DELTA(obs)` | 单事务落库 + 推进事实 |
+
+事件沿用现有 `SyncEvent`；`state` 增加可选字段 `mode`、`guard`，不破坏旧消费方。
+
+## 附录 C：Provider 坑位
+
+| Provider | 已知行为 | 对应策略 |
+| --- | --- | --- |
+| QQ | 幽灵 UID；MOVE 无 UIDPLUS；多 UID EXPUNGE 漏删；IDLE 不推送；ENVELOPE 只有地址本地部分 | 轮询兜底；对账认领；逐封补删；取原始 To/Cc |
+| 163 | 授权码；频率限制 | 认证错误文案；退避 |
+| Gmail | X-GM-EXT-1；All Mail/Trash 语义 | 只同步启用文件夹；不重复计数 |
+| Outlook/365 | 限流、ID 要求、层级文件夹 | 退避；连接参数带 ID（后续） |
+| iCloud | 广告 QRESYNC 但 ENABLE 无 ENABLED 行 | imapflow 已处理；仍保留降级 |
+| Dovecot | 完整 QRESYNC/CONDSTORE | 主力测试环境 |
+
+## 附录 D：Tauri 分支处理
+
+如果未来确定 Tauri 是产品方向：
+
+- **不要**在 Tauri 上继续用 `imap 2.4` 堆同步逻辑；它没有 QRESYNC/CONDSTORE 增量 API，追不上本设计。
+- 把本文的 `FolderFacts`、`planPass()` 迁移表、删除守卫、carry 规则**按语言中立规范**移植到 Rust。
+- 协议层换 `io-imap`（MIT/Apache，阻塞 light client，支持 QRESYNC/CONDSTORE/IDLE/UIDPLUS/MOVE/流式），或 `async-imap`（需引入 async runtime）。
+- 两个分支不要并行维护同步引擎；先定分支，再投入。
+
+## 变更记录
+
+| 日期 | 变更 |
+| --- | --- |
+| 2026-12-13 | 初稿：决策、事实模型、状态机、实施计划与验收标准 |

@@ -50,6 +50,19 @@ import {
 } from "../db/messages"
 import type { IncomingMessage } from "../db/messages"
 import { getSettings } from "../db/settings"
+import {
+  deletePendingFlag,
+  deletePendingFlags,
+  finishSyncPass,
+  loadFolderServerSnapshots,
+  loadPendingFlags,
+  resetFolderSyncFacts,
+  saveFolderServerSnapshot,
+  setFolderLastError,
+  setFolderScan,
+  startSyncPass,
+  upsertPendingFlag
+} from "../db/sync-state"
 import { getArchiveRule, recordArchiveRun } from "../db/archive"
 import { runArchive, type ArchiveRunOutcome } from "./archive"
 import { buildEml, type EmlAttachment } from "./eml"
@@ -243,6 +256,15 @@ export class SyncEngine {
     this.autoPrefetchReady = listFolders(account.id).some(
       (folder) => folder.uidValidity !== null && folder.lastSyncedUid > 0
     )
+    // 同步事实重启后继续：待推送已读、上次成功扫描的快照都不再依赖内存。
+    // 有持久化快照时首轮走浅对账，启动不再对所有文件夹枚举 1:*。
+    for (const row of loadPendingFlags(account.id)) {
+      this.pendingFlags.set(row.folderId + ":" + String(row.uid), row.seen)
+    }
+    for (const [folderId, snapshot] of loadFolderServerSnapshots(account.id)) {
+      this.lastReconcileStatus.set(folderId, snapshot)
+    }
+    if (this.lastReconcileStatus.size > 0) this.reconcileRounds = 1
     // 字段初始化里读 this.account 会拿到 undefined（parameter property 在 constructor body 才赋值），所以放这里
     this.bodies = new BodySync({
       accountId: account.id,
@@ -1465,6 +1487,24 @@ export class SyncEngine {
     const startedAt = Date.now()
     const lock = await client.getMailboxLock(folder.path)
     const selectedAt = Date.now()
+    // 每轮文件夹同步留一条只读摘要：kind 区分首次/增量，mode 在 QRESYNC 接入前统一 full。
+    // 失败也记录，排障时能直接看出停在哪一步。
+    const passId = startSyncPass({
+      accountId: this.account.id,
+      folderId: folder.id,
+      kind: folder.lastSyncedUid > 0 ? "delta" : "bootstrap",
+      mode: "full"
+    })
+    let added = 0
+    let fetched = 0
+    let passClosed = false
+    const closePass = (error?: string): void => {
+      if (passClosed) return
+      passClosed = true
+      finishSyncPass(passId, { added, fetched }, error)
+      setFolderScan(folder.id, "full", Date.now())
+      setFolderLastError(folder.id, error ?? null)
+    }
     try {
       const mailbox = client.mailbox
       if (!mailbox) return
@@ -1485,6 +1525,8 @@ export class SyncEngine {
         dropMessageCaches(messageIdsInFolder(folder.id, false))
         resetFolderAfterUidValidity(folder.id)
         resetBackfillUid(folder.id)
+        resetFolderSyncFacts(folder.id)
+        this.lastReconcileStatus.delete(folder.id)
         lastSyncedUid = 0
       }
 
@@ -1495,8 +1537,6 @@ export class SyncEngine {
       // 本轮要取的封数：首次同步是首屏窗口（limit），增量就是新增的 UID 段。
       // 再用服务端真实封数夹一次，避免窗口比整箱还大时进度一开始就虚高。
       const expected = highest >= from ? Math.min(highest - from + 1, Math.max(exists, 1)) : 0
-      let added = 0
-      let fetched = 0
       let maxUid = lastSyncedUid
       const bodyItems: { uid: number; structure?: MessageStructureObject }[] = []
 
@@ -1587,7 +1627,11 @@ export class SyncEngine {
         }
       }
       this.lastFolderSyncAt.set(folder.id, Date.now())
+    } catch (error) {
+      closePass(error instanceof Error ? error.message : String(error))
+      throw error
     } finally {
+      closePass()
       lock.release()
     }
   }
@@ -1599,7 +1643,10 @@ export class SyncEngine {
       for (const locator of locators) {
         // 归档邮件服务器上没有 UID，不需要推已读
         if (locator.archivedAt !== null) continue
-        this.pendingFlags.set(locator.folderId + ":" + String(locator.uid), read)
+        const key = locator.folderId + ":" + String(locator.uid)
+        this.pendingFlags.set(key, read)
+        // 先落库再联网：进程在 flush 之前退出，重启后仍会把这次已读推上去
+        upsertPendingFlag(this.account.id, locator.folderId, locator.uid, read)
       }
       // 全是本地归档邮件时不联网；本地已读态由 IPC 层直接写库
       if (!locators.some((locator) => locator.archivedAt === null)) return
@@ -1887,6 +1934,8 @@ export class SyncEngine {
       const folder = getFolder(folderId)
       if (!folder || !Number.isFinite(uid)) {
         this.pendingFlags.delete(key)
+        // 文件夹已删 / 脏 key：持久化队列里的残行一并清掉，避免每次启动都重试
+        if (Number.isFinite(uid)) deletePendingFlag(folderId, uid)
         continue
       }
       let group = groups.get(folderId)
@@ -1905,10 +1954,12 @@ export class SyncEngine {
           if (group.read.length > 0) {
             await client.messageFlagsAdd(group.read.join(","), ["\\Seen"], { uid: true })
             for (const uid of group.read) this.pendingFlags.delete(folderId + ":" + String(uid))
+            deletePendingFlags(folderId, group.read)
           }
           if (group.unread.length > 0) {
             await client.messageFlagsRemove(group.unread.join(","), ["\\Seen"], { uid: true })
             for (const uid of group.unread) this.pendingFlags.delete(folderId + ":" + String(uid))
+            deletePendingFlags(folderId, group.unread)
           }
         } finally {
           lock.release()
@@ -1929,6 +1980,13 @@ export class SyncEngine {
     if (reason === "timer" && Date.now() - this.lastReconcileStartedAt < 60_000) return
     this.lastReconcileStartedAt = Date.now()
     this.reconciling = true
+    const passId = startSyncPass({
+      accountId: this.account.id,
+      folderId: "",
+      kind: "reconcile",
+      mode: "full"
+    })
+    let passError: string | undefined
     try {
       // 先推本地待发的已读态，再拿 STATUS：否则刚推上去的已读会把快照立刻弄脏
       await this.flushFlags()
@@ -1992,14 +2050,20 @@ export class SyncEngine {
           markScanned: (folderIds) => {
             for (const folderId of folderIds) {
               const snapshot = this.folderStatus.get(folderId)
-              if (snapshot) this.lastReconcileStatus.set(folderId, snapshot)
+              if (snapshot) {
+                this.lastReconcileStatus.set(folderId, snapshot)
+                // 落库：下次启动据此判断「服务端没变就跳过深度扫描」
+                saveFolderServerSnapshot(folderId, snapshot)
+              }
             }
           }
         }
       )
     } catch (error) {
+      passError = error instanceof Error ? error.message : String(error)
       logger.error("[sync] reconcile failed", this.account.email, reason, String(error))
     } finally {
+      finishSyncPass(passId, { reason }, passError)
       this.reconciling = false
     }
   }

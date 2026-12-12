@@ -334,9 +334,10 @@ Manager (单例)
    - 服务端已删除的文件夹：先 `DELETE FROM message WHERE folder_id` 再删 folder
      （SQLite 级联删不触发 FTS 的 AFTER DELETE 触发器，会留残影）。
 3. 决定扫描目标（两段式）：
-   - 深度扫描：`reconcileRounds % DEEP_RECONCILE_EVERY(5) === 0`（启动第一轮必然是深度，
-     3min 定时器每 5 轮做一次，即约 15 分钟）。**手动同步不再强制深度扫描**：STATUS 没变化就
-     不拉 `1:*`（一个大箱子几万条 UID+FLAGS，慢链路上点一次同步要多等十几秒）；
+   - 深度扫描：`reconcileRounds % DEEP_RECONCILE_EVERY(5) === 0`。**进程启动不再强制深度扫描**：
+     `lastReconcileStatus` 从 v18 起落库（`folder.server_snapshot`），构造引擎时装回内存；
+     有持久化快照时 `reconcileRounds` 从 1 开始，首轮走浅对账；只有全新账户（没有任何快照）
+     才在首轮深度扫描。手动同步也不强制深度扫描：STATUS 没变化就不拉 `1:*`；
    - 否则只扫 STATUS 快照变化过的文件夹：
      新邮件改 `uidNext`，删除改 `MESSAGES`，手机端读信改 `UNSEEN`；
      拿不到快照时保守扫描。非收件箱的快照只在整树刷新时更新，最晚等一次整树刷新或深度扫描。
@@ -502,6 +503,12 @@ Manager (单例)
 | `folder.uid_next` | 上次同步看到的 uidNext |
 | `folder.last_synced_uid` | 增量起点（下一封从 +1 开始） |
 | `folder.backfill_uid` | 历史回溯游标（`null` 未开始 / `< 1` 到底） |
+| `folder.server_snapshot` | 上次**真正扫描成功**的 `messages:unseen:uidNext` 快照（v18）；重启后装回 `lastReconcileStatus`，服务端没变就跳过深度扫描 |
+| `folder.highest_modseq` | 上次成功同步的 HIGHESTMODSEQ（v18，TEXT 十进制）。P1 只落值，QRESYNC 读取在 P2 接入 |
+| `folder.sync_epoch` | UIDVALIDITY 重建次数（v18）；P3 用它隔离旧 UID 行 |
+| `folder.last_scan_kind/at` / `last_error` | 最近一次同步类型、时间与错误（v18），供面板与排障 |
+| `pending_flag` | 本地已读/未读待推送队列（v18）；`markRead` 先落库再联网，`flushFlags` 成功才删行 |
+| `sync_pass` | 每轮文件夹/对账同步的摘要（v18），每账户保留 300 条；只读诊断，不参与决策 |
 | `folder.total_count` | 通常是**本地**行数；整树刷新（`refreshFolders`）时会临时写入服务端 STATUS 封数，下一次计数更新恢复本地行数 |
 | `message` UNIQUE(folder_id, uid) | 重复同步只更新 flags/摘要，不覆盖正文 |
 | `message.body_text/body_html` | 同步时预下载；`idsNeedingBody` 判断是否缺 |
@@ -568,7 +575,8 @@ FTS5 的触发器挂在 `message` 的 INSERT/DELETE/UPDATE 上；删文件夹必
 
 ### 未做（按优先级）
 
-1. 启动第一轮仍是深度扫描（快照只在内存里）；可持久化快照省掉启动扫描。
+1. 增量仍以 `last_synced_uid` 水位 + STATUS 快照判断，未接 QRESYNC/CONDSTORE（P2）；
+   大邮箱的深度对账仍会枚举 `1:*`，只是启动与浅轮不再做。
 2. 多账户 / 首装流程还没有自动化验证；跨账户隔离目前靠代码审查。
 
 ## 20. 变更记录
@@ -627,3 +635,4 @@ FTS5 的触发器挂在 `message` 的 INSERT/DELETE/UPDATE 上；删文件夹必
 | 2026-12-07 | 摘要不再显示 CSS：`toSnippet()` 增加「纯文本里夹带样式」的清洗（条件注释、未闭合 `<style>`、`@media` 嵌套块、`选择器 { 声明 }`、裸露声明与注释），修公司/营销邮件列表摘要变成 `body { color: … }`；迁移 v17 把带花括号的摘要置空，由 `repairSnippets()` 本地重算，不重新联网 |
 | 2026-12-08 | 修附件「取消后重试失败」：取消标记从下载器级 Set 改为每次尝试的局部标志，`run()` 不再用上一次的标记拦截新任务；`cancel()` 同步把 job 从任务表摘掉（旧 job 的 `finally` 只在仍是当前任务时删除），重试立刻新建；同时避免旧流的 catch 在标记被清后误发 `error` 留下「失败」项 |
 | 2026-12-07 | 内存收敛：`repairSnippets()` 每批 500 → 50（仍是最多 1 万封，老数据首启不再把 500 封 HTML 正文同时读进内存）；下载管理器 `downloads` 只保留进行中任务，完成 / 失败 / 取消即移除（标题栏下载浮层已下线，`attachments:downloads` 不再返回手动历史） |
+| 2026-12-13 | 同步事实持久化（迁移 v18，P1）：`lastReconcileStatus` 落 `folder.server_snapshot`，启动有快照时首轮走浅对账、不再深度扫描；`pendingFlags` 落 `pending_flag`，`markRead` 先写库、`flushFlags` 成功才删，重启续推；新增 `sync_pass` 记录每轮文件夹/对账摘要（每账户保留 300 条）；`UIDVALIDITY` 变化时清 `highest_modseq`/快照并递增 `sync_epoch`；新增 `sync-state.ts` 与 13 例单测。QRESYNC/CONDSTORE 与 epoch 重建在 P2/P3 接入 |

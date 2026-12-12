@@ -26,6 +26,8 @@
 | `attachment` | 附件元数据 | 二进制不进库；`part` 记 BODYSTRUCTURE part 号；`local_path` 是用户保存后的副本 |
 | `credential` | 凭据密文 | 优先 `safeStorage`（Windows DPAPI）加密；加密不可用时降级为明文，并在 `scheme` 标 `plain` |
 | `setting` | key/value JSON | 替代 electron-store |
+| `pending_flag` | 待推送的已读/未读队列（迁移 v18） | 主键 `(folder_id, uid)`；重启后继续推送，不依赖内存 `Map` |
+| `sync_pass` | 每轮同步的只读摘要（迁移 v18） | 只做诊断；每账户保留最近 300 条，不影响邮件数据 |
 
 `message.raw_path` 是早期 `.eml` 落盘的预留列，当前没有读写方；保留是为了避免为删列重建表，
 新代码不要依赖它。
@@ -122,5 +124,6 @@
 | v15 | 修复 `folder.sort_order` 膨胀：旧 `upsertFolder` 每次刷新给自建文件夹叠加 50，长期同步后容器「其他文件夹」被顶到几千、拖拽排序后排到子文件夹后面。按账户把 `role IS NULL` 的文件夹重排成紧凑的 0..n-1 |
 | v16 | v15 的关联子查询 UPDATE 在 SQLite 里会边读边改同一张表，结果不确定（可能留下重复序号）。改为先用窗口函数算好排名写进临时表，再回写 `sort_order`：父级目录排最前，其余按原 `sort_order` / `path` 保持相对顺序 |
 | v17 | 无 schema 变更：把被 CSS 污染的摘要（发件平台把 `<style>` 内容拼进 `text/plain`，摘要变成 `body { color: … }`）置为 NULL；下一次同步的 `repairSnippets()` 用新版 `toSnippet()` 从 `body_text` / `body_html` 本地重算，不重新联网 |
+| v18 | 同步事实持久化：`folder.highest_modseq` / `sync_epoch` / `last_scan_kind` / `last_scan_at` / `last_full_scan_at` / `server_snapshot` / `caps_json` / `last_error`；`message.modseq` / `sync_epoch` 与两个索引；新表 `pending_flag`（待推送已读，重启续推）与 `sync_pass`（每轮同步摘要，保留最近 300 条）。只加列/表，旧库升级不丢数据；P1 只落事实，QRESYNC/epoch 的读取在 P2/P3 接入 |
 | — | 2026-11-29 | 无 schema 变更：`listMessages` / `searchMessages` 改用 `SUMMARY_COLUMNS` 只取摘要列，不再 `SELECT *` 读整段 `body_html`（切文件夹提速） |
 | — | 2026-12-04 | 无 schema 变更：`folderUsage`（邮箱管理）体积口径改为「邮件本体 + 附件」——`LEFT JOIN` 聚合每封邮件的 `attachment.size`（`size IS NOT NULL`）后与本体字节相加；本体口径不变（有缓存正文取 `body_html` / `body_text` 的 UTF-8 字节，无缓存按 `RFC822.SIZE − 附件` 估算） |

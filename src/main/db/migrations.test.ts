@@ -25,7 +25,16 @@ describe("迁移", () => {
         (row) => row.name
       )
     )
-    for (const name of ["account", "folder", "message", "attachment", "setting", "message_fts"]) {
+    for (const name of [
+      "account",
+      "folder",
+      "message",
+      "attachment",
+      "setting",
+      "message_fts",
+      "pending_flag",
+      "sync_pass"
+    ]) {
       expect(names.has(name)).toBe(true)
     }
     expect(names.has("message_fts_ai")).toBe(true)

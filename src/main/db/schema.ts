@@ -244,5 +244,49 @@ export const MIGRATIONS: string[] = [
   `
   UPDATE message SET snippet = NULL
   WHERE snippet LIKE '%{%' AND snippet LIKE '%:%';
+  `,
+  // v18：同步事实持久化。重启后不再深度扫描、待推送已读不再丢、每轮同步有据可查。
+  // 只加列/表，不改旧语义；关闭新同步路径时这些列会被忽略。
+  `
+  ALTER TABLE folder ADD COLUMN highest_modseq TEXT;
+  ALTER TABLE folder ADD COLUMN sync_epoch INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE folder ADD COLUMN last_scan_kind TEXT;
+  ALTER TABLE folder ADD COLUMN last_scan_at INTEGER;
+  ALTER TABLE folder ADD COLUMN last_full_scan_at INTEGER;
+  ALTER TABLE folder ADD COLUMN server_snapshot TEXT;
+  ALTER TABLE folder ADD COLUMN caps_json TEXT;
+  ALTER TABLE folder ADD COLUMN last_error TEXT;
+
+  ALTER TABLE message ADD COLUMN modseq TEXT;
+  ALTER TABLE message ADD COLUMN sync_epoch INTEGER NOT NULL DEFAULT 0;
+
+  CREATE INDEX idx_message_epoch ON message(folder_id, sync_epoch);
+  CREATE INDEX idx_message_claim ON message(folder_id, message_id);
+
+  CREATE TABLE pending_flag (
+    account_id TEXT NOT NULL,
+    folder_id TEXT NOT NULL REFERENCES folder(id) ON DELETE CASCADE,
+    uid INTEGER NOT NULL,
+    seen INTEGER NOT NULL,
+    base_modseq TEXT,
+    created_at INTEGER NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT,
+    PRIMARY KEY (folder_id, uid)
+  );
+  CREATE INDEX idx_pending_flag_account ON pending_flag(account_id);
+
+  CREATE TABLE sync_pass (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id TEXT NOT NULL,
+    folder_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    mode TEXT NOT NULL,
+    started_at INTEGER NOT NULL,
+    finished_at INTEGER,
+    result TEXT,
+    error TEXT
+  );
+  CREATE INDEX idx_sync_pass_account ON sync_pass(account_id, started_at DESC);
   `
 ]

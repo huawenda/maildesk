@@ -11,7 +11,7 @@ npx vitest run src/main/db/search.test.ts  # 只跑一个文件
 npm run typecheck                          # node + web 两侧
 ```
 
-## 2. 覆盖范围（15 个文件 / 93 例）
+## 2. 覆盖范围（16 个文件 / 106 例）
 
 | 文件 | 覆盖 |
 | --- | --- |
@@ -19,7 +19,8 @@ npm run typecheck                          # node + web 两侧
 | `src/main/sync/body-chunks.test.ts` | 正文按 50 封切块、大图单独成块、小图与文本合并 |
 | `src/main/sync/eml.test.ts` | 本地邮件重建 MIME：RFC2047 中文主题、头注入清理、single part / multipart 附件、base64 往返 |
 | `src/main/sync/attachment-tail.test.ts` | 附件「数据收完但流不结束」的收尾判定（大小误差 ≤4、字节超出/未知时不收尾） |
-| `src/main/db/migrations.test.ts` | `user_version` 与 `MIGRATIONS.length` 一致、FTS 触发器存在、事务回滚与提交 |
+| `src/main/db/migrations.test.ts` | `user_version` 与 `MIGRATIONS.length` 一致、核心表与 FTS 触发器/同步事实表存在、事务回滚与提交 |
+| `src/main/db/sync-state.test.ts` | 同步事实持久化：`pending_flag` 写入/覆盖/重启重载/单条与批量删除；`folder.server_snapshot` 存取；UIDVALIDITY 重置清 modseq/快照并递增 epoch；`sync_pass` 开始/结束、最近记录与每账户保留 300 条 |
 | `src/main/db/search.test.ts` | LIKE 的 `%` / `_` 按字面量、中文子串命中、收件人含 cc、时间倒序 |
 | `src/main/db/folder-usage.test.ts` | 邮箱管理统计：HTML 优先不重复计纯文本、UTF-8 字节、无正文按「整封 − 附件」估算、附件尺寸叠加（本体 + 附件）、只统计指定账户 |
 | `src/main/db/archive.test.ts` | 自动存档：候选筛选（已读 / 非星标 / 年龄 / 范围 / 已归档排除 / limit）、预览待下载附件、规则默认值与钳制、归档搬进本地收件箱、UIDVALIDITY 重置保留归档行、复制邮件生成新行 |
@@ -72,3 +73,4 @@ npm run typecheck                          # node + web 两侧
 | 2026-12-01 | 新增 `attachment-tail.test.ts`（收尾判定的安全边界），总数 10 个文件 / 67 例。 |
 | 2026-12-01 | 手测清单补「新邮件自动预取」：首次同步不触发、增量/对账触发、关闭开关后不下载。 |
 | 2026-12-01 | 新增 `attachment-status.test.ts`（三处入口共用的状态优先级），总数 11 个文件 / 70 例。 |
+| 2026-12-13 | 新增 `sync-state.test.ts`（同步事实持久化：pending_flag、server_snapshot、epoch、sync_pass 保留策略），总数 16 个文件 / 106 例。 |

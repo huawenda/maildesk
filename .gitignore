@@ -10,3 +10,7 @@ release/
 .DS_Store
 __pycache__/
 *.pyc
+
+# Tauri 构建产物（src-tauri 源码只在 experiment/tauri 分支）
+src-tauri/target/
+src-tauri/gen/

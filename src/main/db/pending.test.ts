@@ -4,7 +4,7 @@ import { join } from "node:path"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { all, closeDb, openDb, run } from "./index"
 import type { IncomingMessage } from "./messages"
-import { saveIncoming } from "./messages"
+import { moveMessageRow, saveIncoming, saveIncomingWithCarry, settlePendingMoves } from "./messages"
 import {
   bumpPendingMoves,
   countPendingMoves,
@@ -127,5 +127,77 @@ describe("pending_move", () => {
     })
     expect(countPendingMovesForAccount(ACCOUNT)).toBe(1)
     expect(countPendingMovesForAccount("another-account")).toBe(0)
+  })
+})
+
+describe("pending_move 目标箱认领", () => {
+  const reset = () => {
+    run("DELETE FROM pending_move")
+    run("DELETE FROM message")
+  }
+
+  const setupPending = (id: string, rfcMessageId: string) => {
+    saveIncoming(INBOX, [{ ...incoming(), id, messageId: rfcMessageId }])
+    run("UPDATE message SET body_text = ? WHERE id = ?", "本地正文", id)
+    moveMessageRow(id, ARCHIVE, -1)
+    upsertPendingMove({
+      messageId: id,
+      fromFolderId: INBOX,
+      toFolderId: ARCHIVE,
+      rfcMessageId,
+      oldUid: 10
+    })
+  }
+
+  it("增量先看到目标箱：插入前认领，复用原行且不产生重复", () => {
+    reset()
+    setupPending("pending-claim", "claim@example.com")
+
+    const added = saveIncomingWithCarry(ARCHIVE, [
+      { ...incoming(), uid: 100, messageId: "claim@example.com" }
+    ])
+    expect(added).toBe(0)
+
+    const rows = all<{ id: string; uid: number; body_text: string | null }>(
+      "SELECT id, uid, body_text FROM message WHERE folder_id = ?",
+      ARCHIVE
+    )
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ id: "pending-claim", uid: 100, body_text: "本地正文" })
+    expect(countPendingMoves()).toBe(0)
+  })
+
+  it("回填前已有重复行：保留 pending 行（正文/缓存），删掉先前插入的那行", () => {
+    reset()
+    setupPending("pending-rich", "dup@example.com")
+    // 模拟旧路径：增量已经按新邮件插入了一行
+    saveIncoming(ARCHIVE, [{ ...incoming(), id: "duplicate-row", uid: 200, messageId: "dup@example.com" }])
+
+    const added = saveIncomingWithCarry(ARCHIVE, [
+      { ...incoming(), uid: 200, messageId: "dup@example.com" }
+    ])
+    expect(added).toBe(0)
+
+    const rows = all<{ id: string; uid: number; body_text: string | null }>(
+      "SELECT id, uid, body_text FROM message WHERE folder_id = ?",
+      ARCHIVE
+    )
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ id: "pending-rich", uid: 200, body_text: "本地正文" })
+    expect(countPendingMoves()).toBe(0)
+  })
+
+  it("对账兜底：没有新条目到达时，settlePendingMoves 也能合并重复行", () => {
+    reset()
+    setupPending("pending-settle", "settle@example.com")
+    saveIncoming(ARCHIVE, [{ ...incoming(), id: "duplicate-settle", uid: 300, messageId: "settle@example.com" }])
+
+    expect(settlePendingMoves(ARCHIVE)).toBe(1)
+    const rows = all<{ id: string; uid: number }>("SELECT id, uid FROM message WHERE folder_id = ?", ARCHIVE)
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ id: "pending-settle", uid: 300 })
+    expect(countPendingMoves()).toBe(0)
+    // 没有重复可合并时不再动作
+    expect(settlePendingMoves(ARCHIVE)).toBe(0)
   })
 })

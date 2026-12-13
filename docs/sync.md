@@ -437,6 +437,13 @@ facts（持久化） + server（本次 SELECT） + caps（连接能力）
   对账在目标箱看到同一 Message-ID → 回填真实 UID；源箱还能看到 → 搬回源箱（移动实际失败）。
   pending 行不允许二次移动/移动进本地账户，等认领后再操作；永久删除只清本地与 pending 记录。
   - `pending_move` 行在 `folderUidIndex` 里是负数 UID，对账的 vanished 计算会跳过，避免被误删。
+  - **认领必须在插入前发生**：常规增量/回溯往往比对账先看到目标箱里的服务器副本，
+    `saveIncomingWithCarry` 会先按 RFC Message-ID 认领 `pending_move`（复用原行 id、正文、
+    附件缓存与本地已读态），再决定是否插入，避免「负数 pending 行 + 真实 UID 新行」两份。
+    若回填前已经有重复行占用该 UID，删掉那行、保留信息更全的 pending 行。
+  - **对账兜底**：`settlePendingMoves()` 只看本地库，在 `reconcileAccount` 计算目标文件夹后、
+    浅对账可能整轮跳过之前对所有启用文件夹跑一遍，用于修复旧窗口留下的重复行；命中时记
+    `[sync] pending move settled` 日志。
 - 删除：非永久 → 移到垃圾箱（已在垃圾箱的直接 purge）；永久 → `purgeByFolder`。
   - `purgeByFolder` 先整批 `STORE \Deleted + EXPUNGE`，再 `FETCH` 复查剩余 UID，
     逐封补删，只删确认消失的本地行，其余计入 `failed`
@@ -524,8 +531,8 @@ facts（持久化） + server（本次 SELECT） + caps（连接能力）
 ### 15.1 「同步状态」面板契约
 
 - `sync:overview` → `SyncOverview { generatedAt, accounts: AccountSyncSnapshot[] }`；
-  **只读内存 + 本地 SQLite，不发起任何 IMAP 请求**，打开面板不会打断同步。
-  渲染层只在面板打开时每 1s 轮询，关闭后零开销。
+  **只读内存 + 本地 SQLite，不发起任何 IMAP 请求**，打开页签不会打断同步。
+  同步状态是画布单例页签（不是对话框）：只有页签激活时每 1s 轮询，切走立即停止。
 - 每个 `FolderSyncSnapshot`：`localCount/unreadCount`（来自 `folder` 行）、`serverCount`
   （最近一次 STATUS 或 SELECT 的缓存，可能比真实值旧几秒）、`lastSyncedUid/uidNext/backfillUid`、
   `backfill`（正在补这箱时的 done/total）、`busy`（fetching/backfilling）、`lastSyncAt`（会话内）；
@@ -706,3 +713,5 @@ FTS5 的触发器挂在 `message` 的 INSERT/DELETE/UPDATE 上；删文件夹必
 | 2026-12-13 | 共库修复：Electron/Tauri 共用过 `%APPDATA%/maildesk/maildesk.db`，Tauri 已把 `user_version` 推到 19，Electron 的迁移循环会跳过 v18，启动报 `no such table: pending_flag`。`openDb` 增加 `ensureSyncFactsSchema()`，按列/表存在性幂等补 v18 结构并打印 `[db] schema ahead of this build`；随后把 `user_version` 对齐到本分支迁移数（Tauri 已改用独立目录 `%APPDATA%/maildesk-tauri`）。新增 `schema-ahead.test.ts`。长期需给两分支分开数据目录或统一迁移链，见 `docs/pitfalls.md` |
 | 2026-12-13 | 面板读持久化扫描事实：`sync:overview` 的 `FolderSyncSnapshot` 补 `syncMode/lastScanAt/lastError/highestModseq`，`AccountSyncSnapshot` 补 `pendingMoves`（按账户统计）与 `recentPasses`（最近 12 条 `sync_pass`，解析 `result` 的 `added/fetched`）。只读 SQLite，不新增 IMAP 请求；删除守卫的 `guard:*` 在文件夹状态列显示「已拦截删除」。新增 `folderSyncStates()` / `recentSyncPassSummaries()` / `countPendingMovesForAccount()` |
 | 2026-12-13 | 面板与引擎对齐：`toStoredMode()` 让 UIDVALIDITY 重建记成 `mode=reset`（此前执行器先置空 facts，规划器只给 bootstrap，重建被误记成全量）；`FolderSyncSnapshot` 增 `syncEpoch`；扫描成功只清非 `guard:*` 错误，守卫错误保留到下一次健康对账；启动时 `abandonIncompletePasses()` 把悬挂 pass 标成 `interrupted`；`recentSyncPassSummaries()` 优先保留非 noop、未知模式回 `null`；渲染层新增文件夹「模式」列、状态列优先显示活动、统计分两行、诊断 kind 中文化；守卫 Toast 每文件夹 10 分钟节流 |
+| 2026-12-13 | 修复 pending_move 重复行：增量/回溯可能比对账先看到目标箱副本，`saveIncomingWithCarry` 改为插入前按 RFC Message-ID 认领 pending（复用原行正文/附件/已读），已有重复 UID 行时保留 pending 行删除重复；`reconcileAccount` 在浅对账跳过早退前对所有启用文件夹跑 `settlePendingMoves()` 兜底，命中记 `[sync] pending move settled`。imapkit 回放实测暴露 |
+| 2026-12-13 | 同步状态从对话框改为画布单例页签：`sync:overview` 只在页签激活时每 1s 轮询，切走即停；入口仍是侧栏状态行 / 设置 / 标题栏状态键，但打开的是文档页签（`SYNC_TAB_ID`）。面板数据契约不变，布局改为 880px 版心、多账户分段切换、指标网格与可折叠事件 |

@@ -3,6 +3,7 @@ import { ipcError } from "@shared/errors"
 import type { Address, Attachment, FolderUsage, MessageDetail, MessageSummary, SearchOptions } from "@shared/types"
 import { all, get, run, transaction } from "./index"
 import { claimCarry, restoreCarry, stageFolderCarry } from "./carry"
+import { deletePendingMove, pendingMovesForTarget, type PendingMove } from "./pending"
 
 /** 同步层交给数据层的原始字段，id / folder_id 由这里补齐。 */
 export interface IncomingMessage {
@@ -289,15 +290,100 @@ export function saveIncoming(folderId: string, items: IncomingMessage[]): number
 }
 
 /**
- * 同步写入口：先按 RFC Message-ID 认领 UIDVALIDITY carry（复用旧 id/已读星标），
- * 落库后再恢复正文与附件元数据。没有 carry 时与 `saveIncoming` 等价。
+ * 同步写入口：先认领无 UIDPLUS 移动留下的 pending 行，再按 RFC Message-ID 认领
+ * UIDVALIDITY carry（复用旧 id/已读星标），落库后恢复正文与附件元数据。
+ *
+ * pending 必须在插入前认领：增量同步/回溯往往比对账先看到目标箱里的服务器副本，
+ * 直接插入会留下「负数 UID 的 pending 行 + 真实 UID 的新行」两份。
  */
 export function saveIncomingWithCarry(folderId: string, items: IncomingMessage[]): number {
   if (items.length === 0) return 0
-  const claimed = claimCarry(folderId, items)
-  const added = saveIncoming(folderId, items)
+  const fresh = claimPendingMoves(folderId, items)
+  const claimed = claimCarry(folderId, fresh)
+  const added = saveIncoming(folderId, fresh)
   if (claimed.length > 0) restoreCarry(folderId, claimed)
   return added
+}
+
+/** 插入前按 RFC Message-ID 认领 pending_move；返回还需要真正插入的条目。 */
+function claimPendingMoves(folderId: string, items: IncomingMessage[]): IncomingMessage[] {
+  const pending = pendingMovesForTarget(folderId).filter((row) => row.rfcMessageId)
+  if (pending.length === 0) return items
+  const byMessageId = new Map(pending.map((row) => [row.rfcMessageId as string, row]))
+  const rest: IncomingMessage[] = []
+  for (const item of items) {
+    const move = item.messageId ? byMessageId.get(item.messageId) : undefined
+    if (!move) {
+      rest.push(item)
+      continue
+    }
+    byMessageId.delete(item.messageId as string)
+    try {
+      adoptPendingMove(move, folderId, item.uid)
+    } catch {
+      // 回填失败（例如并发改了行）：退回按新邮件插入，pending 留给下一轮对账
+      rest.push(item)
+    }
+  }
+  return rest
+}
+
+/**
+ * 把 pending 行回填成目标箱里的真实 UID。
+ * 如果回填前已经有一行占着这个 UID（旧版本先插入过），删掉那一行——
+ * pending 行带着正文/附件缓存与已读态，信息更全。
+ */
+function adoptPendingMove(move: PendingMove, folderId: string, uid: number): void {
+  transaction(() => {
+    const clash = get<{ id: string }>(
+      "SELECT id FROM message WHERE folder_id = ? AND uid = ? AND id <> ?",
+      folderId,
+      uid,
+      move.messageId
+    )
+    if (clash) run("DELETE FROM message WHERE id = ?", clash.id)
+    run("UPDATE message SET folder_id = ?, uid = ? WHERE id = ?", folderId, uid, move.messageId)
+    deletePendingMove(move.messageId)
+  })
+}
+
+/**
+ * 对账兜底：目标箱里已经存在同一 RFC Message-ID 的真实 UID 行时，直接认领 pending。
+ * 用于修复「增量先插入、对账还没认领」的窗口，以及旧版本留下的重复行。
+ */
+export function settlePendingMoves(folderId: string): number {
+  const pending = pendingMovesForTarget(folderId).filter((row) => row.rfcMessageId)
+  let settled = 0
+  for (const move of pending) {
+    const own = get<{ uid: number }>("SELECT uid FROM message WHERE id = ?", move.messageId)
+    if (!own) {
+      // 消息行已经不在了（永久删除/重置），等待认领的记录没有意义
+      deletePendingMove(move.messageId)
+      continue
+    }
+    if (own.uid >= 1) {
+      // 行已经拿到真实 UID（其它路径回填过），只清记录
+      deletePendingMove(move.messageId)
+      settled += 1
+      continue
+    }
+    const clash = get<{ id: string; uid: number }>(
+      `SELECT id, uid FROM message
+       WHERE folder_id = ? AND message_id = ? AND uid >= 1 AND id <> ?
+       LIMIT 1`,
+      folderId,
+      move.rfcMessageId,
+      move.messageId
+    )
+    if (!clash) continue
+    try {
+      adoptPendingMove(move, folderId, clash.uid)
+      settled += 1
+    } catch {
+      // 留给下一轮对账
+    }
+  }
+  return settled
 }
 
 /** 对账用：把文件夹里所有已落库邮件的 UID 索引出来，key 是 UID。 */

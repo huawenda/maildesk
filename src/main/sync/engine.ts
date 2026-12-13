@@ -50,6 +50,7 @@ import {
   messageIdsInFolder,
   oldestUid,
   saveIncomingWithCarry,
+  settlePendingMoves,
   setSnippet
 } from "../db/messages"
 import type { IncomingMessage } from "../db/messages"
@@ -2289,6 +2290,12 @@ export class SyncEngine {
       const folders = listFolders(this.account.id).filter(
         (folder) => folder.enabled && folder.uidValidity !== null
       )
+      // pending_move 的合并只看本地库：浅对账可能整轮跳过（STATUS 没变），
+      // 不能把修复逻辑留到 reconcileFolders 里，否则重复行会一直挂着。
+      for (const folder of folders) {
+        const settled = settlePendingMoves(folder.id)
+        if (settled > 0) logger.info("[sync] pending move settled", this.account.email, folder.path, settled)
+      }
       const targets = folders.filter((folder) => {
         if (deep) return true
         const current = this.folderStatus.get(folder.id)

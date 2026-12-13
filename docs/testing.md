@@ -11,7 +11,7 @@ npx vitest run src/main/db/search.test.ts  # 只跑一个文件
 npm run typecheck                          # node + web 两侧
 ```
 
-## 2. 覆盖范围（23 个文件 / 153 例）
+## 2. 覆盖范围（24 个文件 / 161 例）
 
 | 文件 | 覆盖 |
 | --- | --- |
@@ -24,8 +24,9 @@ npm run typecheck                          # node + web 两侧
 | `src/main/db/schema-ahead.test.ts` | `user_version` 领先于本分支（Electron/Tauri 曾共库）时 `ensureSyncFactsSchema` 仍补上 v18 列/表，并把版本对齐到本分支迁移数；重复打开幂等 |
 | `src/main/db/carry.test.ts` | UIDVALIDITY carry：重置前复制正文/已读/星标/附件元数据，按 RFC Message-ID 认领并复用旧 id；无 Message-ID 不进入 carry；clear/prune |
 | `src/main/sync/guards.test.ts` | 删除守卫：扫描不完整/空列表/缺失过半拒绝，小文件夹放行，正好一半放行 |
-| `src/main/db/pending.test.ts` | 无 UIDPLUS 移动：pending 写入/去重覆盖、按源/目标查询、attempts、删除邮件级联、按账户统计 |
+| `src/main/db/pending.test.ts` | 无 UIDPLUS 移动：pending 写入/去重覆盖、按源/目标查询、attempts、删除邮件级联、按账户统计；目标箱插入前认领、重复行合并、`settlePendingMoves` 对账兜底 |
 | `src/main/db/resume.test.ts` | 故障注入（数据库层）：FETCH 中途断流只保留已 flush 批次、落库后游标前崩溃重放幂等、批量事务失败整批回滚、UIDVALIDITY carry 跨重启与重复重置、pending_move 跨重启及级联 |
+| `src/main/sync/imapkit.test.ts` | IMAP 协议契约（imapkit 进程内假服务器）：QRESYNC 基线 SELECT 的 flags / VANISHED (EARLIER)、UIDVALIDITY 重置的 BYE 与新 UID 体系、MOVE 有无 UIDPLUS 的 uidMap、服务器断开后的 usable、无 CONDSTORE 能力时的降级 |
 | `src/main/sync/plan.test.ts` | 纯决策：UIDVALIDITY 重置、首屏窗口、空箱、QRESYNC/CONDSTORE/full 选择、无新邮件 noop、只有 modseq 变化、无基线、NOMODSEQ、63 位 modseq 字符串比较；`toStoredMode` 的存储口径与「已重建时必须记 reset」 |
 | `src/main/db/search.test.ts` | LIKE 的 `%` / `_` 按字面量、中文子串命中、收件人含 cc、时间倒序 |
 | `src/main/db/folder-usage.test.ts` | 邮箱管理统计：HTML 优先不重复计纯文本、UTF-8 字节、无正文按「整封 − 附件」估算、附件尺寸叠加（本体 + 附件）、只统计指定账户 |
@@ -63,6 +64,36 @@ npm run typecheck                          # node + web 两侧
 
 手测前先看 `docs/pitfalls.md` 对应关键词，避免重复踩坑。
 
+### 4.1 IMAP 协议回放（imapkit）
+
+`imapkit`（devDependency，MIT，进程内假 IMAP，Node ≥22）用来在没有真实邮箱时验证协议契约。
+
+**自动测试**：`src/main/sync/imapkit.test.ts`（5 例，随机端口，随 `npm test` 跑）。它不启动 Electron，只驱动真实 `imapflow`：
+- QRESYNC 基线 `SELECT` 真的会发 `flags` 与 `VANISHED (EARLIER)`；
+- `resetUidValidity` 让已选会话收到 `BYE`，新会话看到新 UID 体系且邮件保留；
+- 有/无 `UIDPLUS` 时 `messageMove()` 的 `uidMap` 是否存在（引擎据此决定走 COPYUID 还是 `pending_move`）；
+- 服务器断开后 `client.usable === false`，新连接可继续；
+- 没有 CONDSTORE/QRESYNC 的服务器上 `highestModseq` 为空、能力不虚报。
+
+**手动回放**（验证界面与完整同步链路）：
+
+```bash
+npm run imapkit          # IMAP 127.0.0.1:1143（不加密）+ 控制 API http://127.0.0.1:8143
+npm run imapkit:ctl -- sessions
+npm run imapkit:ctl -- add INBOX "新邮件"
+npm run imapkit:ctl -- flag 1 seen
+npm run imapkit:ctl -- move 2 Archive
+npm run imapkit:ctl -- expunge 3
+npm run imapkit:ctl -- reset-uid INBOX
+npm run imapkit:ctl -- kill all
+```
+
+在 MailDesk 里添加账户：宿主 `127.0.0.1`、端口 `1143`、加密「不加密」、用户名 `testuser`、密码 `testpass`。默认插件 `ENABLE,CONDSTORE,QRESYNC,IDLE,MOVE`（**不含 UIDPLUS**，用来走 `pending_move`）；要验证 COPYUID 路径用 `IMAPKIT_PLUGINS=ENABLE,CONDSTORE,QRESYNC,IDLE,MOVE,UIDPLUS npm run imapkit`。数据只在内存里，重启即清空。
+
+建议手测顺序：① 收件箱出现种子邮件、面板显示 `QRESYNC`；② `ctl add/flag/expunge` 后列表与已读数跟着变；③ `reset-uid` 后看面板「UID 重建」，已读与附件缓存不丢；④ 在界面移动一封邮件，账户行出现「待认领移动」，对账后归零；⑤ `kill all` 后自动重连并补齐。
+
+**边界**：imapkit 是严格 RFC 服务器，不是 provider 模拟器。QQ 幽灵 UID、iCloud 假 QRESYNC、163 限流这类怪癖仍需真实账户；删除守卫的「服务器返回空列表」也靠单测与真实事故复现，不用 imapkit 手测。
+
 ## 5. 新增一个测试
 
 1. 判断目标是不是纯函数；混了 electron / DOM 布局就先拆；
@@ -91,3 +122,5 @@ npm run typecheck                          # node + web 两侧
 | 2026-12-13 | 新增 `resume.test.ts`（断流 / 事务回滚 / 跨重启的同步落库契约），总数 23 个文件 / 144 例。 |
 | 2026-12-13 | `sync-state.test.ts` 补面板摘要（`folderSyncStates`、`recentSyncPassSummaries`），`pending.test.ts` 补按账户统计，总数 23 个文件 / 148 例。 |
 | 2026-12-13 | `plan.test.ts` 补 `toStoredMode`（重建记 reset），`sync-state.test.ts` 补守卫错误清理、悬挂 pass 中断、非 noop 优先，总数 23 个文件 / 153 例。 |
+| 2026-12-13 | 引入 `imapkit` 协议回放：新增 `imapkit.test.ts`（5 例）与 `scripts/imapkit-server.mjs` / `imapkit-ctl.mjs` 手动环境，总数 24 个文件 / 158 例。 |
+| 2026-12-13 | `pending.test.ts` 补目标箱认领（插入前认领、重复行合并、`settlePendingMoves`），总数 24 个文件 / 161 例。 |

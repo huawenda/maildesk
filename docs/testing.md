@@ -11,7 +11,7 @@ npx vitest run src/main/db/search.test.ts  # 只跑一个文件
 npm run typecheck                          # node + web 两侧
 ```
 
-## 2. 覆盖范围（17 个文件 / 119 例）
+## 2. 覆盖范围（18 个文件 / 121 例）
 
 | 文件 | 覆盖 |
 | --- | --- |
@@ -21,6 +21,7 @@ npm run typecheck                          # node + web 两侧
 | `src/main/sync/attachment-tail.test.ts` | 附件「数据收完但流不结束」的收尾判定（大小误差 ≤4、字节超出/未知时不收尾） |
 | `src/main/db/migrations.test.ts` | `user_version` 与 `MIGRATIONS.length` 一致、核心表与 FTS 触发器/同步事实表存在、事务回滚与提交 |
 | `src/main/db/sync-state.test.ts` | 同步事实持久化：`pending_flag` 写入/覆盖/重启重载/单条与批量删除；`folder.server_snapshot` 存取；UIDVALIDITY 重置清 modseq/快照并递增 epoch；`sync_pass` 开始/结束、最近记录与每账户保留 300 条；按 UID 的 flags 对齐与 VANISHED 删除（未知 UID、归档行保护） |
+| `src/main/db/schema-ahead.test.ts` | `user_version` 领先于本分支（Electron/Tauri 曾共库）时 `ensureSyncFactsSchema` 仍补上 v18 列/表，并把版本对齐到本分支迁移数；重复打开幂等 |
 | `src/main/sync/plan.test.ts` | 纯决策：UIDVALIDITY 重置、首屏窗口、空箱、QRESYNC/CONDSTORE/full 选择、无新邮件 noop、只有 modseq 变化、无基线、NOMODSEQ、63 位 modseq 字符串比较 |
 | `src/main/db/search.test.ts` | LIKE 的 `%` / `_` 按字面量、中文子串命中、收件人含 cc、时间倒序 |
 | `src/main/db/folder-usage.test.ts` | 邮箱管理统计：HTML 优先不重复计纯文本、UTF-8 字节、无正文按「整封 − 附件」估算、附件尺寸叠加（本体 + 附件）、只统计指定账户 |
@@ -77,3 +78,4 @@ npm run typecheck                          # node + web 两侧
 | 2026-12-13 | 新增 `sync-state.test.ts`（同步事实持久化：pending_flag、server_snapshot、epoch、sync_pass 保留策略），总数 16 个文件 / 106 例。 |
 | 2026-12-13 | 新增 `plan.test.ts`（纯决策：QRESYNC/CONDSTORE/full 回退、noop、modseq 精度），总数 17 个文件 / 117 例。 |
 | 2026-12-13 | `sync-state.test.ts` 补按 UID 的 flags 对齐与 VANISHED 删除（未知 UID、归档行保护），总数 17 个文件 / 119 例。 |
+| 2026-12-13 | 新增 `schema-ahead.test.ts`（共库导致 `user_version` 领先时补 v18 结构），总数 18 个文件 / 121 例。 |

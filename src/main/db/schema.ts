@@ -1,3 +1,76 @@
+import type { DatabaseSync } from "node:sqlite"
+
+/**
+ * 同步事实（v18）的列与表。抽成常量是为了让「迁移」和「修复」共用同一份定义：
+ * Electron 与 Tauri 分支共用过 %APPDATA%/maildesk/maildesk.db，Tauri 已把 user_version
+ * 推到 19，Electron 的迁移循环会直接跳过 v18。`ensureSyncFactsSchema` 按列/表存在性补一次，
+ * 保证两边共库时 Electron 也能正常启动。
+ */
+const SYNC_FACTS_COLUMNS: [table: string, column: string, decl: string][] = [
+  ["folder", "highest_modseq", "TEXT"],
+  ["folder", "sync_epoch", "INTEGER NOT NULL DEFAULT 0"],
+  ["folder", "last_scan_kind", "TEXT"],
+  ["folder", "last_scan_at", "INTEGER"],
+  ["folder", "last_full_scan_at", "INTEGER"],
+  ["folder", "server_snapshot", "TEXT"],
+  ["folder", "caps_json", "TEXT"],
+  ["folder", "last_error", "TEXT"],
+  ["message", "modseq", "TEXT"],
+  ["message", "sync_epoch", "INTEGER NOT NULL DEFAULT 0"]
+]
+
+const SYNC_FACTS_TABLES = `
+  CREATE INDEX IF NOT EXISTS idx_message_epoch ON message(folder_id, sync_epoch);
+  CREATE INDEX IF NOT EXISTS idx_message_claim ON message(folder_id, message_id);
+
+  CREATE TABLE IF NOT EXISTS pending_flag (
+    account_id TEXT NOT NULL,
+    folder_id TEXT NOT NULL REFERENCES folder(id) ON DELETE CASCADE,
+    uid INTEGER NOT NULL,
+    seen INTEGER NOT NULL,
+    base_modseq TEXT,
+    created_at INTEGER NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT,
+    PRIMARY KEY (folder_id, uid)
+  );
+  CREATE INDEX IF NOT EXISTS idx_pending_flag_account ON pending_flag(account_id);
+
+  CREATE TABLE IF NOT EXISTS sync_pass (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id TEXT NOT NULL,
+    folder_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    mode TEXT NOT NULL,
+    started_at INTEGER NOT NULL,
+    finished_at INTEGER,
+    result TEXT,
+    error TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_sync_pass_account ON sync_pass(account_id, started_at DESC);
+`
+
+const SYNC_FACTS_MIGRATION = [
+  ...SYNC_FACTS_COLUMNS.map(
+    ([table, column, decl]) => `ALTER TABLE ${table} ADD COLUMN ${column} ${decl};`
+  ),
+  SYNC_FACTS_TABLES
+].join("\n")
+
+/**
+ * 幂等的同步事实补丁：只补缺失的列/表，不碰 user_version。
+ * 共库导致版本号领先时，靠它把 v18 的结构补上。
+ */
+export function ensureSyncFactsSchema(db: DatabaseSync): void {
+  for (const [table, column, decl] of SYNC_FACTS_COLUMNS) {
+    const columns = db.prepare(`PRAGMA table_info(${table})`).all() as { name?: string }[]
+    if (!columns.some((row) => row.name === column)) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${decl}`)
+    }
+  }
+  db.exec(SYNC_FACTS_TABLES)
+}
+
 /**
  * 迁移列表，索引即 user_version。只追加，不改历史项：
  * 已发布版本的 schema 变更必须新增一条，旧库靠 PRAGMA user_version 依次升级。
@@ -247,46 +320,6 @@ export const MIGRATIONS: string[] = [
   `,
   // v18：同步事实持久化。重启后不再深度扫描、待推送已读不再丢、每轮同步有据可查。
   // 只加列/表，不改旧语义；关闭新同步路径时这些列会被忽略。
-  `
-  ALTER TABLE folder ADD COLUMN highest_modseq TEXT;
-  ALTER TABLE folder ADD COLUMN sync_epoch INTEGER NOT NULL DEFAULT 0;
-  ALTER TABLE folder ADD COLUMN last_scan_kind TEXT;
-  ALTER TABLE folder ADD COLUMN last_scan_at INTEGER;
-  ALTER TABLE folder ADD COLUMN last_full_scan_at INTEGER;
-  ALTER TABLE folder ADD COLUMN server_snapshot TEXT;
-  ALTER TABLE folder ADD COLUMN caps_json TEXT;
-  ALTER TABLE folder ADD COLUMN last_error TEXT;
-
-  ALTER TABLE message ADD COLUMN modseq TEXT;
-  ALTER TABLE message ADD COLUMN sync_epoch INTEGER NOT NULL DEFAULT 0;
-
-  CREATE INDEX idx_message_epoch ON message(folder_id, sync_epoch);
-  CREATE INDEX idx_message_claim ON message(folder_id, message_id);
-
-  CREATE TABLE pending_flag (
-    account_id TEXT NOT NULL,
-    folder_id TEXT NOT NULL REFERENCES folder(id) ON DELETE CASCADE,
-    uid INTEGER NOT NULL,
-    seen INTEGER NOT NULL,
-    base_modseq TEXT,
-    created_at INTEGER NOT NULL,
-    attempts INTEGER NOT NULL DEFAULT 0,
-    last_error TEXT,
-    PRIMARY KEY (folder_id, uid)
-  );
-  CREATE INDEX idx_pending_flag_account ON pending_flag(account_id);
-
-  CREATE TABLE sync_pass (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    account_id TEXT NOT NULL,
-    folder_id TEXT NOT NULL,
-    kind TEXT NOT NULL,
-    mode TEXT NOT NULL,
-    started_at INTEGER NOT NULL,
-    finished_at INTEGER,
-    result TEXT,
-    error TEXT
-  );
-  CREATE INDEX idx_sync_pass_account ON sync_pass(account_id, started_at DESC);
-  `
+  // 列/表定义抽在 SYNC_FACTS_*，供 ensureSyncFactsSchema 在「共库导致版本领先」时补一次。
+  SYNC_FACTS_MIGRATION
 ]

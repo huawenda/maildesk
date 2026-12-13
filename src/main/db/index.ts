@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs"
 import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
-import { MIGRATIONS } from "./schema"
+import { MIGRATIONS, ensureSyncFactsSchema } from "./schema"
 
 let db: DatabaseSync | null = null
 
@@ -12,6 +12,9 @@ export function openDb(dir: string): DatabaseSync {
   instance.exec("PRAGMA foreign_keys = ON")
   instance.exec("PRAGMA busy_timeout = 5000")
   migrate(instance)
+  // 共库（Electron/Tauri）时 user_version 可能领先于本分支的迁移数，循环会跳过 v18；
+  // 按列/表存在性补一次，幂等，不推进 user_version。
+  ensureSyncFactsSchema(instance)
   db = instance
   return instance
 }
@@ -29,6 +32,16 @@ export function closeDb(): void {
 function migrate(instance: DatabaseSync): void {
   const row = instance.prepare("PRAGMA user_version").get() as { user_version?: number } | undefined
   let version = Number(row?.user_version ?? 0)
+  if (version > MIGRATIONS.length) {
+    // Electron/Tauri 曾共库：Tauri 把版本推到 19，本分支只有 18 条。两边现已隔离，
+    // 把版本对齐到本分支最新，否则以后每次新增迁移都会被 while 循环跳过。
+    // Tauri 的 v18/v19 结构（FTS 触发器 / trigram）留在库里，不影响 Electron 使用。
+    console.warn(
+      `[db] schema ahead of this build: user_version=${version}, migrations=${MIGRATIONS.length}; 对齐到本分支版本`
+    )
+    instance.exec(`PRAGMA user_version = ${MIGRATIONS.length}`)
+    version = MIGRATIONS.length
+  }
   while (version < MIGRATIONS.length) {
     instance.exec("BEGIN")
     try {

@@ -90,6 +90,11 @@
   写这类迁移时要说明「清什么、为什么、代价多大」。
 - 改完 schema 至少跑 `npm test`（`migrations.test.ts` 会比对 `user_version` 与 `MIGRATIONS.length`，
   并检查 FTS 触发器存在），再跑 `npm run typecheck`。
+- **`user_version` 领先于本分支时**（Electron/Tauri 曾共库，Tauri 到 19、Electron 到 18）：
+  `openDb` 会打印 `[db] schema ahead of this build`，用 `ensureSyncFactsSchema()` 按列/表存在性补 v18，
+  然后把 `user_version` **对齐到本分支迁移数**（否则以后每次新增迁移都会被跳过）。
+  这个对齐只在 Tauri 已改用独立目录（`%APPDATA%\maildesk-tauri`）后成立；
+  如果两边还在共库，不要对齐/改小版本，否则 Tauri 会重跑它的 v18/v19。长期做法仍是分开数据目录或统一迁移链。
 
 ## 7. 删除与级联
 
@@ -124,6 +129,6 @@
 | v15 | 修复 `folder.sort_order` 膨胀：旧 `upsertFolder` 每次刷新给自建文件夹叠加 50，长期同步后容器「其他文件夹」被顶到几千、拖拽排序后排到子文件夹后面。按账户把 `role IS NULL` 的文件夹重排成紧凑的 0..n-1 |
 | v16 | v15 的关联子查询 UPDATE 在 SQLite 里会边读边改同一张表，结果不确定（可能留下重复序号）。改为先用窗口函数算好排名写进临时表，再回写 `sort_order`：父级目录排最前，其余按原 `sort_order` / `path` 保持相对顺序 |
 | v17 | 无 schema 变更：把被 CSS 污染的摘要（发件平台把 `<style>` 内容拼进 `text/plain`，摘要变成 `body { color: … }`）置为 NULL；下一次同步的 `repairSnippets()` 用新版 `toSnippet()` 从 `body_text` / `body_html` 本地重算，不重新联网 |
-| v18 | 同步事实持久化：`folder.highest_modseq` / `sync_epoch` / `last_scan_kind` / `last_scan_at` / `last_full_scan_at` / `server_snapshot` / `caps_json` / `last_error`；`message.modseq` / `sync_epoch` 与两个索引；新表 `pending_flag`（待推送已读，重启续推）与 `sync_pass`（每轮同步摘要，保留最近 300 条）。只加列/表，旧库升级不丢数据；P1 只落事实，QRESYNC/epoch 的读取在 P2/P3 接入 |
+| v18 | 同步事实持久化：`folder.highest_modseq` / `sync_epoch` / `last_scan_kind` / `last_scan_at` / `last_full_scan_at` / `server_snapshot` / `caps_json` / `last_error`；`message.modseq` / `sync_epoch` 与两个索引；新表 `pending_flag`（待推送已读，重启续推）与 `sync_pass`（每轮同步摘要，保留最近 300 条）。只加列/表，旧库升级不丢数据；P1 只落事实，QRESYNC/epoch 的读取在 P2/P3 接入。列/表定义抽在 `SYNC_FACTS_*`，`ensureSyncFactsSchema()` 在 `user_version` 领先（Electron/Tauri 曾共库）时按存在性补一次；随后把版本对齐到本分支迁移数 |
 | — | 2026-11-29 | 无 schema 变更：`listMessages` / `searchMessages` 改用 `SUMMARY_COLUMNS` 只取摘要列，不再 `SELECT *` 读整段 `body_html`（切文件夹提速） |
 | — | 2026-12-04 | 无 schema 变更：`folderUsage`（邮箱管理）体积口径改为「邮件本体 + 附件」——`LEFT JOIN` 聚合每封邮件的 `attachment.size`（`size IS NOT NULL`）后与本体字节相加；本体口径不变（有缓存正文取 `body_html` / `body_text` 的 UTF-8 字节，无缓存按 `RFC822.SIZE − 附件` 估算） |

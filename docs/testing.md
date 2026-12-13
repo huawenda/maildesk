@@ -11,7 +11,7 @@ npx vitest run src/main/db/search.test.ts  # 只跑一个文件
 npm run typecheck                          # node + web 两侧
 ```
 
-## 2. 覆盖范围（22 个文件 / 139 例）
+## 2. 覆盖范围（23 个文件 / 148 例）
 
 | 文件 | 覆盖 |
 | --- | --- |
@@ -20,11 +20,12 @@ npm run typecheck                          # node + web 两侧
 | `src/main/sync/eml.test.ts` | 本地邮件重建 MIME：RFC2047 中文主题、头注入清理、single part / multipart 附件、base64 往返 |
 | `src/main/sync/attachment-tail.test.ts` | 附件「数据收完但流不结束」的收尾判定（大小误差 ≤4、字节超出/未知时不收尾） |
 | `src/main/db/migrations.test.ts` | `user_version` 与 `MIGRATIONS.length` 一致、核心表与 FTS 触发器/同步事实表存在、事务回滚与提交 |
-| `src/main/db/sync-state.test.ts` | 同步事实持久化：`pending_flag` 写入/覆盖/重启重载/单条与批量删除；`folder.server_snapshot` 存取；UIDVALIDITY 重置清 modseq/快照并递增 epoch；`sync_pass` 开始/结束、最近记录与每账户保留 300 条；按 UID 的 flags 对齐与 VANISHED 删除（未知 UID、归档行保护） |
+| `src/main/db/sync-state.test.ts` | 同步事实持久化：`pending_flag` 写入/覆盖/重启重载/单条与批量删除；`folder.server_snapshot` 存取；UIDVALIDITY 重置清 modseq/快照并递增 epoch；`sync_pass` 开始/结束、最近记录与每账户保留 300 条；按 UID 的 flags 对齐与 VANISHED 删除（未知 UID、归档行保护）；面板口径的 `folderSyncStates` 与 `recentSyncPassSummaries`（未知模式、对账轮、损坏 JSON） |
 | `src/main/db/schema-ahead.test.ts` | `user_version` 领先于本分支（Electron/Tauri 曾共库）时 `ensureSyncFactsSchema` 仍补上 v18 列/表，并把版本对齐到本分支迁移数；重复打开幂等 |
 | `src/main/db/carry.test.ts` | UIDVALIDITY carry：重置前复制正文/已读/星标/附件元数据，按 RFC Message-ID 认领并复用旧 id；无 Message-ID 不进入 carry；clear/prune |
 | `src/main/sync/guards.test.ts` | 删除守卫：扫描不完整/空列表/缺失过半拒绝，小文件夹放行，正好一半放行 |
-| `src/main/db/pending.test.ts` | 无 UIDPLUS 移动：pending 写入/去重覆盖、按源/目标查询、attempts、删除邮件级联 |
+| `src/main/db/pending.test.ts` | 无 UIDPLUS 移动：pending 写入/去重覆盖、按源/目标查询、attempts、删除邮件级联、按账户统计 |
+| `src/main/db/resume.test.ts` | 故障注入（数据库层）：FETCH 中途断流只保留已 flush 批次、落库后游标前崩溃重放幂等、批量事务失败整批回滚、UIDVALIDITY carry 跨重启与重复重置、pending_move 跨重启及级联 |
 | `src/main/sync/plan.test.ts` | 纯决策：UIDVALIDITY 重置、首屏窗口、空箱、QRESYNC/CONDSTORE/full 选择、无新邮件 noop、只有 modseq 变化、无基线、NOMODSEQ、63 位 modseq 字符串比较 |
 | `src/main/db/search.test.ts` | LIKE 的 `%` / `_` 按字面量、中文子串命中、收件人含 cc、时间倒序 |
 | `src/main/db/folder-usage.test.ts` | 邮箱管理统计：HTML 优先不重复计纯文本、UTF-8 字节、无正文按「整封 − 附件」估算、附件尺寸叠加（本体 + 附件）、只统计指定账户 |
@@ -87,3 +88,5 @@ npm run typecheck                          # node + web 两侧
 | 2026-12-13 | `hotkeys.test.ts` 补 `layerShouldBlock`（菜单打开时只放行 Ctrl+K/R/,；模态层全部拦下），总数 19 个文件 / 128 例。 |
 | 2026-12-13 | 新增 `carry.test.ts`（UIDVALIDITY 重建认领）与 `guards.test.ts`（删除守卫），总数 21 个文件 / 136 例。 |
 | 2026-12-13 | 新增 `pending.test.ts`（无 UIDPLUS 移动的 pending 记录），总数 22 个文件 / 139 例。 |
+| 2026-12-13 | 新增 `resume.test.ts`（断流 / 事务回滚 / 跨重启的同步落库契约），总数 23 个文件 / 144 例。 |
+| 2026-12-13 | `sync-state.test.ts` 补面板摘要（`folderSyncStates`、`recentSyncPassSummaries`），`pending.test.ts` 补按账户统计，总数 23 个文件 / 148 例。 |

@@ -94,6 +94,19 @@ export function countPendingMoves(): number {
   return Number(row?.c ?? 0)
 }
 
+/** 「同步状态」面板按账户统计：pending 行已在本地搬到目标箱，跟着 message→folder 归属。 */
+export function countPendingMovesForAccount(accountId: string): number {
+  const row = get<{ c: number }>(
+    `SELECT COUNT(*) AS c
+     FROM pending_move p
+     JOIN message m ON m.id = p.message_id
+     JOIN folder f ON f.id = m.folder_id
+     WHERE f.account_id = ?`,
+    accountId
+  )
+  return Number(row?.c ?? 0)
+}
+
 /** 对账每轮给未认领的 pending 记一次尝试数，便于诊断「一直没认领」。 */
 export function bumpPendingMoves(folderId: string): void {
   run("UPDATE pending_move SET attempts = attempts + 1 WHERE to_folder_id = ? OR from_folder_id = ?", folderId, folderId)

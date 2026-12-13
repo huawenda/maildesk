@@ -54,14 +54,16 @@ import {
 import type { IncomingMessage } from "../db/messages"
 import { getSettings } from "../db/settings"
 import { clearFolderCarry } from "../db/carry"
-import { upsertPendingMove } from "../db/pending"
+import { countPendingMovesForAccount, upsertPendingMove } from "../db/pending"
 import {
   deletePendingFlag,
   deletePendingFlags,
   finishSyncPass,
+  folderSyncStates,
   getFolderSyncFacts,
   loadFolderServerSnapshots,
   loadPendingFlags,
+  recentSyncPassSummaries,
   resetFolderSyncFacts,
   saveFolderServerSnapshot,
   setFolderHighestModseq,
@@ -345,6 +347,7 @@ export class SyncEngine {
   snapshot(): AccountSyncSnapshot {
     const folders = listFolders(this.account.id)
     const enabled = folders.filter((folder) => folder.enabled)
+    const syncStates = folderSyncStates(this.account.id)
     let localMessages = 0
     let unread = 0
     for (const folder of enabled) {
@@ -369,6 +372,8 @@ export class SyncEngine {
       reconciling: this.reconciling,
       pendingTasks: this.pendingTasks,
       pendingFlags: this.pendingFlags.size,
+      pendingMoves: countPendingMovesForAccount(this.account.id),
+      recentPasses: recentSyncPassSummaries(this.account.id),
       nextPollAt: this.nextPollAt,
       nextReconcileAt: this.nextReconcileAt,
       nextRetryAt: this.nextRetryAt,
@@ -378,30 +383,37 @@ export class SyncEngine {
         unread,
         missingBody: countMessagesNeedingBody(this.account.id)
       },
-      folders: folders.map((folder) => ({
-        id: folder.id,
-        path: folder.path,
-        name: folder.name,
-        role: folder.role,
-        enabled: folder.enabled,
-        localCount: folder.totalCount,
-        unreadCount: folder.unreadCount,
-        serverCount: this.serverCounts.get(folder.id) ?? null,
-        lastSyncedUid: folder.lastSyncedUid,
-        uidNext: folder.uidNext,
-        backfillUid: folder.backfillUid,
-        backfill:
-          this.backfillProgress?.folderId === folder.id
-            ? { done: this.backfillProgress.done, total: this.backfillProgress.total }
-            : null,
-        busy:
-          this.state === "fetching" && this.folderPath === folder.path
-            ? "fetching"
-            : this.backfillProgress?.folderId === folder.id
-              ? "backfilling"
+      folders: folders.map((folder) => {
+        const state = syncStates.get(folder.id)
+        return {
+          id: folder.id,
+          path: folder.path,
+          name: folder.name,
+          role: folder.role,
+          enabled: folder.enabled,
+          localCount: folder.totalCount,
+          unreadCount: folder.unreadCount,
+          serverCount: this.serverCounts.get(folder.id) ?? null,
+          lastSyncedUid: folder.lastSyncedUid,
+          uidNext: folder.uidNext,
+          backfillUid: folder.backfillUid,
+          backfill:
+            this.backfillProgress?.folderId === folder.id
+              ? { done: this.backfillProgress.done, total: this.backfillProgress.total }
               : null,
-        lastSyncAt: this.lastFolderSyncAt.get(folder.id) ?? null
-      }))
+          busy:
+            this.state === "fetching" && this.folderPath === folder.path
+              ? "fetching"
+              : this.backfillProgress?.folderId === folder.id
+                ? "backfilling"
+                : null,
+          lastSyncAt: this.lastFolderSyncAt.get(folder.id) ?? null,
+          syncMode: state?.mode ?? null,
+          lastScanAt: state?.lastScanAt ?? null,
+          lastError: state?.lastError ?? null,
+          highestModseq: state?.highestModseq ?? null
+        }
+      })
     }
   }
 

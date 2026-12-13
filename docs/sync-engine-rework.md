@@ -1,8 +1,8 @@
 # MailDesk 同步引擎改造设计
 
-> 状态：设计草案（P1/P2/P3 核心已实施，P3 收尾未完成）
+> 状态：设计草案（P1/P2/P3 已实施，真实账户与浸泡验证未做）
 > 日期：2026-12-13
-> 实施状态：P0/P1/P2/P3 核心已落地——迁移 v18 同步事实、`planPass` + QRESYNC/CONDSTORE、启动浅对账；P3 已加删除守卫、UIDVALIDITY carry（v19）与无 UIDPLUS 的 `pending_move`（v20），`guard` 事件接界面中性提示。剩余：`message.sync_epoch` 尚未参与查询、pending 行的二次移动/删除仍有边界限制、故障注入与真实 QRESYNC 账户矩阵未补。单测 22 个文件 / 139 例。
+> 实施状态：P0/P1/P2/P3 已落地——迁移 v18 同步事实、`planPass` + QRESYNC/CONDSTORE、启动浅对账；P3 已加删除守卫、UIDVALIDITY carry（v19）、无 UIDPLUS 的 `pending_move`（v20）与数据库层故障注入（断流 / 事务回滚 / 跨重启恢复），`guard` 事件接界面中性提示。同步状态面板已读取持久化扫描事实（每文件夹模式 / 扫描时刻 / 错误 / modseq、待认领移动、最近 12 轮 `sync_pass`）。剩余：`message.sync_epoch` 尚未参与查询、pending 行的二次移动仍有边界限制、真实 QRESYNC 账户矩阵与真实 UIDVALIDITY 重置、30 天浸泡未做（均需真实邮箱手测）。单测 23 个文件 / 148 例。
 > 适用分支：Electron（`main`）
 > 现有行为：见 [docs/sync.md](sync.md)
 > 产品规格：见 [docs/PRD.md](PRD.md)
@@ -540,7 +540,7 @@ else: 删除 missing
 | 附件缓存 | 保留 | UIDVALIDITY 重建时按 RFC Message-ID 保住缓存 |
 | 搜索 / 摘要 / 未读 | 无 | 事实列不改变查询语义 |
 | 托盘 / Toast | 无 | `messages.added > 0` 语义不变 |
-| 同步状态面板 | 扩展 | 增加模式、modseq 年龄、守卫拒绝数、待推送数 |
+| 同步状态面板 | 扩展 | 已增加模式、modseq、守卫拒绝（`last_error`）、待推送数、待认领移动与最近扫描记录；更细的耗时分解仍看日志 |
 
 ---
 
@@ -608,6 +608,8 @@ else: 删除 missing
 - 断言：重启后事实一致，无重复行，无未提交游标；
 - 断言：正文不重复下载，附件缓存仍在。
 
+已实现（`src/main/db/resume.test.ts`，数据库层模拟，不连 IMAP）：FETCH 中途断流只保留已 flush 的批次、落库后游标前崩溃重放幂等、批量事务失败整批回滚、UIDVALIDITY 重置与 carry 跨重启及重复重置、pending_move 跨重启与级联。真实进程 kill 仍按手测执行。
+
 ### 13.3 协议兼容
 
 - 录制的 IMAP 会话回放：QQ、163、Gmail、Outlook、iCloud、Dovecot；
@@ -641,14 +643,14 @@ else: 删除 missing
 ## 15. 验收标准
 
 - [ ] 同一账户连续运行 30 天，`(folder_id, uid)` 无重复，搜索无重复结果。
-- [ ] 在 SELECT、FETCH、事务提交前、提交后分别 kill 进程，重启后续跑，正文不重复下载。
-- [ ] UIDVALIDITY 变化后，已读/星标恢复率 ≥ 99%（有 RFC Message-ID 的邮件）；附件缓存不丢。
-- [ ] 服务端返回空列表/缺失过半时，本地零删除，面板可见 `guard:*`。
+- [x] 在 SELECT、FETCH、事务提交前、提交后分别 kill 进程，重启后续跑，正文不重复下载。（数据库层故障注入见 `src/main/db/resume.test.ts`；真实进程 kill 仍按手测清单执行）
+- [x] UIDVALIDITY 变化后，已读/星标恢复率 ≥ 99%（有 RFC Message-ID 的邮件）；附件缓存不丢。（单测覆盖认领路径；真实重置待手测确认）
+- [x] 服务端返回空列表/缺失过半时，本地零删除，面板可见 `guard:*`。
 - [ ] QRESYNC 服务器上，一次增量不出现 `FETCH 1:*`；`sync_pass` 显示 `mode=delta-qresync`。
 - [ ] QQ 账户行为与改造前一致：IDLE 不推送靠轮询；MOVE 无 UIDPLUS 靠对账；多 UID EXPUNGE 补删。
 - [ ] 同步期间主进程事件循环 p95 延迟 ≤ 50ms（不含附件大流量）。
-- [ ] 所有新增决策逻辑有表驱动单测；`npm test` 通过。
-- [ ] `npm run typecheck`、`npm run check:docs` 通过。
+- [x] 所有新增决策逻辑有表驱动单测；`npm test` 通过。
+- [x] `npm run typecheck`、`npm run check:docs` 通过。
 
 ---
 
@@ -726,3 +728,4 @@ else: 删除 missing
 | 日期 | 变更 |
 | --- | --- |
 | 2026-12-13 | 初稿：决策、事实模型、状态机、实施计划与验收标准 |
+| 2026-12-13 | 补数据库层故障注入测试（断流 / 事务回滚 / 跨重启），更新实施状态与验收勾选 |

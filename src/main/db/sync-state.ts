@@ -1,3 +1,4 @@
+import type { SyncMode, SyncPassSummary } from "@shared/types"
 import { all, get, getDb, run } from "./index"
 
 /**
@@ -21,7 +22,13 @@ export interface SyncPassStart {
   accountId: string
   folderId: string
   kind: "bootstrap" | "delta" | "reconcile" | "backfill"
-  mode: "full" | "condstore" | "qresync" | "reset" | "noop"
+  mode: SyncMode
+}
+
+const SYNC_MODES: SyncMode[] = ["full", "condstore", "qresync", "reset", "noop"]
+
+export function isSyncMode(value: unknown): value is SyncMode {
+  return typeof value === "string" && (SYNC_MODES as string[]).includes(value)
 }
 
 export interface SyncPassRow {
@@ -108,6 +115,34 @@ export function getFolderSyncFacts(folderId: string): {
     syncEpoch: row.sync_epoch,
     serverSnapshot: row.server_snapshot
   }
+}
+
+/** 「同步状态」面板要展示的文件夹级事实（一次查完，避免每个文件夹单独查库）。 */
+export interface FolderSyncState {
+  mode: SyncMode | null
+  lastScanAt: number | null
+  lastError: string | null
+  highestModseq: string | null
+}
+
+export function folderSyncStates(accountId: string): Map<string, FolderSyncState> {
+  const rows = all<{
+    id: string
+    last_scan_kind: string | null
+    last_scan_at: number | null
+    last_error: string | null
+    highest_modseq: string | null
+  }>("SELECT id, last_scan_kind, last_scan_at, last_error, highest_modseq FROM folder WHERE account_id = ?", accountId)
+  const map = new Map<string, FolderSyncState>()
+  for (const row of rows) {
+    map.set(row.id, {
+      mode: isSyncMode(row.last_scan_kind) ? row.last_scan_kind : null,
+      lastScanAt: row.last_scan_at,
+      lastError: row.last_error,
+      highestModseq: row.highest_modseq
+    })
+  }
+  return map
 }
 
 // ---------------------------------------------------------------------------
@@ -234,4 +269,33 @@ export function recentSyncPasses(accountId: string, limit = 20): SyncPassRow[] {
     result: row.result,
     error: row.error
   }))
+}
+
+/** 面板口径的扫描摘要：解析 `result` JSON，把新增/取头数摊平成一列。 */
+export function recentSyncPassSummaries(accountId: string, limit = 12): SyncPassSummary[] {
+  return recentSyncPasses(accountId, limit).map((row) => {
+    let added: number | null = null
+    let fetched: number | null = null
+    if (row.result) {
+      try {
+        const parsed = JSON.parse(row.result) as { added?: unknown; fetched?: unknown }
+        added = typeof parsed.added === "number" ? parsed.added : null
+        fetched = typeof parsed.fetched === "number" ? parsed.fetched : null
+      } catch {
+        // 诊断数据损坏不影响面板：按没有明细处理
+      }
+    }
+    return {
+      id: row.id,
+      folderId: row.folderId,
+      kind: row.kind,
+      mode: isSyncMode(row.mode) ? row.mode : "full",
+      startedAt: row.startedAt,
+      finishedAt: row.finishedAt,
+      durationMs: row.finishedAt === null ? null : Math.max(0, row.finishedAt - row.startedAt),
+      added,
+      fetched,
+      error: row.error
+    }
+  })
 }

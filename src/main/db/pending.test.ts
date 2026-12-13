@@ -8,6 +8,7 @@ import { saveIncoming } from "./messages"
 import {
   bumpPendingMoves,
   countPendingMoves,
+  countPendingMovesForAccount,
   deletePendingMove,
   pendingMoveForMessage,
   pendingMovesForSource,
@@ -113,5 +114,18 @@ describe("pending_move", () => {
     })
     run("DELETE FROM message WHERE id = ?", MESSAGE)
     expect(all("SELECT message_id FROM pending_move").length).toBe(0)
+  })
+
+  it("按账户统计跟着 message → folder 归属", () => {
+    saveIncoming(INBOX, [{ ...incoming(), id: "message-account-count" }])
+    upsertPendingMove({
+      messageId: "message-account-count",
+      fromFolderId: INBOX,
+      toFolderId: ARCHIVE,
+      rfcMessageId: "rfc-pending@example.com",
+      oldUid: 10
+    })
+    expect(countPendingMovesForAccount(ACCOUNT)).toBe(1)
+    expect(countPendingMovesForAccount("another-account")).toBe(0)
   })
 })

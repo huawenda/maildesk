@@ -9,13 +9,18 @@ import {
   deletePendingFlag,
   deletePendingFlags,
   finishSyncPass,
+  folderSyncStates,
   getFolderSyncFacts,
   loadFolderServerSnapshots,
   loadPendingFlags,
   pruneSyncPasses,
   recentSyncPasses,
+  recentSyncPassSummaries,
   resetFolderSyncFacts,
   saveFolderServerSnapshot,
+  setFolderHighestModseq,
+  setFolderLastError,
+  setFolderScan,
   startSyncPass,
   upsertPendingFlag
 } from "./sync-state"
@@ -176,5 +181,43 @@ describe("sync_pass", () => {
     pruneSyncPasses(300)
     const count = all<{ c: number }>("SELECT COUNT(*) AS c FROM sync_pass WHERE account_id = ?", ACCOUNT)[0]
     expect(Number(count?.c)).toBe(300)
+  })
+})
+
+describe("面板扫描摘要", () => {
+  it("folderSyncStates 按账户返回模式、扫描时间、错误与 modseq", () => {
+    setFolderScan(FOLDER, "qresync", 1700000000000)
+    setFolderLastError(FOLDER, "guard:mass")
+    setFolderHighestModseq(FOLDER, "9876543210")
+
+    const state = folderSyncStates(ACCOUNT).get(FOLDER)
+    expect(state).toEqual({
+      mode: "qresync",
+      lastScanAt: 1700000000000,
+      lastError: "guard:mass",
+      highestModseq: "9876543210"
+    })
+  })
+
+  it("未知的 last_scan_kind 不冒充同步模式", () => {
+    run("UPDATE folder SET last_scan_kind = ? WHERE id = ?", "weird", FOLDER)
+    expect(folderSyncStates(ACCOUNT).get(FOLDER)?.mode).toBeNull()
+  })
+
+  it("最近扫描摘要解析 result；对账轮与损坏 JSON 返回 null 明细", () => {
+    const id = startSyncPass({ accountId: ACCOUNT, folderId: FOLDER, kind: "delta", mode: "qresync" })
+    finishSyncPass(id, { mode: "qresync", added: 5, fetched: 6 })
+    const summary = recentSyncPassSummaries(ACCOUNT)[0]
+    expect(summary).toMatchObject({ id, mode: "qresync", added: 5, fetched: 6, error: null })
+    expect(summary.durationMs).not.toBeNull()
+
+    const reconcileId = startSyncPass({ accountId: ACCOUNT, folderId: FOLDER, kind: "reconcile", mode: "full" })
+    finishSyncPass(reconcileId, { reason: "manual" })
+    const reconcile = recentSyncPassSummaries(ACCOUNT)[0]
+    expect(reconcile.added).toBeNull()
+    expect(reconcile.fetched).toBeNull()
+
+    run("UPDATE sync_pass SET result = ? WHERE id = ?", "{oops", reconcileId)
+    expect(recentSyncPassSummaries(ACCOUNT)[0]?.added).toBeNull()
   })
 })

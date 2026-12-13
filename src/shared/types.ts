@@ -294,6 +294,26 @@ export interface SyncStatus {
   bodies?: { done: number; total: number }
 }
 
+/** 一次文件夹扫描走的增量模式（`sync_pass.mode` 的取值）。 */
+export type SyncMode = "full" | "condstore" | "qresync" | "reset" | "noop"
+
+/** 「同步状态」面板里的最近扫描记录（来自持久化的 `sync_pass`，不是会话事件）。 */
+export interface SyncPassSummary {
+  id: number
+  folderId: string
+  kind: string
+  mode: SyncMode
+  startedAt: number
+  finishedAt: number | null
+  /** 时长毫秒；还没结束为 null */
+  durationMs: number | null
+  /** 本轮新增落库封数；对账轮没有这个字段 */
+  added: number | null
+  /** 本轮取回的头部封数；对账轮没有这个字段 */
+  fetched: number | null
+  error: string | null
+}
+
 /** 「同步状态」面板里单个文件夹的一行（只读快照，打开面板不会触发 IMAP 请求）。 */
 export interface FolderSyncSnapshot {
   id: string
@@ -316,6 +336,14 @@ export interface FolderSyncSnapshot {
   busy: "fetching" | "backfilling" | null
   /** 会话内最后一次同步完成时刻 */
   lastSyncAt: number | null
+  /** 最近一次扫描走的模式；从没扫过为 null */
+  syncMode: SyncMode | null
+  /** 最近一次扫描结束时刻（无论成功失败） */
+  lastScanAt: number | null
+  /** 最近一次扫描的错误；成功后清空。删除守卫被拒时是 `guard:empty|mass|incomplete` */
+  lastError: string | null
+  /** 本次 SELECT 看到的 HIGHESTMODSEQ（十进制字符串；服务器不支持时为 null） */
+  highestModseq: string | null
 }
 
 /** 「同步状态」面板里单个账户的快照。 */
@@ -339,6 +367,10 @@ export interface AccountSyncSnapshot {
   pendingTasks: number
   /** 待推送到服务器的已读/未读条数 */
   pendingFlags: number
+  /** 已本地搬走、等待对账回填真实 UID 的移动条数（无 UIDPLUS 服务器） */
+  pendingMoves: number
+  /** 最近几轮扫描（持久化，重启后仍在；新的在前） */
+  recentPasses: SyncPassSummary[]
   nextPollAt?: number
   nextReconcileAt?: number
   nextRetryAt?: number

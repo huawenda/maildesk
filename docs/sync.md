@@ -528,8 +528,12 @@ facts（持久化） + server（本次 SELECT） + caps（连接能力）
   渲染层只在面板打开时每 1s 轮询，关闭后零开销。
 - 每个 `FolderSyncSnapshot`：`localCount/unreadCount`（来自 `folder` 行）、`serverCount`
   （最近一次 STATUS 或 SELECT 的缓存，可能比真实值旧几秒）、`lastSyncedUid/uidNext/backfillUid`、
-  `backfill`（正在补这箱时的 done/total）、`busy`（fetching/backfilling）、`lastSyncAt`（会话内）。
+  `backfill`（正在补这箱时的 done/total）、`busy`（fetching/backfilling）、`lastSyncAt`（会话内）；
+  以及持久化事实 `syncMode`（`folder.last_scan_kind`）、`lastScanAt`、`lastError`
+  （`guard:*` 时界面显示「已拦截删除」，其它错误显示「同步异常」）、`highestModseq`。
 - `AccountSyncSnapshot` 额外包含 `pendingTasks`（`schedule()` 入队计数）、`pendingFlags`、
+  `pendingMoves`（按账户统计的 `pending_move`）、`recentPasses`（最近 12 条 `sync_pass` 摘要，
+  新的在前，`result` 里的 `added/fetched` 已摊平）、
   `nextPollAt/nextReconcileAt/nextRetryAt`、`totals.missingBody`（复用按账户的缺正文统计）。
 - `sync:reconnect` = `stopAccountSync + startAccountSync`，只用于 `error`/`disconnected`。
 - 事件时间线用的 `accountId` 已补到 `messages/reconcile/recipients/bodies`（`progress/backfill` 本来就有）。
@@ -550,7 +554,7 @@ facts（持久化） + server（本次 SELECT） + caps（连接能力）
 | `folder.backfill_uid` | 历史回溯游标（`null` 未开始 / `< 1` 到底） |
 | `folder.server_snapshot` | 上次**真正扫描成功**的 `messages:unseen:uidNext` 快照（v18）；重启后装回 `lastReconcileStatus`，服务端没变就跳过深度扫描 |
 | `folder.highest_modseq` | 上次成功同步的 HIGHESTMODSEQ（v18，TEXT 十进制）。P2 起作为 QRESYNC/CONDSTORE 的 `changedSince`；失败不推进 |
-| `folder.sync_epoch` | UIDVALIDITY 重建次数（v18）；P3 用它隔离旧 UID 行 |
+| `folder.sync_epoch` | UIDVALIDITY 重建计数（v18），每次重置 +1；当前重置直接删除非归档行，`message.sync_epoch` 列暂未参与查询（预留给未来的 `message_location`） |
 | `folder.last_scan_kind/at` / `last_error` | 最近一次同步类型、时间与错误（v18），供面板与排障 |
 | `pending_flag` | 本地已读/未读待推送队列（v18）；`markRead` 先落库再联网，`flushFlags` 成功才删行 |
 | `sync_pass` | 每轮文件夹/对账同步的摘要（v18），每账户保留 300 条；只读诊断，不参与决策 |
@@ -689,3 +693,4 @@ FTS5 的触发器挂在 `message` 的 INSERT/DELETE/UPDATE 上；删文件夹必
 | 2026-12-13 | 删除守卫与 UIDVALIDITY carry（P3，迁移 v19）：`sync/guards.ts` 在扫描不完整、服务器返回空列表、缺失过半（本地 ≥20 封）时拒绝批量删除，写 `guard:*` 并发 `guard` 事件（界面中性提示）；`message_carry` / `attachment_carry` 在重置前保存正文/已读/星标/附件元数据，`saveIncomingWithCarry` 按 RFC Message-ID 认领并复用旧 `message.id`，附件缓存路径不变；回溯到底/30 天清理残留。新增 `guards.test.ts`、`carry.test.ts`（8 例） |
 | 2026-12-13 | QRESYNC/CONDSTORE 增量（P2）：新增纯决策 `sync/plan.ts` 的 `planPass()`（reset / bootstrap / delta-qresync / delta-condstore / delta-full / noop，11 例单测）；连接开启 `qresync: true`，`syncFolderOnce` 用持久化 `highest_modseq` 作为 `changedSince`，SELECT 期间的 VANISHED/FLAGS 由全局 `expunge`/`flags` 监听器落库；无 QRESYNC 时用 `CHANGEDSINCE` 补标志，删除仍交对账；`openInboxForIdle` 重连时带基线；服务器事件 200ms 合并成一次计数刷新并补发 `reconcile` 事件；本地 MOVE/DELETE/整箱已读/归档删除期间用 `withoutServerEvents()` 暂停事件处理，避免和本地行改序。新增 `updateFlagsByUid` / `deleteMessageByUid` 与 pitfalls 条目 |
 | 2026-12-13 | 共库修复：Electron/Tauri 共用过 `%APPDATA%/maildesk/maildesk.db`，Tauri 已把 `user_version` 推到 19，Electron 的迁移循环会跳过 v18，启动报 `no such table: pending_flag`。`openDb` 增加 `ensureSyncFactsSchema()`，按列/表存在性幂等补 v18 结构并打印 `[db] schema ahead of this build`；随后把 `user_version` 对齐到本分支迁移数（Tauri 已改用独立目录 `%APPDATA%/maildesk-tauri`）。新增 `schema-ahead.test.ts`。长期需给两分支分开数据目录或统一迁移链，见 `docs/pitfalls.md` |
+| 2026-12-13 | 面板读持久化扫描事实：`sync:overview` 的 `FolderSyncSnapshot` 补 `syncMode/lastScanAt/lastError/highestModseq`，`AccountSyncSnapshot` 补 `pendingMoves`（按账户统计）与 `recentPasses`（最近 12 条 `sync_pass`，解析 `result` 的 `added/fetched`）。只读 SQLite，不新增 IMAP 请求；删除守卫的 `guard:*` 在文件夹状态列显示「已拦截删除」。新增 `folderSyncStates()` / `recentSyncPassSummaries()` / `countPendingMovesForAccount()` |

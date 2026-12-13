@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { CopySimple, FolderOpen, ArrowsClockwise } from "@phosphor-icons/react"
-import type { AccountSyncSnapshot, SyncOverview, SyncState } from "@shared/types"
+import type { AccountSyncSnapshot, SyncMode, SyncOverview, SyncState } from "@shared/types"
 import { OverlayScrollbar } from "@/components/OverlayScrollbar"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
@@ -33,6 +33,15 @@ const STATE_LABEL: Record<SyncState, string> = {
 }
 
 const ACTIVE_STATES: SyncState[] = ["connecting", "selecting", "fetching"]
+
+/** 最近一次扫描走的增量模式：确认 QRESYNC/CONDSTORE 是否真的生效就看这里。 */
+const MODE_LABEL: Record<SyncMode, string> = {
+  qresync: "增量 QRESYNC",
+  condstore: "增量 CONDSTORE",
+  full: "全量扫描",
+  reset: "UID 重建",
+  noop: "无变化"
+}
 
 const timeAgo = (timestamp: number): string => {
   const minutes = Math.max(0, Math.round((Date.now() - timestamp) / 60_000))
@@ -83,6 +92,19 @@ const folderStatusLabel = (folder: AccountSyncSnapshot["folders"][number]): stri
   if (folder.busy === "backfilling") return "补全中"
   if (folder.lastSyncAt) return timeAgo(folder.lastSyncAt)
   return folder.enabled ? "待同步" : "未启用"
+}
+
+/** 删除守卫被拒时 `last_error` 是 `guard:*`；面板要能看到它，而不是只留在日志里。 */
+const folderErrorLabel = (error: string): string => {
+  if (error.startsWith("guard:")) return "已拦截删除"
+  return "同步异常"
+}
+
+const folderErrorTitle = (error: string): string => {
+  if (error === "guard:empty") return "已阻止一次批量删除（服务器返回空列表）"
+  if (error === "guard:mass") return "已阻止一次批量删除（缺失过半）"
+  if (error === "guard:incomplete") return "已阻止一次批量删除（扫描不完整）"
+  return error
 }
 
 /** 表头高度（`h-7` = 28px）：只用来把浮层滚动条让到表头下面，不参与行高计算 */
@@ -153,10 +175,23 @@ function FolderTable({
             <td
               className={cn(
                 "h-[26px] truncate px-2 align-middle leading-[26px]",
-                folder.busy ? "text-primary" : "text-muted-foreground"
+                folder.lastError
+                  ? "text-destructive"
+                  : folder.busy
+                    ? "text-primary"
+                    : "text-muted-foreground"
               )}
+              title={
+                folder.lastError
+                  ? folderErrorTitle(folder.lastError)
+                  : folder.syncMode
+                    ? `最近扫描：${MODE_LABEL[folder.syncMode]}${
+                        folder.lastScanAt ? ` · ${fullTime(folder.lastScanAt)}` : ""
+                      }`
+                    : undefined
+              }
             >
-              {folderStatusLabel(folder)}
+              {folder.lastError ? folderErrorLabel(folder.lastError) : folderStatusLabel(folder)}
             </td>
           </tr>
           )
@@ -186,6 +221,19 @@ function AccountCard({
     0
   )
   const pendingFetch = serverTotal - localTotal
+  // 最近一轮文件夹扫描（持久化记录）：模式能直接回答「这台服务器有没有走 QRESYNC」。
+  // 对账轮没有文件夹（folderId 为空），不能拿来代表引擎模式。
+  const lastPass = account.recentPasses.find((pass) => pass.folderId !== "")
+  const lastPassFolder = lastPass ? account.folders.find((folder) => folder.id === lastPass.folderId) : undefined
+  const lastPassTitle = lastPass
+    ? `${lastPassFolder ? folderLabel(lastPassFolder.path) || lastPassFolder.name : lastPass.folderId} · ${
+        MODE_LABEL[lastPass.mode]
+      } · ${clock(lastPass.startedAt)}${
+        lastPass.durationMs === null ? " · 进行中" : ` · ${lastPass.durationMs} ms`
+      }${lastPass.added !== null ? ` · 新增 ${lastPass.added}` : ""}${
+        lastPass.fetched !== null ? ` · 取头 ${lastPass.fetched}` : ""
+      }${lastPass.error ? ` · ${lastPass.error}` : ""}`
+    : undefined
   return (
     <section className="flex min-h-0 flex-col border-b border-table-line px-4 pb-2 pt-3 last:border-b-0">
       <div className="flex items-start gap-2">
@@ -258,6 +306,19 @@ function AccountCard({
         <span>未读 {account.totals.unread}</span>
         <span>队列 {account.pendingTasks}</span>
         <span>待推送已读 {account.pendingFlags}</span>
+        {lastPass ? (
+          <span title={lastPassTitle}>
+            引擎 {MODE_LABEL[lastPass.mode]}
+          </span>
+        ) : null}
+        {account.pendingMoves > 0 ? (
+          <span
+            className="font-medium text-primary"
+            title="无 UIDPLUS 的移动已在本机改好文件夹，等待对账在目标箱回填真实 UID"
+          >
+            待认领移动 {account.pendingMoves}
+          </span>
+        ) : null}
         <span>缺正文 {account.totals.missingBody}</span>
         <span>启用文件夹 {account.totals.enabledFolders}</span>
         <span title="定时轻量检查新邮件">轮询 {countdown(account.nextPollAt)}</span>
@@ -482,11 +543,19 @@ export function SyncStatusDialog({ open, onOpenChange, folderLabel }: SyncStatus
       `生成时间 ${new Date(overview.generatedAt).toLocaleString("zh-CN")}`
     ]
     for (const account of overview.accounts) {
+      const lastPass = account.recentPasses.find((pass) => pass.folderId !== "")
       lines.push(
         "",
         `[${account.email}] ${STATE_LABEL[account.state]}${account.error ? ` - ${account.error}` : ""}`,
         `服务器 ${account.host}:${account.port} ${SECURITY_LABEL[account.security] ?? account.security}`,
-        `队列 ${account.pendingTasks} / 待推送已读 ${account.pendingFlags} / 缺正文 ${account.totals.missingBody}`
+        `队列 ${account.pendingTasks} / 待推送已读 ${account.pendingFlags} / 待认领移动 ${account.pendingMoves} / 缺正文 ${account.totals.missingBody}`,
+        `最近扫描 ${
+          lastPass
+            ? `${lastPass.kind} ${lastPass.mode} ${lastPass.durationMs ?? "?"}ms 新增 ${
+                lastPass.added ?? "-"
+              } 取头 ${lastPass.fetched ?? "-"}${lastPass.error ? ` 错误 ${lastPass.error}` : ""}`
+            : "—"
+        }`
       )
       for (const folder of account.folders) {
         lines.push(
@@ -494,8 +563,23 @@ export function SyncStatusDialog({ open, onOpenChange, folderLabel }: SyncStatus
             folder.serverCount ?? "?"
           } 未读 ${folder.unreadCount} 游标 ${folder.lastSyncedUid}/${folder.uidNext ?? "?"} 回溯 ${
             folder.backfillUid ?? "未开始"
-          }`
+          } 模式 ${folder.syncMode ?? "-"} 扫描 ${
+            folder.lastScanAt ? new Date(folder.lastScanAt).toLocaleTimeString("zh-CN", { hour12: false }) : "-"
+          } 错误 ${folder.lastError ?? "-"}`
         )
+      }
+      if (account.recentPasses.length > 0) {
+        lines.push("  最近扫描记录:")
+        for (const pass of account.recentPasses) {
+          const folder = account.folders.find((item) => item.id === pass.folderId)
+          lines.push(
+            `    ${new Date(pass.startedAt).toLocaleTimeString("zh-CN", { hour12: false })} ${
+              folder?.path ?? pass.folderId
+            } ${pass.kind} ${pass.mode} ${pass.durationMs ?? "?"}ms 新增 ${pass.added ?? "-"} 取头 ${
+              pass.fetched ?? "-"
+            }${pass.error ? ` 错误 ${pass.error}` : ""}`
+          )
+        }
       }
     }
     return lines.join("\n")

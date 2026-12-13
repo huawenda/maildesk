@@ -191,6 +191,47 @@ export function setFlagged(ids: string[], flagged: boolean): void {
   run(`UPDATE message SET is_flagged = ? WHERE id IN (${placeholders})`, boolean(flagged), ...ids)
 }
 
+/**
+ * QRESYNC / CONDSTORE 的 flags 事件：按服务器 UID 对齐已读与星标。
+ * 返回是否命中本地行；服务器上还没落库的 UID 直接忽略（等头部同步）。
+ */
+export function updateFlagsByUid(
+  folderId: string,
+  uid: number,
+  isRead: boolean,
+  isFlagged: boolean
+): boolean {
+  const row = get<{ id: string }>(
+    "SELECT id FROM message WHERE folder_id = ? AND uid = ?",
+    folderId,
+    uid
+  )
+  if (!row) return false
+  run(
+    "UPDATE message SET is_read = ?, is_flagged = ? WHERE id = ?",
+    boolean(isRead),
+    boolean(isFlagged),
+    row.id
+  )
+  return true
+}
+
+/**
+ * QRESYNC VANISHED：按 UID 删本地行，返回被删的 message id（调用方清附件缓存）。
+ * 归档行是负数合成 UID，永远不会命中服务器 UID；这里再显式排除一次，避免误删唯一副本。
+ */
+export function deleteMessageByUid(folderId: string, uid: number): string | null {
+  if (!Number.isFinite(uid) || uid < 1) return null
+  const row = get<{ id: string }>(
+    "SELECT id FROM message WHERE folder_id = ? AND uid = ? AND archived_at IS NULL",
+    folderId,
+    uid
+  )
+  if (!row) return null
+  run("DELETE FROM message WHERE id = ?", row.id)
+  return row.id
+}
+
 const INSERT_INCOMING =
   "INSERT INTO message (id, folder_id, uid, message_id, subject, from_name, from_addr, to_json, cc_json, " +
   "sent_at, size, is_read, is_flagged, has_html, has_attachments, snippet) " +

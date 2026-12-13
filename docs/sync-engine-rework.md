@@ -1,8 +1,8 @@
 # MailDesk 同步引擎改造设计
 
-> 状态：设计草案（P1 已实施，P2 未开始）
+> 状态：设计草案（P1/P2 已实施，P3 未开始）
 > 日期：2026-12-13
-> 实施状态：P0/P1 已落地——迁移 v18、`src/main/db/sync-state.ts`、`pending_flag`、`server_snapshot`、`sync_pass`、启动浅对账与 13 例单测；QRESYNC/CONDSTORE 规划器、删除守卫、epoch 重建仍在 P2/P3。
+> 实施状态：P0/P1/P2 已落地——迁移 v18、`src/main/db/sync-state.ts`、`pending_flag`、`server_snapshot`、`sync_pass`、启动浅对账；`src/main/sync/plan.ts` 的 `planPass()` 纯决策、QRESYNC/CONDSTORE/full 三级回退、全局 `expunge`/`flags` 事件、`openInboxForIdle` 基线；单测 17 个文件 / 119 例。删除守卫、UIDVALIDITY carry 重建、epoch 隔离仍在 P3。
 > 适用分支：Electron（`main`）
 > 现有行为：见 [docs/sync.md](sync.md)
 > 产品规格：见 [docs/PRD.md](PRD.md)

@@ -1,6 +1,6 @@
 import { logger } from "../log"
 import { ImapFlow } from "imapflow"
-import type { MessageStructureObject } from "imapflow"
+import type { ExpungeEvent, FlagsEvent, MessageStructureObject } from "imapflow"
 import { readFile } from "node:fs/promises"
 import type {
   Account,
@@ -15,6 +15,7 @@ import type {
 import { ipcError } from "@shared/errors"
 import {
   getFolder,
+  findFolderByPath,
   listFolders,
   listLocalFolders,
   LOCAL_INBOX_ID,
@@ -28,6 +29,7 @@ import {
   clearFolderMessages,
   countFolder,
   countMessagesNeedingBody,
+  deleteMessageByUid,
   deleteMessages as deleteMessageRows,
   duplicateMessage,
   getMessage,
@@ -39,6 +41,7 @@ import {
   messageIdsByUids,
   resetFolderAfterUidValidity,
   messageLocators,
+  updateFlagsByUid,
   messagesMissingSnippet,
   moveMessageRow,
   moveMessageToServerRow,
@@ -54,10 +57,12 @@ import {
   deletePendingFlag,
   deletePendingFlags,
   finishSyncPass,
+  getFolderSyncFacts,
   loadFolderServerSnapshots,
   loadPendingFlags,
   resetFolderSyncFacts,
   saveFolderServerSnapshot,
+  setFolderHighestModseq,
   setFolderLastError,
   setFolderScan,
   startSyncPass,
@@ -78,6 +83,7 @@ import { buildImapOptions } from "./connection"
 import { AttachmentDownloader } from "./attachment-download"
 import { BodySync } from "./bodies"
 import { reconcileFolders } from "./reconcile"
+import { planPass } from "./plan"
 import { refreshAttachmentFlags as runRefreshAttachmentFlags, refreshRecipientNames as runRefreshRecipientNames } from "./maintenance"
 import {
   refreshFolders as runRefreshFolders,
@@ -224,6 +230,21 @@ export class SyncEngine {
   private backfilling = false
   /** 本地已读/未读待推送到服务器，key 为 "folderId:uid"。 */
   private readonly pendingFlags = new Map<string, boolean>()
+  /**
+   * 服务端 flags/expunge 事件可能成批到达（QRESYNC SELECT、手机端批量已读）。
+   * 计数合并到一次刷新，避免每个事件都 COUNT 整箱。
+   */
+  private readonly dirtyCounts = new Set<string>()
+  private countsTimer: NodeJS.Timeout | null = null
+  /** 合并到下一次计数刷新一并上报的服务器侧删除 / 标志变化数。 */
+  private dirtyExpunged = 0
+  private dirtyFlagChanges = 0
+  /**
+   * 本地操作（移动/删除/整箱已读）自己会触发 EXPUNGE/FLAGS 事件；
+   * 这些操作已经在本地改好行，事件再落一次会和「先 MOVE 后改 uid」抢顺序
+   * （实测可能把刚移动的行删掉）。操作期间暂停事件处理，结束后靠对账兜底。
+   */
+  private suppressServerEvents = 0
   /** 队列里还没跑完的任务数（同步状态面板展示用）。 */
   private pendingTasks = 0
   /** 最近一次 STATUS / SELECT 看到的服务端封数（只读快照，不发起请求）。 */
@@ -394,6 +415,9 @@ export class SyncEngine {
     this.reconcileTimer = null
     if (this.archiveTimer) clearInterval(this.archiveTimer)
     this.archiveTimer = null
+    if (this.countsTimer) clearTimeout(this.countsTimer)
+    this.countsTimer = null
+    this.dirtyCounts.clear()
     this.nextPollAt = undefined
     this.nextReconcileAt = undefined
     this.nextRetryAt = undefined
@@ -629,7 +653,8 @@ export class SyncEngine {
     if (!client) throw ipcError("network", "未连接")
     const lock = await client.getMailboxLock(folder.path)
     try {
-      await client.messageDelete(String(uid), { uid: true })
+      // 这里是本地发起的删除：EXPUNGE 事件由本地逻辑收尾，不要在事件里再删一次
+      await this.withoutServerEvents(() => client.messageDelete(String(uid), { uid: true }))
     } finally {
       lock.release()
     }
@@ -1055,6 +1080,59 @@ export class SyncEngine {
     return Boolean(this.client && this.client.usable)
   }
 
+  /** 当前连接实际可用的增量能力；QRESYNC 隐含 CONDSTORE。 */
+  private serverCaps(client: ImapFlow): { qresync: boolean; condstore: boolean } {
+    const qresync = client.enabled.has("QRESYNC") || client.capabilities.has("QRESYNC")
+    return {
+      qresync,
+      condstore:
+        qresync ||
+        client.enabled.has("CONDSTORE") ||
+        client.capabilities.has("CONDSTORE")
+    }
+  }
+
+  /** 本地批量操作期间暂停服务器事件处理，避免和本地行变更抢顺序。 */
+  private async withoutServerEvents<T>(fn: () => Promise<T>): Promise<T> {
+    this.suppressServerEvents += 1
+    try {
+      return await fn()
+    } finally {
+      this.suppressServerEvents -= 1
+    }
+  }
+
+  /**
+   * 只有 CONDSTORE、没有 QRESYNC 时的补丁：拉取 modseq 之后变化的标志。
+   * 删除无法由 CHANGEDSINCE 得到，仍交给对账的 UID 差集；这里只对齐已读/星标。
+   */
+  private async fetchChangedFlags(folder: Folder, changedSince: string): Promise<number> {
+    const client = this.client
+    if (!client) return 0
+    let changed = 0
+    for await (const message of client.fetch(
+      "1:*",
+      { uid: true, flags: true },
+      { changedSince: BigInt(changedSince) }
+    )) {
+      if (this.stopped) break
+      const uid = Number(message.uid)
+      if (!Number.isFinite(uid)) continue
+      const updated = updateFlagsByUid(
+        folder.id,
+        uid,
+        message.flags?.has("\\Seen") ?? false,
+        message.flags?.has("\\Flagged") ?? false
+      )
+      if (updated) changed += 1
+    }
+    if (changed > 0) {
+      this.dirtyFlagChanges += changed
+      this.markCountsDirty(folder.id)
+    }
+    return changed
+  }
+
   /** 丢掉已不可用的主连接并安排重连；连接还活着时什么都不做。 */
   private dropDeadConnection(): void {
     const client = this.client
@@ -1168,11 +1246,89 @@ export class SyncEngine {
         this.setState("idling")
       }).catch(() => undefined)
     })
+    // QRESYNC 开启后，服务端把 VANISHED / 变化标志以事件送达；IDLE 期间的删除与已读
+    // 也能立刻落到本地，不必等 3 分钟对账。没有 QRESYNC 时 expunge 只有 seq，留给对账。
+    // 旧连接被替换后仍可能吐事件，必须确认事件来自当前 client。
+    client.on("expunge", (event) => {
+      if (this.client === client) this.onServerExpunge(event)
+    })
+    client.on("flags", (event) => {
+      if (this.client === client) this.onServerFlags(event)
+    })
 
     await client.connect()
     this.client = client
     this.failures = 0
     this.error = undefined
+  }
+
+  /**
+   * 服务端删除（QRESYNC VANISHED / IDLE EXPUNGE）。事件带 UID 才处理；
+   * 没有 UID 的旧式 EXPUNGE 只有序列号，交给对账按 UID 差集处理。
+   */
+  private onServerExpunge(event: ExpungeEvent): void {
+    if (this.stopped || this.suppressServerEvents > 0 || typeof event.uid !== "number") return
+    const folder = findFolderByPath(this.account.id, event.path)
+    if (!folder) return
+    const messageId = deleteMessageByUid(folder.id, event.uid)
+    if (!messageId) return
+    // 附件缓存按 message id 建目录；服务器删了就没有再取回的可能
+    dropMessageCaches([messageId])
+    this.dirtyExpunged += 1
+    this.markCountsDirty(folder.id)
+    if (DEBUG) logger.info("[sync] vanished", this.account.email, folder.path, event.uid)
+  }
+
+  /**
+   * 服务端标志变化。本地有同一封的待推送项且值不同时，以本地为准，等 flushFlags
+   * 推上去；一旦服务器值与本地一致，就清掉待推送项，避免下次再推一遍。
+   */
+  private onServerFlags(event: FlagsEvent): void {
+    if (this.stopped || this.suppressServerEvents > 0 || typeof event.uid !== "number") return
+    const folder = findFolderByPath(this.account.id, event.path)
+    if (!folder) return
+    const key = folder.id + ":" + String(event.uid)
+    const seen = event.flags.has("\\Seen")
+    const flagged = event.flags.has("\\Flagged")
+    const pending = this.pendingFlags.get(key)
+    if (pending !== undefined) {
+      if (pending !== seen) return
+      this.pendingFlags.delete(key)
+      deletePendingFlag(folder.id, event.uid)
+    }
+    if (!updateFlagsByUid(folder.id, event.uid, seen, flagged)) return
+    this.dirtyFlagChanges += 1
+    this.markCountsDirty(folder.id)
+  }
+
+  /** 批量事件合并成一次计数刷新与一次列表刷新，避免每个 UID 都 COUNT 整箱。 */
+  private markCountsDirty(folderId: string): void {
+    this.dirtyCounts.add(folderId)
+    if (this.countsTimer) return
+    this.countsTimer = setTimeout(() => {
+      this.countsTimer = null
+      const ids = [...this.dirtyCounts]
+      this.dirtyCounts.clear()
+      const removed = this.dirtyExpunged
+      const flags = this.dirtyFlagChanges
+      this.dirtyExpunged = 0
+      this.dirtyFlagChanges = 0
+      if (this.stopped || ids.length === 0) return
+      for (const id of ids) updateFolderCounts(id, countFolder(id))
+      // 服务器侧的删除/已读没有走本地乐观更新，必须让界面重拉当前列表；
+      // 用 reconcile 事件（而非 messages + added:0）表达「本地库被服务器修正了」。
+      if (removed > 0 || flags > 0) {
+        this.hooks.emit({
+          type: "reconcile",
+          accountId: this.account.id,
+          added: 0,
+          removed,
+          moved: 0,
+          flags
+        })
+      }
+    }, 200)
+    this.countsTimer.unref?.()
   }
 
   private scheduleReconnect(): void {
@@ -1485,25 +1641,32 @@ export class SyncEngine {
     if (!quiet) this.setState("selecting", { folder: folder.path })
     // DEBUG 下把「选中 / 取头部 / 落库」的耗时分别打出来，慢链路先看是哪一段
     const startedAt = Date.now()
-    const lock = await client.getMailboxLock(folder.path)
+    // QRESYNC 只在 SELECT 时生效：有基线才带 changedSince，没有就让服务端做普通 SELECT。
+    const persisted = getFolderSyncFacts(folder.id)
+    const caps = this.serverCaps(client)
+    const qresyncBaseline =
+      persisted?.highestModseq &&
+      persisted.uidValidity !== null &&
+      persisted.lastSyncedUid > 0 &&
+      caps.qresync
+        ? { changedSince: BigInt(persisted.highestModseq), uidValidity: BigInt(persisted.uidValidity) }
+        : undefined
+    const lock = await client.getMailboxLock(folder.path, qresyncBaseline)
     const selectedAt = Date.now()
-    // 每轮文件夹同步留一条只读摘要：kind 区分首次/增量，mode 在 QRESYNC 接入前统一 full。
-    // 失败也记录，排障时能直接看出停在哪一步。
-    const passId = startSyncPass({
-      accountId: this.account.id,
-      folderId: folder.id,
-      kind: folder.lastSyncedUid > 0 ? "delta" : "bootstrap",
-      mode: "full"
-    })
+    let passId: number | null = null
+    let passMode: "full" | "condstore" | "qresync" | "reset" | "noop" = "full"
     let added = 0
     let fetched = 0
     let passClosed = false
     const closePass = (error?: string): void => {
       if (passClosed) return
       passClosed = true
-      finishSyncPass(passId, { added, fetched }, error)
-      setFolderScan(folder.id, "full", Date.now())
-      setFolderLastError(folder.id, error ?? null)
+      if (passId !== null) finishSyncPass(passId, { mode: passMode, added, fetched }, error)
+      // SELECT 就失败时 passId 还没建，也要把错误写进 folder.last_error
+      if (passId !== null || error) {
+        setFolderScan(folder.id, passMode, Date.now())
+        setFolderLastError(folder.id, error ?? null)
+      }
     }
     try {
       const mailbox = client.mailbox
@@ -1518,25 +1681,69 @@ export class SyncEngine {
       }
       this.serverCounts.set(folder.id, Number(mailbox.exists ?? 0))
       const exists = Number(mailbox.exists ?? 0)
-      let lastSyncedUid = folder.lastSyncedUid
-      if (folder.uidValidity !== null && folder.uidValidity !== uidValidity) {
+      let facts = persisted
+      let lastSyncedUid = facts?.lastSyncedUid ?? folder.lastSyncedUid
+      if (facts?.uidValidity != null && facts.uidValidity !== uidValidity) {
         // PRD FR-05.4：UIDVALIDITY 变了就意味着 UID 全部失效，整箱重来
-        logger.info("[sync] UIDVALIDITY changed", folder.path, folder.uidValidity, "->", uidValidity, "清空重拉")
+        logger.info("[sync] UIDVALIDITY changed", folder.path, facts.uidValidity, "->", uidValidity, "清空重拉")
         dropMessageCaches(messageIdsInFolder(folder.id, false))
         resetFolderAfterUidValidity(folder.id)
         resetBackfillUid(folder.id)
         resetFolderSyncFacts(folder.id)
         this.lastReconcileStatus.delete(folder.id)
+        facts = null
         lastSyncedUid = 0
       }
 
-      const highest = Math.max(uidNext - 1, 0)
-      // 这一轮是不是增量（非首次窗口/非 UIDVALIDITY 重建）：只有增量收到的新邮件才自动预取附件
-      const incremental = lastSyncedUid > 0
-      const from = lastSyncedUid > 0 ? lastSyncedUid + 1 : Math.max(1, highest - limit + 1)
-      // 本轮要取的封数：首次同步是首屏窗口（limit），增量就是新增的 UID 段。
-      // 再用服务端真实封数夹一次，避免窗口比整箱还大时进度一开始就虚高。
-      const expected = highest >= from ? Math.min(highest - from + 1, Math.max(exists, 1)) : 0
+      // 纯决策：UIDVALIDITY / 首屏 / QRESYNC / CONDSTORE / 全量回退，见 sync/plan.ts
+      const plan = planPass({
+        facts: {
+          uidValidity: facts?.uidValidity ?? null,
+          lastSyncedUid,
+          highestModseq: facts?.highestModseq ?? null,
+          syncEpoch: facts?.syncEpoch ?? 0
+        },
+        server: {
+          uidValidity,
+          uidNext,
+          highestModseq: mailbox.highestModseq != null ? String(mailbox.highestModseq) : null,
+          exists,
+          noModseq: Boolean(mailbox.noModseq)
+        },
+        caps,
+        limit
+      })
+      passMode =
+        plan.mode === "delta-qresync"
+          ? "qresync"
+          : plan.mode === "delta-condstore"
+            ? "condstore"
+            : plan.mode === "noop"
+              ? "noop"
+              : plan.mode === "reset"
+                ? "reset"
+                : "full"
+      passId = startSyncPass({
+        accountId: this.account.id,
+        folderId: folder.id,
+        kind: plan.mode === "bootstrap" ? "bootstrap" : "delta",
+        mode: passMode
+      })
+      // noop / reset 没有可取的区间：用 from=1、highest=0 保证不会触发 "0:*"
+      const from = "from" in plan ? plan.from : 1
+      const highest = "to" in plan ? plan.to : 0
+      const expected = "expected" in plan ? plan.expected : 0
+      if (DEBUG) {
+        logger.info("[sync] plan", this.account.email, folder.path, plan.mode, {
+          from,
+          highest,
+          expected,
+          baseline: facts?.highestModseq ?? null,
+          serverModseq: mailbox.highestModseq != null ? String(mailbox.highestModseq) : null
+        })
+      }
+      // 只有增量收到的新邮件才自动预取附件
+      const incremental = lastSyncedUid > 0 && plan.mode !== "bootstrap"
       let maxUid = lastSyncedUid
       const bodyItems: { uid: number; structure?: MessageStructureObject }[] = []
 
@@ -1580,6 +1787,12 @@ export class SyncEngine {
         }
       }
 
+      // CONDSTORE 回退：QRESYNC 的 changed/vanished 已由 SELECT 期间的事件送达；
+      // 只有 CONDSTORE 时显式拉一次 CHANGEDSINCE，补齐旧邮件上的已读/星标变化。
+      if (plan.mode === "delta-condstore") {
+        await this.fetchChangedFlags(folder, plan.changedSince)
+      }
+
       // 光标先推进再取正文：头部落库后即使正文失败，下一轮 bodyBackfillLoop 也会按
       // idsNeedingBody 补回来，不至于让整个文件夹卡在「没同步完」。
       updateFolderCursor(folder.id, {
@@ -1587,6 +1800,11 @@ export class SyncEngine {
         uidNext,
         lastSyncedUid: maxUid
       })
+      // 事实只在本次 SELECT/FETCH 成功后推进；中途失败时下轮仍用旧 modseq 重试。
+      setFolderHighestModseq(
+        folder.id,
+        mailbox.highestModseq != null ? String(mailbox.highestModseq) : null
+      )
       updateFolderCounts(folder.id, countFolder(folder.id))
       if (DEBUG) {
         logger.info("[sync] folder", folder.path, {
@@ -1682,7 +1900,8 @@ export class SyncEngine {
       try {
         const mailbox = client.mailbox
         if (mailbox && Number(mailbox.exists ?? 0) > 0) {
-          await client.messageFlagsAdd("1:*", ["\\Seen"], { uid: false })
+          // 整箱 STORE 会为每封触发 flags 事件；本地下面一次性标完，事件无需再逐封处理
+          await this.withoutServerEvents(() => client.messageFlagsAdd("1:*", ["\\Seen"], { uid: false }))
         }
       } finally {
         lock.release()
@@ -1712,22 +1931,24 @@ export class SyncEngine {
         const before = Number(mailbox.exists ?? 0)
         serverBefore = before
         if (before > 0) {
-          await client.messageDelete("1:*", { uid: false })
-          // QQ/部分服务器对批量 EXPUNGE 不可靠：复查一次，剩下的按 UID 逐批补删。
-          // 服务器已经把 exists 归零时不必再 FETCH（空箱的 1:* 有些服务器会回 BAD）。
-          const current = client.mailbox
-          if (current && Number(current.exists ?? 0) > 0) {
-            const left: number[] = []
-            for await (const message of client.fetch("1:*", { uid: true }, { uid: true })) {
-              if (typeof message.uid === "number") left.push(message.uid)
-            }
-            if (left.length > 0) {
-              await client.messageDelete(left.join(","), { uid: true })
+          await this.withoutServerEvents(async () => {
+            await client.messageDelete("1:*", { uid: false })
+            // QQ/部分服务器对批量 EXPUNGE 不可靠：复查一次，剩下的按 UID 逐批补删。
+            // 服务器已经把 exists 归零时不必再 FETCH（空箱的 1:* 有些服务器会回 BAD）。
+            const current = client.mailbox
+            if (current && Number(current.exists ?? 0) > 0) {
+              const left: number[] = []
               for await (const message of client.fetch("1:*", { uid: true }, { uid: true })) {
-                if (typeof message.uid === "number") remaining += 1
+                if (typeof message.uid === "number") left.push(message.uid)
+              }
+              if (left.length > 0) {
+                await client.messageDelete(left.join(","), { uid: true })
+                for await (const message of client.fetch("1:*", { uid: true }, { uid: true })) {
+                  if (typeof message.uid === "number") remaining += 1
+                }
               }
             }
-          }
+          })
         }
         if (remaining === 0) {
           const uidNext = Math.max(Number(mailbox.uidNext), folder.uidNext ?? 0)
@@ -1828,7 +2049,11 @@ export class SyncEngine {
       const lock = await client.getMailboxLock(group.folder.path)
       try {
         const uids = group.items.map((item) => item.uid).join(",")
-        const response = await client.messageMove(uids, target.path, { uid: true })
+        // MOVE 会在源文件夹触发 EXPUNGE；本地行还要按 COPYUID 改成目标 UID，
+        // 让事件先删掉源行会让 moveMessageRow 找不到行。操作期间暂停事件处理。
+        const response = await this.withoutServerEvents(() =>
+          client.messageMove(uids, target.path, { uid: true })
+        )
         const uidMap = response ? response.uidMap : undefined
         for (const item of group.items) {
           const nextUid = uidMap ? uidMap.get(item.uid) : undefined
@@ -1877,19 +2102,21 @@ export class SyncEngine {
         // QQ 对多 UID 的 EXPUNGE 不可靠：实测一次删 3 封只掉 1 封，剩下 2 封还在服务器上，
         // 本地行却已经删掉，下一轮对账又拉回来 —— 用户看到的就是「全选后只删了一条」。
         // 所以先整批删，再复查一遍 UID，剩下的逐封补删，最后按真实结果删本地行。
-        await client.messageDelete(uids, { uid: true })
         const remaining = new Set<number>()
-        for await (const message of client.fetch(uids, { uid: true }, { uid: true })) {
-          if (typeof message.uid === "number") remaining.add(message.uid)
-        }
-        for (const uid of [...remaining]) {
-          try {
-            await client.messageDelete(String(uid), { uid: true })
-            remaining.delete(uid)
-          } catch (error) {
-            logger.error("[sync] delete retry failed", group.folder.path, uid, String(error))
+        await this.withoutServerEvents(async () => {
+          await client.messageDelete(uids, { uid: true })
+          for await (const message of client.fetch(uids, { uid: true }, { uid: true })) {
+            if (typeof message.uid === "number") remaining.add(message.uid)
           }
-        }
+          for (const uid of [...remaining]) {
+            try {
+              await client.messageDelete(String(uid), { uid: true })
+              remaining.delete(uid)
+            } catch (error) {
+              logger.error("[sync] delete retry failed", group.folder.path, uid, String(error))
+            }
+          }
+        })
         const gone = group.items.filter((item) => !remaining.has(item.uid))
         if (gone.length > 0) {
           const goneIds = gone.map((item) => item.id)
@@ -1952,12 +2179,16 @@ export class SyncEngine {
         const lock = await client.getMailboxLock(group.folder.path)
         try {
           if (group.read.length > 0) {
-            await client.messageFlagsAdd(group.read.join(","), ["\\Seen"], { uid: true })
+            await this.withoutServerEvents(() =>
+              client.messageFlagsAdd(group.read.join(","), ["\\Seen"], { uid: true })
+            )
             for (const uid of group.read) this.pendingFlags.delete(folderId + ":" + String(uid))
             deletePendingFlags(folderId, group.read)
           }
           if (group.unread.length > 0) {
-            await client.messageFlagsRemove(group.unread.join(","), ["\\Seen"], { uid: true })
+            await this.withoutServerEvents(() =>
+              client.messageFlagsRemove(group.unread.join(","), ["\\Seen"], { uid: true })
+            )
             for (const uid of group.unread) this.pendingFlags.delete(folderId + ":" + String(uid))
             deletePendingFlags(folderId, group.unread)
           }
@@ -2074,7 +2305,18 @@ export class SyncEngine {
     const inbox = this.inboxFolder()
     if (!client || !inbox) return
     try {
-      await client.mailboxOpen(inbox.path)
+      // 重连/首次进入 IDLE 时带上 QRESYNC 基线：离线期间的删除与已读在 SELECT
+      // 阶段就以事件补齐；已经选中的邮箱 imapflow 会忽略这些参数，不会重复 SELECT。
+      const facts = getFolderSyncFacts(inbox.id)
+      const caps = this.serverCaps(client)
+      const options =
+        facts?.highestModseq &&
+        facts.uidValidity !== null &&
+        facts.lastSyncedUid > 0 &&
+        caps.qresync
+          ? { changedSince: BigInt(facts.highestModseq), uidValidity: BigInt(facts.uidValidity) }
+          : undefined
+      await client.mailboxOpen(inbox.path, options)
     } catch (error) {
       logger.error("[sync] mailboxOpen inbox failed", String(error))
     }

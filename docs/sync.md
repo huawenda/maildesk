@@ -164,6 +164,32 @@ Manager (单例)
 每次重试前重新读库里的游标，从断点之后继续；连接不可用则直接抛出，交给账户级重连，
 `syncAll` / `pollFolders` 也不会拿死连接继续试剩下的文件夹。
 
+### 6.1 决策与 QRESYNC（P2）
+
+每轮 `syncFolderOnce` 的「做什么」由纯函数 `src/main/sync/plan.ts` 的 `planPass()` 决定：
+
+```
+facts（持久化） + server（本次 SELECT） + caps（连接能力）
+  → reset | bootstrap | delta-qresync | delta-condstore | delta-full | noop
+```
+
+- **reset**：`uid_validity` 变了。执行器清空重拉（P3 才改成 carry 认领）。
+- **bootstrap**：`last_synced_uid <= 0`，取首屏窗口。
+- **noop**：没有新 UID、`highest_modseq` 也没变，跳过 FETCH（仍更新 uid_next / 快照）。
+- **delta-qresync**：有 modseq 基线且服务器启用 QRESYNC。`getMailboxLock(path, { changedSince, uidValidity })`
+  让 SELECT 直接带回 VANISHED 与变化标志；imapflow 把它们派发成 `expunge`（`vanished: true`）与 `flags` 事件，
+  全局监听器立刻落库。新 UID 仍按 `last_synced_uid + 1 .. uid_next - 1` 拉头。
+- **delta-condstore**：只有 CONDSTORE。新头照常拉，旧邮件的标志用
+  `fetch("1:*", { uid: true, flags: true }, { changedSince })` 补；删除仍交给对账（CHANGEDSINCE 拿不到消失的 UID）。
+- **delta-full**：两者都没有。只拉新头；删除/标志交给对账。不是 `1:*` 全量扫描。
+
+注意：`getMailboxLock` 的 QRESYNC 参数**只在这次真的 SELECT 时生效**；常驻 IDLE 的 INBOX 已经选中，
+参数会被忽略，离线期间的删除/已读靠 `openInboxForIdle()` 重连时带基线补，在线期间靠事件。
+详见 `docs/pitfalls.md` 的 QRESYNC 条目。
+
+事实推进：`updateFolderCursor` 之后写 `folder.highest_modseq`；任何一步失败都不推进，
+下一轮继续用旧 modseq 重试。`sync_pass` 记录 `mode`（`qresync` / `condstore` / `full` / `noop` / `reset`）。
+
 ## 7. 正文与内嵌图（`fetchBodies`）
 
 实现集中在 `sync/bodies.ts` 的 `BodySync`（2026-11-27 从 engine 拆出）：engine 的 `fetchBodies` / `bodyBackfillLoop` / `kickBodyBackfill` 只是转发，进度与 `bodies` 事件通过 `BodySyncContext` 注入。
@@ -372,11 +398,16 @@ Manager (单例)
 
 - **IDLE**：`openInboxForIdle` 让 INBOX 保持选中；imapflow `autoIdleDelay: 5s`。
   `exists` 事件（仅收件箱）→ `schedule(syncFolder(inbox, FIRST_SYNC_LIMIT))` → 回到 IDLE。
+  重连/首次进入 IDLE 时 `mailboxOpen` 带 QRESYNC 基线，离线期间的删除/已读在 SELECT 阶段补齐。
+- **QRESYNC 事件**：连接建立时挂 `expunge` / `flags` 监听（都先确认 `this.client === client`）。
+  `expunge.uid` 存在就按 UID 删本地行并清附件缓存；`flags` 更新已读/星标。本地有同一封的待推送项
+  且值不同时以本地为准，等 `flushFlags`；值相同就清掉待推送项。事件不逐条 COUNT，
+  200ms 内合并成一次计数刷新，并发 `reconcile` 事件让界面重拉列表（`removed` / `flags` 计数）。
 - **60s 兜底轮询**：对所有「已启用且同步过」（`uidValidity` 非空）的文件夹各做一次常规增量
   `syncFolder(folder, quiet = true)`，只从各自游标往后取新 UID，不枚举 `1:*`；
   QQ 实测不主动推新邮件，只有再次 SELECT 才回 EXISTS，所以除了 IDLE 还要这层兜底。
   轮询走队列；`quiet = true` 不把状态灯切到「正在同步」；单个文件夹失败只记日志；
-  循环结束再 `openInboxForIdle()` 回到 IDLE。删除 / 移动 / 已读这类旧邮件的变化仍由对账兜底。
+  循环结束再 `openInboxForIdle()` 回到 IDLE。没有 QRESYNC 的服务器上，删除 / 移动 / 已读仍由对账兜底。
 - **主连接健康检查**（30s）：半开 socket 不会触发 `close`，定时检查 `client.usable`，
   不可用就 `dropDeadConnection()`（置空 + 退避重连）；轮询、对账、同步循环在每次操作前也做同样的检查，
   不会拿死连接反复失败。
@@ -390,8 +421,13 @@ Manager (单例)
 
 ## 12. 本地操作（服务器先行）
 
-- 已读/未读：`markRead` 把 `folderId:uid → bool` 放进 `pendingFlags`，
-  `flushFlags` 用 `STORE \Seen` 推送；失败留在 map 里，下次对账前重试。
+- **本地操作期间暂停服务器事件**：`moveMessages` / `deleteMessages` / `emptyFolder` / 归档删除服务器副本 /
+  整箱标已读都会在服务器侧触发 EXPUNGE 或 FLAGS。事件处理器如果同时落库，会和「先 MOVE、再按 COPYUID
+  改本地 UID」抢顺序（事件先删掉源行，`moveMessageRow` 就找不到行）。这些操作通过
+  `withoutServerEvents()` 把 `expunge` / `flags` 处理暂停，结束后由本地逻辑或下一轮对账收尾。
+- 已读/未读：`markRead` 把 `folderId:uid → bool` 写进 `pending_flag`（先落库）并同步内存 `pendingFlags`，
+  `flushFlags` 用 `STORE \Seen` 推送；成功后删行，失败留在库里，下次对账前重试。
+  服务器侧的 `flags` 事件如果给出相同值，会清掉对应待推送项；值不同时以本地待推送为准。
 - 移动：`messageMove(..., { uid: true })`；服务器返回 `uidMap` 就原地 `moveMessageRow`，
   没返回（QQ 不支持 UIDPLUS）就删本地行，交给下一轮对账拉回。
 - 删除：非永久 → 移到垃圾箱（已在垃圾箱的直接 purge）；永久 → `purgeByFolder`。
@@ -504,7 +540,7 @@ Manager (单例)
 | `folder.last_synced_uid` | 增量起点（下一封从 +1 开始） |
 | `folder.backfill_uid` | 历史回溯游标（`null` 未开始 / `< 1` 到底） |
 | `folder.server_snapshot` | 上次**真正扫描成功**的 `messages:unseen:uidNext` 快照（v18）；重启后装回 `lastReconcileStatus`，服务端没变就跳过深度扫描 |
-| `folder.highest_modseq` | 上次成功同步的 HIGHESTMODSEQ（v18，TEXT 十进制）。P1 只落值，QRESYNC 读取在 P2 接入 |
+| `folder.highest_modseq` | 上次成功同步的 HIGHESTMODSEQ（v18，TEXT 十进制）。P2 起作为 QRESYNC/CONDSTORE 的 `changedSince`；失败不推进 |
 | `folder.sync_epoch` | UIDVALIDITY 重建次数（v18）；P3 用它隔离旧 UID 行 |
 | `folder.last_scan_kind/at` / `last_error` | 最近一次同步类型、时间与错误（v18），供面板与排障 |
 | `pending_flag` | 本地已读/未读待推送队列（v18）；`markRead` 先落库再联网，`flushFlags` 成功才删行 |
@@ -575,9 +611,10 @@ FTS5 的触发器挂在 `message` 的 INSERT/DELETE/UPDATE 上；删文件夹必
 
 ### 未做（按优先级）
 
-1. 增量仍以 `last_synced_uid` 水位 + STATUS 快照判断，未接 QRESYNC/CONDSTORE（P2）；
-   大邮箱的深度对账仍会枚举 `1:*`，只是启动与浅轮不再做。
-2. 多账户 / 首装流程还没有自动化验证；跨账户隔离目前靠代码审查。
+1. QRESYNC/CONDSTORE 增量已接（P2）；但只有 CONDSTORE 的服务器上，删除仍靠对账的 UID 差集；
+   每 5 轮的深度对账仍会枚举 `1:*`，作为安全网保留。
+2. UIDVALIDITY 重建仍是「清空重拉」，未做 carry 认领（P3）；重建后已读/星标需要重新拉取才能恢复。
+3. 多账户 / 首装流程还没有自动化验证；跨账户隔离目前靠代码审查。
 
 ## 20. 变更记录
 
@@ -636,3 +673,4 @@ FTS5 的触发器挂在 `message` 的 INSERT/DELETE/UPDATE 上；删文件夹必
 | 2026-12-08 | 修附件「取消后重试失败」：取消标记从下载器级 Set 改为每次尝试的局部标志，`run()` 不再用上一次的标记拦截新任务；`cancel()` 同步把 job 从任务表摘掉（旧 job 的 `finally` 只在仍是当前任务时删除），重试立刻新建；同时避免旧流的 catch 在标记被清后误发 `error` 留下「失败」项 |
 | 2026-12-07 | 内存收敛：`repairSnippets()` 每批 500 → 50（仍是最多 1 万封，老数据首启不再把 500 封 HTML 正文同时读进内存）；下载管理器 `downloads` 只保留进行中任务，完成 / 失败 / 取消即移除（标题栏下载浮层已下线，`attachments:downloads` 不再返回手动历史） |
 | 2026-12-13 | 同步事实持久化（迁移 v18，P1）：`lastReconcileStatus` 落 `folder.server_snapshot`，启动有快照时首轮走浅对账、不再深度扫描；`pendingFlags` 落 `pending_flag`，`markRead` 先写库、`flushFlags` 成功才删，重启续推；新增 `sync_pass` 记录每轮文件夹/对账摘要（每账户保留 300 条）；`UIDVALIDITY` 变化时清 `highest_modseq`/快照并递增 `sync_epoch`；新增 `sync-state.ts` 与 13 例单测。QRESYNC/CONDSTORE 与 epoch 重建在 P2/P3 接入 |
+| 2026-12-13 | QRESYNC/CONDSTORE 增量（P2）：新增纯决策 `sync/plan.ts` 的 `planPass()`（reset / bootstrap / delta-qresync / delta-condstore / delta-full / noop，11 例单测）；连接开启 `qresync: true`，`syncFolderOnce` 用持久化 `highest_modseq` 作为 `changedSince`，SELECT 期间的 VANISHED/FLAGS 由全局 `expunge`/`flags` 监听器落库；无 QRESYNC 时用 `CHANGEDSINCE` 补标志，删除仍交对账；`openInboxForIdle` 重连时带基线；服务器事件 200ms 合并成一次计数刷新并补发 `reconcile` 事件；本地 MOVE/DELETE/整箱已读/归档删除期间用 `withoutServerEvents()` 暂停事件处理，避免和本地行改序。新增 `updateFlagsByUid` / `deleteMessageByUid` 与 pitfalls 条目 |

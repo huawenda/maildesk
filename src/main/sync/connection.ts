@@ -37,6 +37,9 @@ export function buildImapOptions(
     auth: { user: target.username, pass: password },
     clientInfo: { name: "MailDesk", version: app.getVersion(), vendor: "local" },
     logger: false,
+    // QRESYNC（RFC 7162）：服务器支持时 ENABLE QRESYNC，SELECT 期间直接带出
+    // VANISHED 与变化标志；不支持时 imapflow 自动忽略，不影响现有路径。
+    qresync: true,
     // 弱网/企业 VPN 的首包与握手经常要十几秒，15s 会在「其实能连上」的网络里误判超时
     connectionTimeout: 30_000,
     greetingTimeout: 30_000,

@@ -2,7 +2,8 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { all, closeDb, openDb, run } from "./index"
+import { all, closeDb, get, openDb, run } from "./index"
+import { deleteMessageByUid, saveIncoming, updateFlagsByUid } from "./messages"
 import {
   countPendingFlags,
   deletePendingFlag,
@@ -102,6 +103,56 @@ describe("folder 同步事实", () => {
     expect(after?.highestModseq).toBeNull()
     expect(after?.serverSnapshot).toBeNull()
     expect(after?.syncEpoch).toBe(1)
+  })
+})
+
+describe("按 UID 对齐服务器事件", () => {
+  const incoming = (uid: number) => ({
+    uid,
+    messageId: `mid-${uid}`,
+    subject: `s${uid}`,
+    fromName: null,
+    fromAddr: null,
+    to: [],
+    cc: [],
+    sentAt: Date.now(),
+    size: 100,
+    isRead: false,
+    isFlagged: false,
+    hasHtml: false,
+    hasAttachments: false,
+    snippet: null
+  })
+
+  it("flags 事件更新已读/星标；未知 UID 返回 false", () => {
+    saveIncoming(FOLDER, [incoming(30), incoming(31)])
+
+    expect(updateFlagsByUid(FOLDER, 30, true, true)).toBe(true)
+    const row = get<{ is_read: number; is_flagged: number }>(
+      "SELECT is_read, is_flagged FROM message WHERE folder_id = ? AND uid = 30",
+      FOLDER
+    )
+    expect(row?.is_read).toBe(1)
+    expect(row?.is_flagged).toBe(1)
+
+    expect(updateFlagsByUid(FOLDER, 999, true, false)).toBe(false)
+  })
+
+  it("VANISHED 只删指定 UID，不动归档行", () => {
+    saveIncoming(FOLDER, [incoming(40)])
+    run("UPDATE message SET archived_at = ? WHERE folder_id = ? AND uid = 40", Date.now(), FOLDER)
+    // 归档行在真实数据里会被改成负数合成 UID；这里直接造一个同 UID 的归档行验证保护
+    expect(deleteMessageByUid(FOLDER, 40)).toBeNull()
+    expect(
+      get<{ c: number }>("SELECT COUNT(*) AS c FROM message WHERE folder_id = ? AND uid = 40", FOLDER)?.c
+    ).toBe(1)
+
+    saveIncoming(FOLDER, [incoming(41)])
+    const deleted = deleteMessageByUid(FOLDER, 41)
+    expect(deleted).not.toBeNull()
+    expect(
+      get<{ c: number }>("SELECT COUNT(*) AS c FROM message WHERE folder_id = ? AND uid = 41", FOLDER)?.c
+    ).toBe(0)
   })
 })
 

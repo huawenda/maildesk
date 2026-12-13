@@ -65,6 +65,11 @@ export function setFolderScan(folderId: string, kind: string, at = Date.now()): 
   run("UPDATE folder SET last_scan_kind = ?, last_scan_at = ? WHERE id = ?", kind, at, folderId)
 }
 
+/** 同步成功后写入本次 SELECT 的 HIGHESTMODSEQ（十进制字符串，避免 Number 精度丢失）。 */
+export function setFolderHighestModseq(folderId: string, modseq: string | null): void {
+  run("UPDATE folder SET highest_modseq = ? WHERE id = ?", modseq, folderId)
+}
+
 export function setFolderLastError(folderId: string, error: string | null): void {
   run("UPDATE folder SET last_error = ? WHERE id = ?", error, folderId)
 }

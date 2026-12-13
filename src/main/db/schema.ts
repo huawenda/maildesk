@@ -321,5 +321,54 @@ export const MIGRATIONS: string[] = [
   // v18：同步事实持久化。重启后不再深度扫描、待推送已读不再丢、每轮同步有据可查。
   // 只加列/表，不改旧语义；关闭新同步路径时这些列会被忽略。
   // 列/表定义抽在 SYNC_FACTS_*，供 ensureSyncFactsSchema 在「共库导致版本领先」时补一次。
-  SYNC_FACTS_MIGRATION
+  SYNC_FACTS_MIGRATION,
+  // v19：UIDVALIDITY 重建的 carry。重置前把非归档邮件的正文、已读/星标与附件元数据
+  // 复制到 carry 表，重建扫描时按 RFC Message-ID 认领：复用旧 message.id，正文与附件
+  // 缓存都不重下。认领后删 carry；回溯到底或超过 30 天清理未认领的。
+  `
+  CREATE TABLE message_carry (
+    old_id TEXT PRIMARY KEY,
+    folder_id TEXT NOT NULL REFERENCES folder(id) ON DELETE CASCADE,
+    rfc_message_id TEXT NOT NULL,
+    is_read INTEGER NOT NULL,
+    is_flagged INTEGER NOT NULL,
+    has_html INTEGER NOT NULL,
+    has_attachments INTEGER NOT NULL,
+    snippet TEXT,
+    body_text TEXT,
+    body_html TEXT,
+    created_at INTEGER NOT NULL,
+    UNIQUE(folder_id, rfc_message_id)
+  );
+  CREATE INDEX idx_message_carry_folder ON message_carry(folder_id);
+
+  CREATE TABLE attachment_carry (
+    id TEXT PRIMARY KEY,
+    old_message_id TEXT NOT NULL REFERENCES message_carry(old_id) ON DELETE CASCADE,
+    filename TEXT,
+    mime TEXT,
+    size INTEGER,
+    content_id TEXT,
+    local_path TEXT,
+    part TEXT,
+    cached_at INTEGER
+  );
+  CREATE INDEX idx_attachment_carry_message ON attachment_carry(old_message_id);
+  `,
+  // v20：无 UIDPLUS 服务器的移动保护。MOVE 拿不到 COPYUID 时先把本地行搬到目标
+  // （负数合成 UID）并记一条 pending_move；对账在目标看到同一 RFC Message-ID 时
+  // 回填真实 UID，移动失败（源箱还能看到它）则搬回去。正文/附件/已读都保留。
+  `
+  CREATE TABLE pending_move (
+    message_id TEXT PRIMARY KEY REFERENCES message(id) ON DELETE CASCADE,
+    from_folder_id TEXT NOT NULL,
+    to_folder_id TEXT NOT NULL,
+    rfc_message_id TEXT,
+    old_uid INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE INDEX idx_pending_move_target ON pending_move(to_folder_id, rfc_message_id);
+  CREATE INDEX idx_pending_move_source ON pending_move(from_folder_id, rfc_message_id);
+  `
 ]

@@ -48,11 +48,13 @@ import {
   nextLocalUid,
   messageIdsInFolder,
   oldestUid,
-  saveIncoming,
+  saveIncomingWithCarry,
   setSnippet
 } from "../db/messages"
 import type { IncomingMessage } from "../db/messages"
 import { getSettings } from "../db/settings"
+import { clearFolderCarry } from "../db/carry"
+import { upsertPendingMove } from "../db/pending"
 import {
   deletePendingFlag,
   deletePendingFlags,
@@ -684,6 +686,12 @@ export class SyncEngine {
           failed += 1
           continue
         }
+        // pending_move 的服务器副本在目标箱，这里拿不到它的真实 UID；先拒绝，
+        // 等对账认领后再移动，避免把负数 UID 发给服务器
+        if (locator.uid < 1) {
+          failed += 1
+          continue
+        }
         sourceFolders.add(folder.id)
         try {
           if (!(await this.fetchBodyNow(id))) throw new Error("正文未取全")
@@ -865,7 +873,7 @@ export class SyncEngine {
       await this.ensureConnected()
       const client = this.client
       if (!client) throw ipcError("network", "未连接")
-      const locators = messageLocators(ids).filter((item) => item.archivedAt === null)
+      const locators = messageLocators(ids).filter((item) => item.archivedAt === null && item.uid >= 1)
       const groups = new Map<string, typeof locators>()
       for (const item of locators) {
         const list = groups.get(item.folderId)
@@ -1526,6 +1534,8 @@ export class SyncEngine {
     if (cursor === null || cursor < 1) {
       // 已经到最底（或本来就是空的），标成 0 免得每轮重复选中它
       updateBackfillUid(folder.id, 0)
+      // 回溯到底：UIDVALIDITY 重建时没被认领的 carry 不可能再被扫到
+      clearFolderCarry(folder.id)
       return true
     }
     const local = countFolder(folder.id).total
@@ -1544,6 +1554,8 @@ export class SyncEngine {
       // 本地已经一封不差，直接把这箱标成翻完，不必再走一遍 UID 空间
       if (serverTotal > 0 && local >= serverTotal) {
         updateBackfillUid(folder.id, 0)
+        // 本地已经一封不差：carry 里剩下的都是服务器上已不存在的旧邮件
+        clearFolderCarry(folder.id)
         this.backfillProgress = null
         this.lastFolderSyncAt.set(folder.id, Date.now())
         this.hooks.emit({
@@ -1570,7 +1582,7 @@ export class SyncEngine {
       let batch: IncomingMessage[] = []
       const flush = () => {
         if (batch.length === 0) return
-        saveIncoming(folder.id, batch)
+        saveIncomingWithCarry(folder.id, batch)
         batch = []
       }
       for await (const message of client.fetch(from + ":" + to, HEADER_QUERY, { uid: true })) {
@@ -1587,6 +1599,7 @@ export class SyncEngine {
       const done = countFolder(folder.id)
       updateFolderCounts(folder.id, done)
       const finished = from <= 1 || (serverTotal > 0 && done.total >= serverTotal)
+      if (finished) clearFolderCarry(folder.id)
       this.backfillProgress = finished
         ? null
         : { folderId: folder.id, done: done.total, total: Math.max(serverTotal, done.total) }
@@ -1684,9 +1697,9 @@ export class SyncEngine {
       let facts = persisted
       let lastSyncedUid = facts?.lastSyncedUid ?? folder.lastSyncedUid
       if (facts?.uidValidity != null && facts.uidValidity !== uidValidity) {
-        // PRD FR-05.4：UIDVALIDITY 变了就意味着 UID 全部失效，整箱重来
-        logger.info("[sync] UIDVALIDITY changed", folder.path, facts.uidValidity, "->", uidValidity, "清空重拉")
-        dropMessageCaches(messageIdsInFolder(folder.id, false))
+        // PRD FR-05.4：UIDVALIDITY 变了，UID 全部失效；走 carry 重建——
+        // 不删附件缓存文件，正文/已读/星标/附件元数据按 Message-ID 认领回来
+        logger.info("[sync] UIDVALIDITY changed", folder.path, facts.uidValidity, "->", uidValidity, "carry 重建")
         resetFolderAfterUidValidity(folder.id)
         resetBackfillUid(folder.id)
         resetFolderSyncFacts(folder.id)
@@ -1756,7 +1769,7 @@ export class SyncEngine {
         let batch: IncomingMessage[] = []
         const flush = () => {
           if (batch.length === 0) return
-          added += saveIncoming(folder.id, batch)
+          added += saveIncomingWithCarry(folder.id, batch)
           // 每批落库后立刻推进游标：连接在 FETCH 中途断掉时，下次从这一批之后继续，
           // 不再从文件夹开头重拉（弱网/大邮箱下这是「稳住」的关键）。
           updateFolderCursor(folder.id, {
@@ -1859,15 +1872,16 @@ export class SyncEngine {
     return this.schedule(async () => {
       const locators = messageLocators(ids)
       for (const locator of locators) {
-        // 归档邮件服务器上没有 UID，不需要推已读
-        if (locator.archivedAt !== null) continue
+        // 归档邮件服务器上没有 UID；负数 UID 是无 UIDPLUS 移动的 pending 行，
+        // 目标文件夹认领后会回填真实 UID，这一轮先只改本地
+        if (locator.archivedAt !== null || locator.uid < 1) continue
         const key = locator.folderId + ":" + String(locator.uid)
         this.pendingFlags.set(key, read)
         // 先落库再联网：进程在 flush 之前退出，重启后仍会把这次已读推上去
         upsertPendingFlag(this.account.id, locator.folderId, locator.uid, read)
       }
       // 全是本地归档邮件时不联网；本地已读态由 IPC 层直接写库
-      if (!locators.some((locator) => locator.archivedAt === null)) return
+      if (!locators.some((locator) => locator.archivedAt === null && locator.uid >= 1)) return
       await this.ensureConnected()
       await this.flushFlags()
     })
@@ -2012,16 +2026,23 @@ export class SyncEngine {
   }
 
   private async moveByFolder(
-    locators: { id: string; folderId: string; uid: number; archivedAt: number | null }[],
+    locators: { id: string; folderId: string; uid: number; messageId: string | null; archivedAt: number | null }[],
     target: Folder
   ): Promise<{ moved: number; failed: number }> {
     const client = this.client
     // 已归档的邮件服务器上没有副本：只在本地换文件夹，合成负数 UID
     const archived = locators.filter((item) => item.archivedAt !== null)
-    const live = locators.filter((item) => item.archivedAt === null)
+    // 负数 UID = 无 UIDPLUS 的移动还在等对账认领；先不允许二次移动
+    const pending = locators.filter((item) => item.archivedAt === null && item.uid < 1)
+    const live = locators.filter((item) => item.archivedAt === null && item.uid >= 1)
     if (live.length > 0 && !client) throw ipcError("network", "未连接")
     let moved = 0
     let failed = 0
+    for (const item of pending) {
+      if (item.folderId === target.id) continue
+      failed += 1
+      logger.warn("[sync] move while pending", item.id, "等待上一笔移动被对账认领")
+    }
     for (const item of archived) {
       if (item.folderId === target.id) continue
       try {
@@ -2059,8 +2080,19 @@ export class SyncEngine {
           const nextUid = uidMap ? uidMap.get(item.uid) : undefined
           if (typeof nextUid === "number") {
             moveMessageRow(item.id, target.id, nextUid)
+          } else if (item.messageId) {
+            // 无 COPYUID（QQ 等）：本地先搬到目标（合成负数 UID）并记 pending_move，
+            // 目标文件夹对账看到同一 Message-ID 时回填真实 UID；正文/附件/已读都保留。
+            moveMessageRow(item.id, target.id, nextLocalUid(target.id))
+            upsertPendingMove({
+              messageId: item.id,
+              fromFolderId: group.folder.id,
+              toFolderId: target.id,
+              rfcMessageId: item.messageId,
+              oldUid: item.uid
+            })
           } else {
-            // 服务器没给 COPYUID：先删本地，目标文件夹下次对账会重新拉回来
+            // 连 Message-ID 都没有，无法回头认领：退回旧的「删本地、目标重拉」
             dropMessageCaches([item.id])
             deleteMessageRows([item.id])
           }
@@ -2080,9 +2112,20 @@ export class SyncEngine {
     locators: { id: string; folderId: string; uid: number }[]
   ): Promise<{ deleted: number; failed: number }> {
     const client = this.client
-    if (!client) throw ipcError("network", "未连接")
+    // 负数 UID = pending_move 的本地行：服务器副本在目标箱，这里只清本地与 pending 记录
+    const localOnly = locators.filter((item) => item.uid < 1)
+    if (localOnly.length > 0) {
+      const ids = localOnly.map((item) => item.id)
+      dropMessageCaches(ids)
+      deleteMessageRows(ids)
+    }
+    const remote = locators.filter((item) => item.uid >= 1)
+    if (remote.length > 0 && !client) throw ipcError("network", "未连接")
+    let deleted = localOnly.length
+    let failed = 0
+    if (!client) return { deleted, failed }
     const groups = new Map<string, { folder: Folder; items: typeof locators }>()
-    for (const item of locators) {
+    for (const item of remote) {
       const folder = getFolder(item.folderId)
       if (!folder) continue
       let group = groups.get(folder.id)
@@ -2092,8 +2135,6 @@ export class SyncEngine {
       }
       group.items.push(item)
     }
-    let deleted = 0
-    let failed = 0
     for (const group of groups.values()) {
       const lock = await client.getMailboxLock(group.folder.path)
       try {

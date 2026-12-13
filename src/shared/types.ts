@@ -374,6 +374,16 @@ export type SyncEvent =
   | { type: "messages"; accountId?: string; folderId: string; added: number; bodiesDone?: boolean }
   /** 双向对账的结果：本地库被服务器状态修正了多少条（界面据此重拉列表）。 */
   | { type: "reconcile"; accountId?: string; added: number; removed: number; moved: number; flags: number; folders?: number }
+  /** 删除守卫拦下了一次可疑的批量删除（服务器列表为空/缺失过半/扫描不完整）。 */
+  | {
+      type: "guard"
+      accountId?: string
+      folderId: string
+      folder: string
+      reason: "incomplete" | "empty" | "mass"
+      known: number
+      missing: number
+    }
   | { type: "archive"; accountId?: string; archived: number; skipped: number; failed: number }
   /** 历史邮件的收件人/抄送姓名按原始头修正过（界面据此重拉列表，不弹新邮件提示）。 */
   | { type: "recipients"; accountId?: string; updated: number }

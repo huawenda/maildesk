@@ -1,8 +1,8 @@
 # MailDesk 同步引擎改造设计
 
-> 状态：设计草案（P1/P2 已实施，P3 未开始）
+> 状态：设计草案（P1/P2/P3 核心已实施，P3 收尾未完成）
 > 日期：2026-12-13
-> 实施状态：P0/P1/P2 已落地——迁移 v18、`src/main/db/sync-state.ts`、`pending_flag`、`server_snapshot`、`sync_pass`、启动浅对账；`src/main/sync/plan.ts` 的 `planPass()` 纯决策、QRESYNC/CONDSTORE/full 三级回退、全局 `expunge`/`flags` 事件、`openInboxForIdle` 基线；单测 17 个文件 / 119 例。删除守卫、UIDVALIDITY carry 重建、epoch 隔离仍在 P3。
+> 实施状态：P0/P1/P2/P3 核心已落地——迁移 v18 同步事实、`planPass` + QRESYNC/CONDSTORE、启动浅对账；P3 已加删除守卫、UIDVALIDITY carry（v19）与无 UIDPLUS 的 `pending_move`（v20），`guard` 事件接界面中性提示。剩余：`message.sync_epoch` 尚未参与查询、pending 行的二次移动/删除仍有边界限制、故障注入与真实 QRESYNC 账户矩阵未补。单测 22 个文件 / 139 例。
 > 适用分支：Electron（`main`）
 > 现有行为：见 [docs/sync.md](sync.md)
 > 产品规格：见 [docs/PRD.md](PRD.md)
@@ -397,20 +397,23 @@ const mb = await client.mailboxOpen(path, {
 
 ### 6.6 UIDVALIDITY 重建
 
-目标：**不丢已读、星标、附件缓存；正文按需重下。**
+目标：**不丢正文、已读、星标、附件缓存。**
 
-1. 开新 epoch：`sync_epoch += 1`，清空 `highest_modseq`、`last_synced_uid`、`backfill_uid`。
-2. 把当前 epoch 的行写入 `rekey_carry`（临时表）：`old_message_id, rfc_message_id, is_read, is_flagged, flags_json`。
-   - 只搬元数据，不搬正文，避免大字段复制；正文由正文链重下。
-3. 删除当前 epoch 的 `message` 行（附件元数据随外键级联；附件缓存文件按 RFC Message-ID 命名，不删）。
-4. 重新 LIST/SELECT，按窗口拉头部，逐批插入新行。
-5. 每插入一批，按 `rfc_message_id` 在 carry 里认领：
-   - 唯一命中 → 复用 `old_message_id` 作为新行主键，恢复已读/星标；附件缓存路径天然对上；
-   - 无命中或多命中 → 不猜，保留新行，多命中记日志。
-6. 全部扫描完成后，carry 里未认领的行丢弃；发 `reconcile` 事件。
-7. 若 RFC Message-ID 缺失（部分营销邮件），退化为按 `(subject, from, sent_at, size)` 指纹认领；仍不唯一则保留两份，不自动合并。
+实现（P3，迁移 v19）：
 
-> 长期方案（Phase 3 可选）：把“邮件身份”与“UID 位置”彻底解耦，引入 `message_location(message_id, folder_id, uid, epoch)`。届时 UIDVALIDITY 重置只是重写映射，不触碰正文与附件。本阶段先用 carry，避免大范围改查询。
+1. 开新 epoch：`sync_epoch += 1`，清空 `highest_modseq`、`server_snapshot`、`backfill_uid`。
+2. `resetFolderAfterUidValidity` 在删除事务里先把非归档邮件复制到 `message_carry`
+   （旧 id、RFC Message-ID、已读/星标、正文、摘要）与 `attachment_carry`（附件元数据副本）。
+   - 正文一起搬：UIDVALIDITY 重置是低频事件，宁可临时多占一份，也不重下正文、不丢附件缓存。
+3. 删除非归档的 `message` 行（附件随外键级联；附件缓存文件不删，路径第一段是旧 `message.id`）。
+4. 按首屏窗口拉头部，逐批插入新行。
+5. `saveIncomingWithCarry` 每批按 `rfc_message_id` 认领：
+   - 唯一命中 → 用旧 `message.id` 插入新行，恢复正文/已读/星标与附件行（附件 id 与 `cached_at` 不变，缓存路径对得上）；
+   - 无命中（含没有 Message-ID 的邮件）→ 按新邮件处理，正文重新下载。
+6. 认领后删除对应 carry 行；回溯到底时清掉剩余 carry，30 天兜底清理长期未回溯的文件夹。
+7. 不做 `(subject, from, sent_at, size)` 指纹认领：无法唯一命中时不猜，避免把两封不同邮件合并。
+
+> 长期方案：引入 `message_location(message_id, folder_id, uid, epoch)`，把邮件身份与 UID 位置彻底解耦；届时重置只重写映射，连 carry 都不需要。
 
 ### 6.7 删除守卫
 
@@ -428,9 +431,9 @@ else: 删除 missing
 被拒绝时：
 
 - 不删任何行；
-- 写 `folder.last_error = "guard:mass-absence"`；
-- 发一条 `state` 事件（错误可见），但**不**把整个账户置为 error；
-- 下一轮完整扫描再判断。
+- 写 `folder.last_error = "guard:empty" | "guard:mass" | "guard:incomplete"`；
+- 发 `guard` 事件（界面中性提示「已阻止一次批量删除」），**不**把整个账户置为 error；
+- 下一轮深度扫描再判断。当前实现对「扫描不完整」直接中止整轮对账；能走到守卫说明 FETCH 已完整结束。
 
 ### 6.8 标志冲突
 
@@ -443,7 +446,8 @@ else: 删除 missing
 ### 6.9 移动与复制
 
 - 有 UIDPLUS：用 `COPYUID`/`APPENDUID` 原地改行，避免对账。
-- 无 UIDPLUS（QQ）：标记 `pending_move`（可复用 `pending_flag` 表加 `kind`），立刻改本地；下一轮对账按 RFC Message-ID 认领，认领不到才删。
+- 无 UIDPLUS（QQ）：写 `pending_move`（迁移 v20，独立表），本地行先搬到目标（负数合成 UID），正文/附件/已读保留；对账在目标按 RFC Message-ID 回填真实 UID，源箱仍能看到则搬回（移动失败）。
+  - 限制：pending 期间不允许二次移动/移动进本地账户；永久删除只清本地与 pending，服务器副本可能残留到下一轮同步再出现；无 Message-ID 的邮件退回旧路径（删本地、目标重拉）。
 - 跨账户/本地账户路径保持现有 `moveToLocalFolder` / `moveToServerFolder` / `eml.ts`，不进入本次状态机。
 
 ---

@@ -135,7 +135,7 @@ Manager (单例)
 1. `getMailboxLock(path)` → SELECT。
 2. 读 `mailbox.uidValidity` / `uidNext`（`Number()` 转换，bigint 不能直接绑 SQLite）。
    - 任一为 `NaN`（`\Noselect` 容器或异常 SELECT）→ 直接跳过，绝不把无效值写进游标。
-3. **UIDVALIDITY 变化**：`clearFolderMessages` + `resetBackfillUid` + `lastSyncedUid = 0`，先按首屏窗口重拉最新一批，剩余历史由回溯循环补满整箱（不是一次 `1:*` 全拉）。
+3. **UIDVALIDITY 变化**：`resetFolderAfterUidValidity` 先把非归档邮件的正文/已读/星标与附件元数据复制到 `message_carry` / `attachment_carry`，再清空旧 UID 行；随后按首屏窗口重拉最新一批，剩余历史由回溯循环补满整箱。重建扫描时 `saveIncomingWithCarry` 按 RFC Message-ID 认领 carry，复用旧 `message.id`，正文与附件缓存（路径依赖旧 id）都不重下；认领后删 carry，回溯到底或 30 天后清理未认领的。
 4. 计算起点：
    - 增量：`from = lastSyncedUid + 1`；
    - 首次：`from = max(1, highest - limit + 1)`（`highest = uidNext - 1`）。
@@ -173,7 +173,7 @@ facts（持久化） + server（本次 SELECT） + caps（连接能力）
   → reset | bootstrap | delta-qresync | delta-condstore | delta-full | noop
 ```
 
-- **reset**：`uid_validity` 变了。执行器清空重拉（P3 才改成 carry 认领）。
+- **reset**：`uid_validity` 变了。执行器走 carry 重建（§6.3）：保留正文/已读/星标/附件缓存，再按新 UID 重扫。
 - **bootstrap**：`last_synced_uid <= 0`，取首屏窗口。
 - **noop**：没有新 UID、`highest_modseq` 也没变，跳过 FETCH（仍更新 uid_next / 快照）。
 - **delta-qresync**：有 modseq 基线且服务器启用 QRESYNC。`getMailboxLock(path, { changedSince, uidValidity })`
@@ -251,9 +251,10 @@ facts（持久化） + server（本次 SELECT） + caps（连接能力）
 
 - 缓存目录：`<userData>/attachments/<messageId>/<attachmentId>/<原文件名>`（`src/main/attachments.ts`）。
   按 mtime 做 LRU，超过 `CACHE_LIMIT`（1GB）从最旧的删；启动时与每次下载完成后各 prune 一次。
-- 删除随库走：永久删除邮件、删除文件夹、删除账户、`UIDVALIDITY` 变化清空重拉时，
+- 删除随库走：永久删除邮件、删除文件夹、删除账户时，
   先用 `messageIdsInFolder()` / `messageIdsInAccount()` 取 id，再 `dropMessageCaches(ids)`
   把 `<messageId>` 目录整个删掉，不等 LRU 兜底（账户删除走外键级联，必须在 `removeAccount()` 之前取）。
+  **UIDVALIDITY 重建不删缓存**：carry 复用旧 `message.id`，附件缓存路径不变。
 - 下载：`client.download(uid, part, { chunkSize: 2MB })` 的流直接 `pipeline` 进 `createWriteStream`，
   先写 `.part` 再 `rename`（中断不会留下能被当成缓存的半截文件），进度按已写字节节流 120ms 推给渲染层。
   **`chunkSize` 必须显式给，默认 2MB（`MAILDESK_ATTACHMENT_CHUNK` 可覆盖，256KB–8MB）**：
@@ -370,11 +371,13 @@ facts（持久化） + server（本次 SELECT） + caps（连接能力）
    - `\Flagged` 这类不进 STATUS 的变化由深度扫描兜底。
 4. 对每个目标文件夹：SELECT → `FETCH 1:* (UID FLAGS)` → `serverIndex`。
    - 服务端封数 > `RECONCILE_MAX_MESSAGES (20000)` 的箱子跳过，只靠增量。
-   - UIDVALIDITY 变化跳过，交给 `syncFolder` 清空后重拉最新窗口（其余靠回溯补齐）。
+   - UIDVALIDITY 变化跳过，交给 `syncFolder` 的 carry 重建（保留正文/已读/附件缓存，其余靠回溯补齐）。
 5. 本地与服务端做差集：
    - 只在服务端（arrival）→ 分块 200 取头部；若 `Message-ID` 命中「本地消失行」，
      直接 `moveMessageRow` 认领（保留正文/附件/已读态），否则插入新行并取正文；
-   - 只在本地（vanished）→ 未被认领的删除本地行；
+   - 只在本地（vanished）→ **先过删除守卫**（`sync/guards.ts`）：扫描不完整、服务器返回空列表、
+     或缺失超过一半（本地 ≥ 20 封）时拒绝删除，写 `folder.last_error = "guard:*"`、发 `guard` 事件；
+     通过后才删未被认领的本地行；
 6. 已读态：服务端 `\Seen` 覆盖本地；`pendingFlags` 里还没推上去的跳过。
 7. 更新游标（`lastSyncedUid = max(local, 服务端最大 UID)`）与计数。
 8. 本轮成功扫完的文件夹才更新 `lastReconcileStatus`（中途抛错则下轮重扫）。
@@ -428,8 +431,12 @@ facts（持久化） + server（本次 SELECT） + caps（连接能力）
 - 已读/未读：`markRead` 把 `folderId:uid → bool` 写进 `pending_flag`（先落库）并同步内存 `pendingFlags`，
   `flushFlags` 用 `STORE \Seen` 推送；成功后删行，失败留在库里，下次对账前重试。
   服务器侧的 `flags` 事件如果给出相同值，会清掉对应待推送项；值不同时以本地待推送为准。
-- 移动：`messageMove(..., { uid: true })`；服务器返回 `uidMap` 就原地 `moveMessageRow`，
-  没返回（QQ 不支持 UIDPLUS）就删本地行，交给下一轮对账拉回。
+- 移动：`messageMove(..., { uid: true })`；服务器返回 `uidMap` 就原地 `moveMessageRow`。
+  没返回（QQ 不支持 UIDPLUS）时：本地行先搬到目标文件夹（`nextLocalUid` 合成负数 UID），
+  同时写 `pending_move`（源/目标、RFC Message-ID、旧 UID），正文/附件/已读都保留。
+  对账在目标箱看到同一 Message-ID → 回填真实 UID；源箱还能看到 → 搬回源箱（移动实际失败）。
+  pending 行不允许二次移动/移动进本地账户，等认领后再操作；永久删除只清本地与 pending 记录。
+  - `pending_move` 行在 `folderUidIndex` 里是负数 UID，对账的 vanished 计算会跳过，避免被误删。
 - 删除：非永久 → 移到垃圾箱（已在垃圾箱的直接 purge）；永久 → `purgeByFolder`。
   - `purgeByFolder` 先整批 `STORE \Deleted + EXPUNGE`，再 `FETCH` 复查剩余 UID，
     逐封补删，只删确认消失的本地行，其余计入 `failed`
@@ -535,7 +542,9 @@ facts（持久化） + server（本次 SELECT） + caps（连接能力）
 
 | 位置 | 含义 |
 | --- | --- |
-| `folder.uid_validity` | 上次同步看到的 UID 体系；变化即清空重拉（先窗口、后回溯） |
+| `folder.uid_validity` | 上次同步看到的 UID 体系；变化即走 carry 重建（先窗口、后回溯） |
+| `message_carry` / `attachment_carry` | UIDVALIDITY 重建的临时正文与附件元数据（v19）；按 RFC Message-ID 认领后删除 |
+| `pending_move` | 无 UIDPLUS 的移动临时记录（v20）；目标箱按 Message-ID 认领、源箱回滚后删除 |
 | `folder.uid_next` | 上次同步看到的 uidNext |
 | `folder.last_synced_uid` | 增量起点（下一封从 +1 开始） |
 | `folder.backfill_uid` | 历史回溯游标（`null` 未开始 / `< 1` 到底） |
@@ -613,8 +622,12 @@ FTS5 的触发器挂在 `message` 的 INSERT/DELETE/UPDATE 上；删文件夹必
 
 1. QRESYNC/CONDSTORE 增量已接（P2）；但只有 CONDSTORE 的服务器上，删除仍靠对账的 UID 差集；
    每 5 轮的深度对账仍会枚举 `1:*`，作为安全网保留。
-2. UIDVALIDITY 重建仍是「清空重拉」，未做 carry 认领（P3）；重建后已读/星标需要重新拉取才能恢复。
-3. 多账户 / 首装流程还没有自动化验证；跨账户隔离目前靠代码审查。
+2. UIDVALIDITY carry 已接（P3，迁移 v19）：正文/已读/星标/附件缓存按 RFC Message-ID 认领；
+   没有 Message-ID 或 carry 正文为空的邮件仍会重新下载，`message.sync_epoch` 暂未使用。
+3. 无 UIDPLUS 的移动已加 `pending_move`（迁移 v20）：本地行先搬到目标、对账认领/回滚；
+   pending 期间不允许二次移动/移动进本地账户，认领前永久删除只清本地（服务器副本可能残留）。
+4. 多账户 / 首装流程还没有自动化验证；跨账户隔离目前靠代码审查。
+5. 故障注入（SELECT/FETCH/事务提交前后断线）与真实 QRESYNC 账户矩阵尚未补。
 
 ## 20. 变更记录
 
@@ -672,6 +685,7 @@ FTS5 的触发器挂在 `message` 的 INSERT/DELETE/UPDATE 上；删文件夹必
 | 2026-12-07 | 摘要不再显示 CSS：`toSnippet()` 增加「纯文本里夹带样式」的清洗（条件注释、未闭合 `<style>`、`@media` 嵌套块、`选择器 { 声明 }`、裸露声明与注释），修公司/营销邮件列表摘要变成 `body { color: … }`；迁移 v17 把带花括号的摘要置空，由 `repairSnippets()` 本地重算，不重新联网 |
 | 2026-12-08 | 修附件「取消后重试失败」：取消标记从下载器级 Set 改为每次尝试的局部标志，`run()` 不再用上一次的标记拦截新任务；`cancel()` 同步把 job 从任务表摘掉（旧 job 的 `finally` 只在仍是当前任务时删除），重试立刻新建；同时避免旧流的 catch 在标记被清后误发 `error` 留下「失败」项 |
 | 2026-12-07 | 内存收敛：`repairSnippets()` 每批 500 → 50（仍是最多 1 万封，老数据首启不再把 500 封 HTML 正文同时读进内存）；下载管理器 `downloads` 只保留进行中任务，完成 / 失败 / 取消即移除（标题栏下载浮层已下线，`attachments:downloads` 不再返回手动历史） |
-| 2026-12-13 | 同步事实持久化（迁移 v18，P1）：`lastReconcileStatus` 落 `folder.server_snapshot`，启动有快照时首轮走浅对账、不再深度扫描；`pendingFlags` 落 `pending_flag`，`markRead` 先写库、`flushFlags` 成功才删，重启续推；新增 `sync_pass` 记录每轮文件夹/对账摘要（每账户保留 300 条）；`UIDVALIDITY` 变化时清 `highest_modseq`/快照并递增 `sync_epoch`；新增 `sync-state.ts` 与 13 例单测。QRESYNC/CONDSTORE 与 epoch 重建在 P2/P3 接入 |
+| 2026-12-13 | 无 UIDPLUS 的移动保护（P3，迁移 v20）：MOVE 无 COPYUID 时本地行先搬到目标（负数合成 UID）并写 `pending_move`，正文/附件/已读保留；对账目标箱按 RFC Message-ID 回填真实 UID，源箱仍能看到则搬回（移动失败）。vanished 计算跳过负数 UID；pending 行不允许二次移动/移动进本地账户，永久删除只清本地。新增 `pending.test.ts`（3 例） |
+| 2026-12-13 | 删除守卫与 UIDVALIDITY carry（P3，迁移 v19）：`sync/guards.ts` 在扫描不完整、服务器返回空列表、缺失过半（本地 ≥20 封）时拒绝批量删除，写 `guard:*` 并发 `guard` 事件（界面中性提示）；`message_carry` / `attachment_carry` 在重置前保存正文/已读/星标/附件元数据，`saveIncomingWithCarry` 按 RFC Message-ID 认领并复用旧 `message.id`，附件缓存路径不变；回溯到底/30 天清理残留。新增 `guards.test.ts`、`carry.test.ts`（8 例） |
 | 2026-12-13 | QRESYNC/CONDSTORE 增量（P2）：新增纯决策 `sync/plan.ts` 的 `planPass()`（reset / bootstrap / delta-qresync / delta-condstore / delta-full / noop，11 例单测）；连接开启 `qresync: true`，`syncFolderOnce` 用持久化 `highest_modseq` 作为 `changedSince`，SELECT 期间的 VANISHED/FLAGS 由全局 `expunge`/`flags` 监听器落库；无 QRESYNC 时用 `CHANGEDSINCE` 补标志，删除仍交对账；`openInboxForIdle` 重连时带基线；服务器事件 200ms 合并成一次计数刷新并补发 `reconcile` 事件；本地 MOVE/DELETE/整箱已读/归档删除期间用 `withoutServerEvents()` 暂停事件处理，避免和本地行改序。新增 `updateFlagsByUid` / `deleteMessageByUid` 与 pitfalls 条目 |
 | 2026-12-13 | 共库修复：Electron/Tauri 共用过 `%APPDATA%/maildesk/maildesk.db`，Tauri 已把 `user_version` 推到 19，Electron 的迁移循环会跳过 v18，启动报 `no such table: pending_flag`。`openDb` 增加 `ensureSyncFactsSchema()`，按列/表存在性幂等补 v18 结构并打印 `[db] schema ahead of this build`；随后把 `user_version` 对齐到本分支迁移数（Tauri 已改用独立目录 `%APPDATA%/maildesk-tauri`）。新增 `schema-ahead.test.ts`。长期需给两分支分开数据目录或统一迁移链，见 `docs/pitfalls.md` |

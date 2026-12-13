@@ -9,8 +9,11 @@ import type { ImapFlow, MessageStructureObject } from "imapflow"
 import type { Folder, SyncEvent } from "@shared/types"
 import type { IncomingMessage, LocalUidRow } from "../db/messages"
 import { dropMessageCaches } from "../attachments"
-import { countFolder, deleteMessages as deleteMessageRows, folderUidIndex, moveMessageRow, saveIncoming, setReadById } from "../db/messages"
+import { countFolder, deleteMessages as deleteMessageRows, folderUidIndex, moveMessageRow, saveIncomingWithCarry, setReadById } from "../db/messages"
 import { updateFolderCounts, updateFolderCursor } from "../db/folders"
+import { setFolderLastError } from "../db/sync-state"
+import { bumpPendingMoves, deletePendingMove, pendingMovesForSource, pendingMovesForTarget, type PendingMove } from "../db/pending"
+import { guardDeletion } from "./guards"
 import { toIncoming } from "./parse"
 
 const DEBUG = Boolean(process.env.MAILDESK_SYNC_DEBUG)
@@ -109,10 +112,37 @@ export async function reconcileFolders(ctx: ReconcileContext, opts: ReconcileOpt
     const server = serverIndex.get(folder.id)
     if (!server) continue
     const local = folderUidIndex(folder.id)
-    for (const row of local.values()) {
-      // 本地归档的行在服务器上本来就没有 UID：不能当「服务器已删除」
-      if (row.archivedAt) continue
-      if (!server.has(row.uid)) vanished.push(row)
+    const live = [...local.values()].filter((row) => !row.archivedAt && row.uid >= 1)
+    const missing = live.filter((row) => !server.has(row.uid))
+    const guard = guardDeletion({
+      known: live.length,
+      missing: missing.length,
+      serverCount: server.size,
+      // 能走到这里说明 UID 扫描已经完整结束；FETCH 抛错会在外层中止整轮
+      observedComplete: true
+    })
+    if (guard.allowed) {
+      vanished.push(...missing)
+    } else {
+      // 宁可这一轮不删，也不要在服务器列表不可信时清空本地
+      logger.warn(
+        "[sync] delete guard",
+        folder.path,
+        guard.reason,
+        "server", server.size,
+        "local", live.length,
+        "missing", missing.length
+      )
+      setFolderLastError(folder.id, `guard:${guard.reason}`)
+      ctx.emit({
+        type: "guard",
+        accountId: ctx.accountId,
+        folderId: folder.id,
+        folder: folder.path,
+        reason: guard.reason,
+        known: live.length,
+        missing: missing.length
+      })
     }
     const fresh: number[] = []
     for (const uid of server.keys()) {
@@ -130,6 +160,15 @@ export async function reconcileFolders(ctx: ReconcileContext, opts: ReconcileOpt
   let moved = 0
   for (const arrival of arrivals) {
     if (ctx.stopped()) return
+    // 无 UIDPLUS 的移动：目标箱等认领，源箱等回滚（MOVE 实际失败时服务器仍能看到它）
+    const pendingTarget = new Map<string, PendingMove>()
+    for (const row of pendingMovesForTarget(arrival.folder.id)) {
+      if (row.rfcMessageId) pendingTarget.set(row.rfcMessageId, row)
+    }
+    const pendingSource = new Map<string, PendingMove>()
+    for (const row of pendingMovesForSource(arrival.folder.id)) {
+      if (row.rfcMessageId) pendingSource.set(row.rfcMessageId, row)
+    }
     const lock = await client.getMailboxLock(arrival.folder.path)
     try {
       for (let offset = 0; offset < arrival.uids.length; offset += RECONCILE_FETCH) {
@@ -139,12 +178,32 @@ export async function reconcileFolders(ctx: ReconcileContext, opts: ReconcileOpt
         const newUids: number[] = []
         const flush = () => {
           if (batch.length === 0) return
-          added += saveIncoming(arrival.folder.id, batch)
+          added += saveIncomingWithCarry(arrival.folder.id, batch)
           batch = []
         }
         for await (const message of client.fetch(chunk.join(","), HEADER_QUERY, { uid: true })) {
           if (ctx.stopped()) break
           const incoming = toIncoming(message)
+          const claimPending = (pending: PendingMove | undefined): boolean => {
+            if (!pending || claimed.has(pending.messageId)) return false
+            try {
+              // 保留本地已读/星标：pending 期间用户可能刚改过，服务器的旧标志不能盖回来
+              moveMessageRow(pending.messageId, arrival.folder.id, incoming.uid)
+              claimed.add(pending.messageId)
+              deletePendingMove(pending.messageId)
+              moved += 1
+              return true
+            } catch (error) {
+              logger.error("[sync] claim pending move failed", String(error))
+              return false
+            }
+          }
+          if (incoming.messageId) {
+            // 源箱还能看到：移动没成功，把本地行搬回源箱
+            if (claimPending(pendingSource.get(incoming.messageId))) continue
+            // 目标箱看到了：回填真实 UID
+            if (claimPending(pendingTarget.get(incoming.messageId))) continue
+          }
           const previous = incoming.messageId ? vanishedByMessageId.get(incoming.messageId) : undefined
           if (previous && !claimed.has(previous.id)) {
             // 同一封邮件换了文件夹：认领本地旧行，正文/附件/已读态全部保留
@@ -171,6 +230,8 @@ export async function reconcileFolders(ctx: ReconcileContext, opts: ReconcileOpt
         if (newUids.length > 0) ctx.trackArrivals?.(arrival.folder.id, newUids)
         await ctx.fetchBodies(arrival.folder.id, bodyItems)
       }
+      // 这轮没认领的 pending 记一次尝试，便于诊断“一直没认领”
+      bumpPendingMoves(arrival.folder.id)
     } finally {
       lock.release()
     }

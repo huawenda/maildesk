@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import type { SyncState } from "@shared/types"
+import type { SyncEvent, SyncState } from "@shared/types"
 import { clearSyncLog, pushSyncLog } from "@/lib/sync-log"
 import { mail } from "@/lib/ipc"
 
@@ -10,6 +10,8 @@ export interface SyncFeedHandlers {
   onRefresh: () => void
   /** 未读数变了（对账后）。 */
   onUnread: () => void
+  /** 删除守卫拦下了一次可疑的批量删除：界面提示，不重拉数据。 */
+  onGuard?: (event: Extract<SyncEvent, { type: "guard" }>) => void
 }
 
 /**
@@ -82,6 +84,8 @@ export function useSyncFeed({ live, ...handlers }: SyncFeedHandlers & { live: bo
       } else if (event.type === "recipients") {
         // 收件人姓名被原始头修正：列表项里的 to/cc 是旧的，重拉一次即可
         if (event.updated > 0) handlersRef.current.onRefresh()
+      } else if (event.type === "guard") {
+        handlersRef.current.onGuard?.(event)
       } else if (event.type === "backfill") {
         setBackfill(event.finished ? null : { done: event.done, total: event.total })
       }

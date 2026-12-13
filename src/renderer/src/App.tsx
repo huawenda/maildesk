@@ -196,6 +196,19 @@ export default function App() {
   const [loading, setLoading] = useState(false)
   const [refreshTick, setRefreshTick] = useState(0)
 
+  // 一次性操作反馈（PRD 6.6）：成功用中性样式，只有失败才红色警告；自动消失。
+  // 放在 useSyncFeed 之前：删除守卫的提示在订阅回调里就要用到 showNotice。
+  const [notice, setNotice] = useState<{ message: string; tone: "neutral" | "error" } | null>(null)
+  const noticeTimer = useRef<number | null>(null)
+  const showNotice = useCallback((message: string, tone: "neutral" | "error" = "error") => {
+    setNotice({ message, tone })
+    if (noticeTimer.current) window.clearTimeout(noticeTimer.current)
+    noticeTimer.current = window.setTimeout(() => setNotice(null), tone === "error" ? 6000 : 3500)
+  }, [])
+  useEffect(() => () => {
+    if (noticeTimer.current) window.clearTimeout(noticeTimer.current)
+  }, [])
+
   const live = accounts.length > 0
   const search = useSearch({ live, items })
   const tabs = useDocumentTabs()
@@ -221,7 +234,19 @@ export default function App() {
     live,
     onFolderTick: () => setFolderTick((tick) => tick + 1),
     onRefresh: () => setRefreshTick((tick) => tick + 1),
-    onUnread: () => setUnreadTick((tick) => tick + 1)
+    onUnread: () => setUnreadTick((tick) => tick + 1),
+    onGuard: (event) => {
+      const detail =
+        event.reason === "empty"
+          ? "服务器返回空列表"
+          : event.reason === "incomplete"
+            ? "服务器列表扫描不完整"
+            : `服务器只返回 ${Math.max(0, event.known - event.missing)} / ${event.known} 封`
+      showNotice(
+        `已阻止「${event.folder}」的一次批量删除（${detail}），本地邮件未改动`,
+        "neutral"
+      )
+    }
   })
 
   useEffect(() => {
@@ -560,17 +585,7 @@ export default function App() {
       )?.role === "trash"
     : false
 
-  // 一次性操作反馈（PRD 6.6）：成功用中性样式，只有失败才红色警告；3.5s 后自动消失
-  const [notice, setNotice] = useState<{ message: string; tone: "neutral" | "error" } | null>(null)
-  const noticeTimer = useRef<number | null>(null)
-  const showNotice = useCallback((message: string, tone: "neutral" | "error" = "error") => {
-    setNotice({ message, tone })
-    if (noticeTimer.current) window.clearTimeout(noticeTimer.current)
-    noticeTimer.current = window.setTimeout(() => setNotice(null), tone === "error" ? 6000 : 3500)
-  }, [])
-  useEffect(() => () => {
-    if (noticeTimer.current) window.clearTimeout(noticeTimer.current)
-  }, [])
+  // 一次性操作反馈的 state / showNotice 已在 useSyncFeed 之前声明（删除守卫提示要用）
 
   // 设置写库失败不能静默：用户看到开关动了，但下次启动回弹会像 bug
   useEffect(() => {

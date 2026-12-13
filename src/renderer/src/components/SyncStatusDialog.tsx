@@ -367,6 +367,16 @@ function EventRow({
         event.folders ? ` · 文件夹 ${event.folders}` : ""
       }`
       break
+    case "guard":
+      text = `已阻止 ${pathOf(event.folder)} 的批量删除（${
+        event.reason === "empty"
+          ? "服务器返回空列表"
+          : event.reason === "mass"
+            ? "缺失过半"
+            : "扫描不完整"
+      }）`
+      tone = "error"
+      break
     case "recipients":
       text = `收件人姓名修正 ${event.updated} 封`
       break

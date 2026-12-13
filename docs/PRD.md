@@ -317,7 +317,7 @@
    - **首次连接必须可见地「在动」**：连接阶段显示「正在连接服务器…（Ns）」，下载阶段显示「正在下载 收件箱 50 / 200」，正文预下载显示「正在下载正文 N / M」，历史回溯显示「补全历史 N / M」。列表还没有邮件时，空态换成「首次同步进行中」+ 当前进度，绝不能显示「这个文件夹还是空的」。`SyncStatus` 里带 `startedAt` / `progress` / `bodies` 快照，界面晚于同步启动（重载、切账户）也能立刻恢复进度。
 3. 增量：记录 `last_synced_uid`，每次 `UID FETCH (last_synced_uid+1):* (ENVELOPE FLAGS INTERNALDATE RFC822.SIZE BODYSTRUCTURE To Cc)`。
 4. 实时：对 INBOX 建立 IDLE 连接，收到 `EXISTS` 后触发增量拉取，**不重新登录**。
-5. `UIDVALIDITY` 变化 → 清空该文件夹本地数据 → 全量重拉（必须有明确日志）。
+5. `UIDVALIDITY` 变化 → 重建该文件夹的 UID 体系 → 全量重拉（必须有明确日志）；重建期间保留正文、已读、星标与附件缓存，按 RFC Message-ID 认领，不重复下载。
 6. 断线：`close` / `error` / `usable=false` 都会丢弃连接并按指数退避重连（2s → 4s → 8s … 上限 60s，**不限次数**），连续失败 3 次状态进入 `error`，侧栏状态行显示「连接中断，正在重试」（没有独立的顶部离线状态条）；主连接每 30s 做一次健康检查，半开 socket 不会触发 close，也能被发现并重连。
 7. 解析在**主进程**完成。同步时按 BODYSTRUCTURE 精确取正文块（`text/plain` / `text/html`）解码落库；点开邮件时缺正文也走同一条 BODYSTRUCTURE + part 路径并取回内嵌图，不再使用 `source.maxLength` 整封兜底。
 8. 并发限制：同一账户的同步队列严格串行；正文下载另开最多 5 条连接（设置项 `bodyConcurrency`，1–6，服务器拒绝时自动退回更少连接），附件下载复用正文 worker 0，都不进同步队列。多账户可并行。正文预下载范围默认全部，可在设置收紧到最近 30 / 90 / 365 天（`bodyPrefetchDays`），更早的邮件点开时再取。
@@ -793,7 +793,7 @@
 - **正文预下载**：列表与正文都在本地库里，点开任何一封都不再发 IMAP 请求；缺失正文的老数据由 `bodyBackfillLoop` 启动后补齐，`fetchBody` 只剩兜底作用（正文已在库里但 HTML 还残留 `cid:` 时，打开会补一次内嵌图，只更新 `body_html`）。
 - 收到 `EXISTS` 后按 `last_synced_uid+1:*` 增量，不重复解析已有 UID。
 - 所有失败写入 `SyncStatus.error` 原始文案并记日志；IPC 层错误才归一到 `ErrCode`（network / tls / auth / unsupported / db / internal / bad-request / not-found），界面只展示错误码与一句话说明。
-- `UIDVALIDITY` 变化：清空本地数据并重置游标，先重拉最新窗口，剩余历史由回溯补满整箱。
+- `UIDVALIDITY` 变化：走 carry 重建（保留正文/已读/星标/附件缓存），重置游标，先重拉最新窗口，剩余历史由回溯补满整箱。
 - 正文块必须按 `Content-Transfer-Encoding`（base64 / quoted-printable）还原后再按 charset（`iconv-lite` 兜底 GBK/GB2312）解码；摘要由解码后的纯文本生成，否则中文摘要会变成乱码。
 
 ---
@@ -901,6 +901,8 @@
 | v0.126 | 2026-12-06 | P5 收尾：`docs/design-rules.md` 重写为「浅色 / 深色两套 + mac 口径」（主题表、线条与投影、Base UI 分段控件、焦点环）；全局补 `prefers-reduced-motion` 降级；`npm run build` 通过。 |
 | v0.214 | 2026-12-07 | 列表摘要不再显示 CSS：有些发件平台把 `<style>` 内容原样拼进 `text/plain`，摘要会变成 `body { color: … }`。`toSnippet()` 增加样式清洗（条件注释、未闭合 `<style>`、`@media` 嵌套块、`选择器 { 声明 }`、裸露声明与注释），普通正文不受影响；迁移 v17 把带花括号的旧摘要置空，由同步的 `repairSnippets()` 用已落库正文本地重算。 |
 | v0.213 | 2026-12-07 | 侧栏 / 标题栏材质去蓝紫：`--mac-sidebar` 换成中性浅石墨灰 `rgb(230 231 234 / 0.80)`（Finder 口径），`.app-backdrop` 的两处光晕降到 7% / 5%；外壳与纯白画布的明度差更干净，蓝色只保留在选中 / 未读 / 主按钮，深色主题不变。 |
+| v0.232 | 2026-12-13 | 无 UIDPLUS 服务器的移动保护：`pending_move` 记录源/目标与 RFC Message-ID，本地行先搬到目标（负数合成 UID），对账在目标箱回填真实 UID、源箱仍能看到则搬回；正文、已读、星标与附件缓存不再因移动丢失。pending 期间二次移动/移动进本地账户暂不支持。 |
+| v0.231 | 2026-12-13 | UIDVALIDITY 重建保留本地状态（PRD FR-05.4）：迁移 v19 新增 `message_carry` / `attachment_carry`，重置前复制正文/已读/星标/附件元数据，重建时按 RFC Message-ID 认领并复用旧 `message.id`，附件缓存不重下；批量删除加守卫，服务器空列表/缺失过半/扫描不完整时拒绝并提示「已阻止一次批量删除」。 |
 | v0.230 | 2026-12-13 | 快捷键交互修正（PRD 6.5）：① `useHotkeys` 改为 handler 返回 `false` 表示不消费，只在消费时 `preventDefault`——修 Ctrl+A 在邮件页签变成死键、附件页/邮件页签 ↑↓ 不能滚动、Enter 无法激活按钮；② 增加 `event.defaultPrevented` / `isComposing` / `repeat` 守卫（J/K/↑↓ 之外长按不重复），Enter 跳过按钮 / 链接 / 页签 / 菜单项；③ `sheet-content` 与附件预览纳入浮层检测，预览层补焦点陷阱与 Esc 顶层消费；④ 菜单 / Popover 打开时放行 Ctrl+K / Ctrl+R / Ctrl+,（模态层仍全部暂停）；⑤ 正文聚焦时转发全局命令与 Esc；⑥ dev 的 Ctrl+R 不再被重载截走（重载改 F5 / Ctrl+Shift+R）。 |
 | v0.229 | 2026-12-08 | 附件管理页状态列最小宽度 96 → 64：状态列已只保留文字 / 百分比，不再有按钮与进度条，可以拖得更窄；默认宽度仍为 130。 |
 | v0.228 | 2026-12-08 | 附件管理页「已下载」去掉左侧勾选图标，只保留绿色文字，与其他状态（未下载 / 百分比）的视觉重量一致。 |

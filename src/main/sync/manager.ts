@@ -36,6 +36,7 @@ import {
 } from "../db/messages"
 import { getArchiveRule, saveArchiveRule } from "../db/archive"
 import { clearAttachmentCached, listAttachments as queryAttachments } from "../db/attachments"
+import { pruneCarry } from "../db/carry"
 import { attachmentCachePath, cachedFile, copyAttachmentCache, dropMessageCaches, type CachedAttachment } from "../attachments"
 import { SyncEngine } from "./engine"
 
@@ -97,6 +98,12 @@ export function broadcastAttachmentProgress(progress: AttachmentProgress): void 
 
 /** 启动时把所有已配置账户拉起来（缺授权码的会停在 error，不影响别的账户）。 */
 export function startSync(): void {
+  // UIDVALIDITY 重建的 carry 是临时数据：长期没回溯到底的文件夹靠 30 天兜底清理
+  try {
+    pruneCarry()
+  } catch (error) {
+    logger.warn("[sync] prune carry failed", String(error))
+  }
   for (const account of listAccounts()) void engineFor(account.id)?.start().catch(() => undefined)
 }
 

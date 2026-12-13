@@ -28,6 +28,9 @@
 | `setting` | key/value JSON | 替代 electron-store |
 | `pending_flag` | 待推送的已读/未读队列（迁移 v18） | 主键 `(folder_id, uid)`；重启后继续推送，不依赖内存 `Map` |
 | `sync_pass` | 每轮同步的只读摘要（迁移 v18） | 只做诊断；每账户保留最近 300 条，不影响邮件数据 |
+| `message_carry` | UIDVALIDITY 重建的临时状态（迁移 v19） | 按 `(folder_id, rfc_message_id)` 唯一；存正文/已读/星标，认领后删除，30 天兜底清理 |
+| `attachment_carry` | 重建期间的附件元数据（迁移 v19） | 主键 `id` 与 `attachment` 一致；`old_message_id` 级联到 `message_carry` |
+| `pending_move` | 无 UIDPLUS 的移动保护（迁移 v20） | 主键 `message_id`，级联删除；记录源/目标文件夹与 RFC Message-ID，对账认领/回滚后删除 |
 
 `message.raw_path` 是早期 `.eml` 落盘的预留列，当前没有读写方；保留是为了避免为删列重建表，
 新代码不要依赖它。
@@ -130,5 +133,7 @@
 | v16 | v15 的关联子查询 UPDATE 在 SQLite 里会边读边改同一张表，结果不确定（可能留下重复序号）。改为先用窗口函数算好排名写进临时表，再回写 `sort_order`：父级目录排最前，其余按原 `sort_order` / `path` 保持相对顺序 |
 | v17 | 无 schema 变更：把被 CSS 污染的摘要（发件平台把 `<style>` 内容拼进 `text/plain`，摘要变成 `body { color: … }`）置为 NULL；下一次同步的 `repairSnippets()` 用新版 `toSnippet()` 从 `body_text` / `body_html` 本地重算，不重新联网 |
 | v18 | 同步事实持久化：`folder.highest_modseq` / `sync_epoch` / `last_scan_kind` / `last_scan_at` / `last_full_scan_at` / `server_snapshot` / `caps_json` / `last_error`；`message.modseq` / `sync_epoch` 与两个索引；新表 `pending_flag`（待推送已读，重启续推）与 `sync_pass`（每轮同步摘要，保留最近 300 条）。只加列/表，旧库升级不丢数据；P1 只落事实，QRESYNC/epoch 的读取在 P2/P3 接入。列/表定义抽在 `SYNC_FACTS_*`，`ensureSyncFactsSchema()` 在 `user_version` 领先（Electron/Tauri 曾共库）时按存在性补一次；随后把版本对齐到本分支迁移数 |
+| v19 | UIDVALIDITY 重建 carry：新表 `message_carry`（旧 id、RFC Message-ID、已读/星标、正文、摘要）与 `attachment_carry`（与 `attachment` 同构的元数据副本）。重置前在删除事务里复制，重建时按 RFC Message-ID 认领并复用旧 `message.id`，附件缓存路径不变；认领后删除，回溯到底或 30 天后清理未认领的 |
+| v20 | 无 UIDPLUS 的移动保护：新表 `pending_move`（`message_id` 主键、源/目标文件夹、RFC Message-ID、旧 UID、attempts）。MOVE 无 COPYUID 时本地行先搬到目标（负数合成 UID）并记 pending；目标对账看到同一 Message-ID 回填真实 UID，源箱还能看到则搬回。正文/附件/已读态保留 |
 | — | 2026-11-29 | 无 schema 变更：`listMessages` / `searchMessages` 改用 `SUMMARY_COLUMNS` 只取摘要列，不再 `SELECT *` 读整段 `body_html`（切文件夹提速） |
 | — | 2026-12-04 | 无 schema 变更：`folderUsage`（邮箱管理）体积口径改为「邮件本体 + 附件」——`LEFT JOIN` 聚合每封邮件的 `attachment.size`（`size IS NOT NULL`）后与本体字节相加；本体口径不变（有缓存正文取 `body_html` / `body_text` 的 UTF-8 字节，无缓存按 `RFC822.SIZE − 附件` 估算） |

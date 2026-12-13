@@ -2,9 +2,12 @@ import { randomUUID } from "node:crypto"
 import { ipcError } from "@shared/errors"
 import type { Address, Attachment, FolderUsage, MessageDetail, MessageSummary, SearchOptions } from "@shared/types"
 import { all, get, run, transaction } from "./index"
+import { claimCarry, restoreCarry, stageFolderCarry } from "./carry"
 
 /** 同步层交给数据层的原始字段，id / folder_id 由这里补齐。 */
 export interface IncomingMessage {
+  /** UIDVALIDITY 重建认领时复用旧行 id（附件缓存路径依赖它）；普通同步不传 */
+  id?: string
   uid: number
   messageId: string | null
   subject: string | null
@@ -263,7 +266,7 @@ export function saveIncoming(folderId: string, items: IncomingMessage[]): number
     for (const item of items) {
       run(
         INSERT_INCOMING,
-        randomUUID(),
+        item.id ?? randomUUID(),
         folderId,
         item.uid,
         item.messageId,
@@ -283,6 +286,18 @@ export function saveIncoming(folderId: string, items: IncomingMessage[]): number
     }
     return items.filter((item) => !existing.has(item.uid)).length
   })
+}
+
+/**
+ * 同步写入口：先按 RFC Message-ID 认领 UIDVALIDITY carry（复用旧 id/已读星标），
+ * 落库后再恢复正文与附件元数据。没有 carry 时与 `saveIncoming` 等价。
+ */
+export function saveIncomingWithCarry(folderId: string, items: IncomingMessage[]): number {
+  if (items.length === 0) return 0
+  const claimed = claimCarry(folderId, items)
+  const added = saveIncoming(folderId, items)
+  if (claimed.length > 0) restoreCarry(folderId, claimed)
+  return added
 }
 
 /** 对账用：把文件夹里所有已落库邮件的 UID 索引出来，key 是 UID。 */
@@ -456,6 +471,8 @@ export function messageIdsInFolder(folderId: string, includeArchived = true): st
  */
 export function resetFolderAfterUidValidity(folderId: string): void {
   transaction(() => {
+    // 先把正文/已读/星标/附件元数据搬进 carry：重建时按 Message-ID 认领，不重下
+    stageFolderCarry(folderId)
     const archived = all<{ id: string; rowid: number }>(
       "SELECT id, rowid FROM message WHERE folder_id = ? AND archived_at IS NOT NULL",
       folderId
@@ -786,6 +803,7 @@ const ARCHIVE_MONTH_MS = 30 * 24 * 60 * 60 * 1000
 const archiveWhere = (scope: "inbox" | "all") =>
   `f.account_id = ?
    AND m.archived_at IS NULL
+   AND m.uid >= 1
    AND m.is_read = 1
    AND m.is_flagged = 0
    AND m.sent_at IS NOT NULL

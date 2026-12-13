@@ -33,7 +33,10 @@ describe("迁移", () => {
       "setting",
       "message_fts",
       "pending_flag",
-      "sync_pass"
+      "sync_pass",
+      "message_carry",
+      "attachment_carry",
+      "pending_move"
     ]) {
       expect(names.has(name)).toBe(true)
     }

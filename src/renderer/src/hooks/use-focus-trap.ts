@@ -27,6 +27,8 @@ export function useFocusTrap(
     element.focus()
 
     const onKeyDown = (event: KeyboardEvent) => {
+      // 输入法组词中的 Esc/Enter 不处理
+      if (event.isComposing) return
       if (event.key === "Escape") {
         event.preventDefault()
         event.stopPropagation()

@@ -152,7 +152,9 @@ function createWindow(): BrowserWindow {
         win.webContents.toggleDevTools()
         return
       }
-      if (key === "f5" || (mod && !input.shift && key === "r")) {
+      // F5 / Ctrl+Shift+R 重载；不要抢 Ctrl+R——那是应用的手动同步快捷键（PRD 6.5），
+      // 在 dev 里被 before-input-event 截掉会导致「Ctrl+R 永远触发重载」，快捷键无法验收。
+      if (key === "f5" || (mod && input.shift && key === "r")) {
         event.preventDefault()
         win.webContents.reload()
       }

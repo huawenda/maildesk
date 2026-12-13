@@ -11,7 +11,7 @@ npx vitest run src/main/db/search.test.ts  # 只跑一个文件
 npm run typecheck                          # node + web 两侧
 ```
 
-## 2. 覆盖范围（18 个文件 / 121 例）
+## 2. 覆盖范围（19 个文件 / 128 例）
 
 | 文件 | 覆盖 |
 | --- | --- |
@@ -33,6 +33,7 @@ npm run typecheck                          # node + web 两侧
 | `src/renderer/src/lib/attachment-status.test.ts` | 附件展示状态优先级（进行中 / 保存中 / 已保存 / 已缓存 / 失败 / 未下载） |
 | `src/renderer/src/lib/live.test.ts` | 系统文件夹顺序、`\Noselect` 容器、`visibleNavList` 过滤、摘要/详情映射、附件类型 |
 | `src/renderer/src/lib/ipc.test.ts` | 从 Electron 包装错误里拆 code、错误码人话映射 |
+| `src/renderer/src/lib/hotkeys.test.ts` | 快捷键归一化（Ctrl/Meta 统一、Shift/Alt/特殊键）与忽略规则（局部已消费、输入法组词、长按只放行 J/K/↑↓、浮层打开） |
 
 ## 3. 硬规则
 
@@ -79,3 +80,5 @@ npm run typecheck                          # node + web 两侧
 | 2026-12-13 | 新增 `plan.test.ts`（纯决策：QRESYNC/CONDSTORE/full 回退、noop、modseq 精度），总数 17 个文件 / 117 例。 |
 | 2026-12-13 | `sync-state.test.ts` 补按 UID 的 flags 对齐与 VANISHED 删除（未知 UID、归档行保护），总数 17 个文件 / 119 例。 |
 | 2026-12-13 | 新增 `schema-ahead.test.ts`（共库导致 `user_version` 领先时补 v18 结构），总数 18 个文件 / 121 例。 |
+| 2026-12-13 | 新增 `hotkeys.test.ts`（归一化与忽略规则：已消费/组词/长按/浮层），总数 19 个文件 / 126 例。 |
+| 2026-12-13 | `hotkeys.test.ts` 补 `layerShouldBlock`（菜单打开时只放行 Ctrl+K/R/,；模态层全部拦下），总数 19 个文件 / 128 例。 |

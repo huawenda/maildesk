@@ -410,6 +410,8 @@ export function HtmlBody({
 
     // iframe 里的按键不会冒泡到父窗口：正文获得焦点时要单独处理
     doc.addEventListener("keydown", (event: KeyboardEvent) => {
+      // 输入法组词中的 Enter/Esc、按住不放的重复键、以及邮件自身脚本已消费的键都不要处理
+      if (event.defaultPrevented || event.isComposing || event.repeat) return
       const typing = isTypingTarget(event.target)
       // Ctrl/⌘+A：正文里默认会选中整篇邮件，而且键盘事件到不了应用窗口，
       // 列表的「全选」就哑了（2026-12-07 公司机器实测）。这里拦下来，
@@ -443,6 +445,42 @@ export function HtmlBody({
             selection.addRange(range)
           }
         }
+        return
+      }
+      // 正文聚焦时全局命令也别失效：Ctrl+K / Ctrl+R / Ctrl+, / Ctrl+W / Ctrl+Tab
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && !typing) {
+        const key = event.key.toLowerCase()
+        const forward =
+          ((key === "k" || key === "r" || key === "," || key === "w") && !event.shiftKey) ||
+          key === "tab"
+        if (forward) {
+          event.preventDefault()
+          // 与 Ctrl+A 同一套桥：交给宿主窗口的 useHotkeys 处理
+          window.dispatchEvent(
+            new KeyboardEvent("keydown", {
+              key: event.key,
+              ctrlKey: event.ctrlKey,
+              metaKey: event.metaKey,
+              shiftKey: event.shiftKey,
+              bubbles: true,
+              cancelable: true
+            })
+          )
+          return
+        }
+      }
+      // Esc：正文里没有需要保留的 Esc 行为，转给宿主清搜索 / 取消多选
+      if (
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey &&
+        event.key === "Escape" &&
+        !typing
+      ) {
+        event.preventDefault()
+        window.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })
+        )
         return
       }
       // 适配宽度 F（2026-12-04）

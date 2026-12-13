@@ -1158,8 +1158,11 @@ export default function App() {
     accountToDelete !== null
 
   // 列表类快捷键只在文件夹页签生效；Ctrl+K / Ctrl+R / Ctrl+, 等全局命令不受影响（2026-12-03）
-  const ifList = (action: () => void) => () => {
-    if (tabs.activeId === "folder") action()
+  // 返回 false 表示这一层不消费：钩子不会 preventDefault，原生滚动 / 正文全选等仍然可用
+  const ifList = (action: () => void) => (): boolean => {
+    if (tabs.activeId !== "folder") return false
+    action()
+    return true
   }
 
   // Ctrl+Tab / Ctrl+W 管页签：顺序是「当前文件夹 → 各邮件页签 / 附件页签」

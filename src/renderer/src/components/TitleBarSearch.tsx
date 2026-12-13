@@ -112,6 +112,8 @@ export function TitleBarSearch({
             "placeholder:text-mac-label-secondary"
           )}
           onKeyDown={(event) => {
+            // 输入法组词中的 Esc 是取消候选，不是清空搜索
+            if (event.nativeEvent.isComposing) return
             if (event.key === "Escape") {
               event.preventDefault()
               if (value) changeQuery("")

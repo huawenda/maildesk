@@ -211,6 +211,7 @@ export function Reader({
   const [preview, setPreview] = useState<{ attachment: Attachment; name: string; dataUrl: string } | null>(null)
   const [previewBusy, setPreviewBusy] = useState(false)
   const [previewError, setPreviewError] = useState<string | null>(null)
+  const previewRef = useRef<HTMLDivElement>(null)
 
   // 只保留当前邮件附件的下载状态：自动预取会为别的邮件不断推事件，全记下来会让
   // transfers / downloadProgress 只增不减（2026-12-07）
@@ -324,8 +325,13 @@ export function Reader({
 
   useEffect(() => {
     if (!previewOpen) return
+    // 预览层是 modal：打开时先把焦点收进来，Tab 才不会跑到背后的列表
+    previewRef.current?.focus()
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") closePreview()
+      if (event.key !== "Escape") return
+      if (event.defaultPrevented || event.isComposing) return
+      event.preventDefault()
+      closePreview()
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
@@ -844,12 +850,43 @@ export function Reader({
 
       {previewOpen ? (
         <div
+          ref={previewRef}
+          data-slot="attachment-preview"
           role="dialog"
           aria-modal="true"
           aria-label="图片附件预览"
-          className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-black/85 p-8 backdrop-blur-sm"
+          tabIndex={-1}
+          className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-black/85 p-8 outline-none backdrop-blur-sm"
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) closePreview()
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              // 顶层消费：不要让全局 Esc 再去清搜索/多选
+              event.preventDefault()
+              event.stopPropagation()
+              closePreview()
+              return
+            }
+            if (event.key !== "Tab") return
+            // 预览层只有「保存 / 关闭」两个按钮；Tab 在层内循环，不跑到背后的列表
+            const items = Array.from(
+              event.currentTarget.querySelectorAll<HTMLElement>("button:not([disabled])")
+            )
+            if (items.length === 0) {
+              event.preventDefault()
+              return
+            }
+            const first = items[0]
+            const last = items[items.length - 1]
+            const active = document.activeElement
+            if (event.shiftKey && (active === first || active === event.currentTarget)) {
+              event.preventDefault()
+              last.focus()
+            } else if (!event.shiftKey && active === last) {
+              event.preventDefault()
+              first.focus()
+            }
           }}
         >
           <div className="max-w-[70vw] truncate text-mac-callout text-white/70">{preview?.name ?? "图片预览"}</div>

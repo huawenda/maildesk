@@ -302,7 +302,8 @@ export interface SyncPassSummary {
   id: number
   folderId: string
   kind: string
-  mode: SyncMode
+  /** 未知/损坏的库值不回退成 full（会误导），统一为 null */
+  mode: SyncMode | null
   startedAt: number
   finishedAt: number | null
   /** 时长毫秒；还没结束为 null */
@@ -344,6 +345,8 @@ export interface FolderSyncSnapshot {
   lastError: string | null
   /** 本次 SELECT 看到的 HIGHESTMODSEQ（十进制字符串；服务器不支持时为 null） */
   highestModseq: string | null
+  /** UIDVALIDITY 重建次数（folder.sync_epoch）；> 0 表示这箱重建过 */
+  syncEpoch: number
 }
 
 /** 「同步状态」面板里单个账户的快照。 */

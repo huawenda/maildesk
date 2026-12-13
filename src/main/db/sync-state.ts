@@ -81,6 +81,23 @@ export function setFolderLastError(folderId: string, error: string | null): void
   run("UPDATE folder SET last_error = ? WHERE id = ?", error, folderId)
 }
 
+/**
+ * 文件夹扫描成功后清掉普通错误，但保留 `guard:*`：
+ * 删除守卫由对账产生，下一轮文件夹扫描（每 60s）不能把它擦掉，
+ * 否则面板上的「已拦截删除」最多只活一分钟。守卫错误由下一次健康对账清除。
+ */
+export function clearFolderSyncError(folderId: string): void {
+  run(
+    "UPDATE folder SET last_error = NULL WHERE id = ? AND (last_error IS NULL OR last_error NOT LIKE 'guard:%')",
+    folderId
+  )
+}
+
+/** 对账确认服务器列表健康后清掉守卫错误（只清 `guard:*`，不动普通同步错误）。 */
+export function clearFolderGuardError(folderId: string): void {
+  run("UPDATE folder SET last_error = NULL WHERE id = ? AND last_error LIKE 'guard:%'", folderId)
+}
+
 /** 读一个文件夹的同步事实；供后续 QRESYNC 规划器使用。 */
 export function getFolderSyncFacts(folderId: string): {
   uidValidity: number | null
@@ -123,6 +140,8 @@ export interface FolderSyncState {
   lastScanAt: number | null
   lastError: string | null
   highestModseq: string | null
+  /** UIDVALIDITY 重建次数；面板用来确认「这箱什么时候重建过」 */
+  syncEpoch: number
 }
 
 export function folderSyncStates(accountId: string): Map<string, FolderSyncState> {
@@ -132,14 +151,19 @@ export function folderSyncStates(accountId: string): Map<string, FolderSyncState
     last_scan_at: number | null
     last_error: string | null
     highest_modseq: string | null
-  }>("SELECT id, last_scan_kind, last_scan_at, last_error, highest_modseq FROM folder WHERE account_id = ?", accountId)
+    sync_epoch: number
+  }>(
+    "SELECT id, last_scan_kind, last_scan_at, last_error, highest_modseq, sync_epoch FROM folder WHERE account_id = ?",
+    accountId
+  )
   const map = new Map<string, FolderSyncState>()
   for (const row of rows) {
     map.set(row.id, {
       mode: isSyncMode(row.last_scan_kind) ? row.last_scan_kind : null,
       lastScanAt: row.last_scan_at,
       lastError: row.last_error,
-      highestModseq: row.highest_modseq
+      highestModseq: row.highest_modseq,
+      syncEpoch: row.sync_epoch
     })
   }
   return map
@@ -271,31 +295,61 @@ export function recentSyncPasses(accountId: string, limit = 20): SyncPassRow[] {
   }))
 }
 
+/** 进程重启时把上一进程没来得及收尾的 pass 标成中断，避免面板永远显示「进行中」。 */
+export function abandonIncompletePasses(accountId: string): number {
+  const row = get<{ c: number }>(
+    "SELECT COUNT(*) AS c FROM sync_pass WHERE account_id = ? AND finished_at IS NULL",
+    accountId
+  )
+  const count = Number(row?.c ?? 0)
+  if (count === 0) return 0
+  // finished_at 用 started_at：中断的时长未知，不能拿「现在」算出几小时的假耗时
+  run(
+    `UPDATE sync_pass
+     SET finished_at = started_at, error = COALESCE(error, 'interrupted')
+     WHERE account_id = ? AND finished_at IS NULL`,
+    accountId
+  )
+  return count
+}
+
 /** 面板口径的扫描摘要：解析 `result` JSON，把新增/取头数摊平成一列。 */
 export function recentSyncPassSummaries(accountId: string, limit = 12): SyncPassSummary[] {
-  return recentSyncPasses(accountId, limit).map((row) => {
-    let added: number | null = null
-    let fetched: number | null = null
-    if (row.result) {
-      try {
-        const parsed = JSON.parse(row.result) as { added?: unknown; fetched?: unknown }
-        added = typeof parsed.added === "number" ? parsed.added : null
-        fetched = typeof parsed.fetched === "number" ? parsed.fetched : null
-      } catch {
-        // 诊断数据损坏不影响面板：按没有明细处理
-      }
+  // 轮询每 60s 产生一条 noop，只取最近 N 条的话，UID 重建/对账这类关键记录几分钟就会被刷掉。
+  // 先取更宽的窗口，优先保留非 noop，再用 noop 补满，最后恢复时间倒序。
+  const rows = recentSyncPasses(accountId, Math.max(limit * 4, 48))
+  const mapped = rows.map((row) => toPassSummary(row))
+  const interesting = mapped.filter((pass) => pass.mode !== "noop")
+  const noop = mapped.filter((pass) => pass.mode === "noop")
+  const selected = interesting.slice(0, limit)
+  const fill = limit - selected.length
+  if (fill > 0) selected.push(...noop.slice(0, fill))
+  selected.sort((a, b) => b.startedAt - a.startedAt || b.id - a.id)
+  return selected
+}
+
+function toPassSummary(row: SyncPassRow): SyncPassSummary {
+  let added: number | null = null
+  let fetched: number | null = null
+  if (row.result) {
+    try {
+      const parsed = JSON.parse(row.result) as { added?: unknown; fetched?: unknown }
+      added = typeof parsed.added === "number" ? parsed.added : null
+      fetched = typeof parsed.fetched === "number" ? parsed.fetched : null
+    } catch {
+      // 诊断数据损坏不影响面板：按没有明细处理
     }
-    return {
-      id: row.id,
-      folderId: row.folderId,
-      kind: row.kind,
-      mode: isSyncMode(row.mode) ? row.mode : "full",
-      startedAt: row.startedAt,
-      finishedAt: row.finishedAt,
-      durationMs: row.finishedAt === null ? null : Math.max(0, row.finishedAt - row.startedAt),
-      added,
-      fetched,
-      error: row.error
-    }
-  })
+  }
+  return {
+    id: row.id,
+    folderId: row.folderId,
+    kind: row.kind,
+    mode: isSyncMode(row.mode) ? row.mode : null,
+    startedAt: row.startedAt,
+    finishedAt: row.finishedAt,
+    durationMs: row.finishedAt === null ? null : Math.max(0, row.finishedAt - row.startedAt),
+    added,
+    fetched,
+    error: row.error
+  }
 }

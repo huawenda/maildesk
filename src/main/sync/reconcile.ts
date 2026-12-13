@@ -11,7 +11,7 @@ import type { IncomingMessage, LocalUidRow } from "../db/messages"
 import { dropMessageCaches } from "../attachments"
 import { countFolder, deleteMessages as deleteMessageRows, folderUidIndex, moveMessageRow, saveIncomingWithCarry, setReadById } from "../db/messages"
 import { updateFolderCounts, updateFolderCursor } from "../db/folders"
-import { setFolderLastError } from "../db/sync-state"
+import { setFolderLastError, clearFolderGuardError } from "../db/sync-state"
 import { bumpPendingMoves, deletePendingMove, pendingMovesForSource, pendingMovesForTarget, type PendingMove } from "../db/pending"
 import { guardDeletion } from "./guards"
 import { toIncoming } from "./parse"
@@ -123,6 +123,8 @@ export async function reconcileFolders(ctx: ReconcileContext, opts: ReconcileOpt
     })
     if (guard.allowed) {
       vanished.push(...missing)
+      // 服务器列表恢复健康：清掉上一次的 guard:*（不碰普通同步错误）
+      clearFolderGuardError(folder.id)
     } else {
       // 宁可这一轮不删，也不要在服务器列表不可信时清空本地
       logger.warn(

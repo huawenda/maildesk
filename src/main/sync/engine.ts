@@ -9,6 +9,7 @@ import type {
   AttachmentStateEvent,
   Folder,
   SyncEvent,
+  SyncMode,
   SyncState,
   SyncStatus
 } from "@shared/types"
@@ -56,6 +57,8 @@ import { getSettings } from "../db/settings"
 import { clearFolderCarry } from "../db/carry"
 import { countPendingMovesForAccount, upsertPendingMove } from "../db/pending"
 import {
+  abandonIncompletePasses,
+  clearFolderSyncError,
   deletePendingFlag,
   deletePendingFlags,
   finishSyncPass,
@@ -87,7 +90,7 @@ import { buildImapOptions } from "./connection"
 import { AttachmentDownloader } from "./attachment-download"
 import { BodySync } from "./bodies"
 import { reconcileFolders } from "./reconcile"
-import { planPass } from "./plan"
+import { planPass, toStoredMode } from "./plan"
 import { refreshAttachmentFlags as runRefreshAttachmentFlags, refreshRecipientNames as runRefreshRecipientNames } from "./maintenance"
 import {
   refreshFolders as runRefreshFolders,
@@ -337,6 +340,8 @@ export class SyncEngine {
 
   /** 返回首轮 bootstrap 的 Promise，方便调用方（自检 / 首次同步）等到真的连上。 */
   start(): Promise<void> {
+    // 上一个进程可能死在 pass 中途：先把悬挂记录标成中断，面板才不会永远显示「进行中」
+    abandonIncompletePasses(this.account.id)
     return this.schedule(() => this.bootstrap())
   }
 
@@ -411,7 +416,8 @@ export class SyncEngine {
           syncMode: state?.mode ?? null,
           lastScanAt: state?.lastScanAt ?? null,
           lastError: state?.lastError ?? null,
-          highestModseq: state?.highestModseq ?? null
+          highestModseq: state?.highestModseq ?? null,
+          syncEpoch: state?.syncEpoch ?? 0
         }
       })
     }
@@ -1679,7 +1685,8 @@ export class SyncEngine {
     const lock = await client.getMailboxLock(folder.path, qresyncBaseline)
     const selectedAt = Date.now()
     let passId: number | null = null
-    let passMode: "full" | "condstore" | "qresync" | "reset" | "noop" = "full"
+    let passMode: SyncMode = "full"
+    let uidValidityReset = false
     let added = 0
     let fetched = 0
     let passClosed = false
@@ -1690,7 +1697,9 @@ export class SyncEngine {
       // SELECT 就失败时 passId 还没建，也要把错误写进 folder.last_error
       if (passId !== null || error) {
         setFolderScan(folder.id, passMode, Date.now())
-        setFolderLastError(folder.id, error ?? null)
+        // 成功只清普通错误；guard:* 要留到下一次健康对账，否则面板一分钟后就看不到了
+        if (error) setFolderLastError(folder.id, error)
+        else clearFolderSyncError(folder.id)
       }
     }
     try {
@@ -1716,6 +1725,7 @@ export class SyncEngine {
         resetBackfillUid(folder.id)
         resetFolderSyncFacts(folder.id)
         this.lastReconcileStatus.delete(folder.id)
+        uidValidityReset = true
         facts = null
         lastSyncedUid = 0
       }
@@ -1738,16 +1748,7 @@ export class SyncEngine {
         caps,
         limit
       })
-      passMode =
-        plan.mode === "delta-qresync"
-          ? "qresync"
-          : plan.mode === "delta-condstore"
-            ? "condstore"
-            : plan.mode === "noop"
-              ? "noop"
-              : plan.mode === "reset"
-                ? "reset"
-                : "full"
+      passMode = toStoredMode(plan, uidValidityReset)
       passId = startSyncPass({
         accountId: this.account.id,
         folderId: folder.id,

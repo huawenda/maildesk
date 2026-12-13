@@ -2,7 +2,7 @@
 
 > 状态：设计草案（P1/P2/P3 已实施，真实账户与浸泡验证未做）
 > 日期：2026-12-13
-> 实施状态：P0/P1/P2/P3 已落地——迁移 v18 同步事实、`planPass` + QRESYNC/CONDSTORE、启动浅对账；P3 已加删除守卫、UIDVALIDITY carry（v19）、无 UIDPLUS 的 `pending_move`（v20）与数据库层故障注入（断流 / 事务回滚 / 跨重启恢复），`guard` 事件接界面中性提示。同步状态面板已读取持久化扫描事实（每文件夹模式 / 扫描时刻 / 错误 / modseq、待认领移动、最近 12 轮 `sync_pass`）。剩余：`message.sync_epoch` 尚未参与查询、pending 行的二次移动仍有边界限制、真实 QRESYNC 账户矩阵与真实 UIDVALIDITY 重置、30 天浸泡未做（均需真实邮箱手测）。单测 23 个文件 / 148 例。
+> 实施状态：P0/P1/P2/P3 已落地——迁移 v18 同步事实、`planPass` + QRESYNC/CONDSTORE、启动浅对账；P3 已加删除守卫、UIDVALIDITY carry（v19）、无 UIDPLUS 的 `pending_move`（v20）与数据库层故障注入（断流 / 事务回滚 / 跨重启恢复），`guard` 事件接界面中性提示。同步状态面板已读取持久化扫描事实（每文件夹模式 / 扫描时刻 / 错误 / modseq / 重建次数、待认领移动、最近 12 轮 `sync_pass`），UIDVALIDITY 重建会记成 `reset` 而不是全量，守卫错误保留到下一次健康对账。剩余：`message.sync_epoch` 尚未参与查询、pending 行的二次移动仍有边界限制、真实 QRESYNC 账户矩阵与真实 UIDVALIDITY 重置、30 天浸泡未做（均需真实邮箱手测）。单测 23 个文件 / 153 例。
 > 适用分支：Electron（`main`）
 > 现有行为：见 [docs/sync.md](sync.md)
 > 产品规格：见 [docs/PRD.md](PRD.md)

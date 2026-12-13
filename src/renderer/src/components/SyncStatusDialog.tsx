@@ -43,6 +43,26 @@ const MODE_LABEL: Record<SyncMode, string> = {
   noop: "无变化"
 }
 
+/** 文件夹表里的窄列口径：CONDSTORE 是这组里最长的，w-20 放得下。 */
+const MODE_SHORT: Record<SyncMode, string> = {
+  qresync: "QRESYNC",
+  condstore: "CONDSTORE",
+  full: "全量",
+  reset: "重建",
+  noop: "无变化"
+}
+
+const PASS_KIND_LABEL: Record<string, string> = {
+  bootstrap: "首屏",
+  delta: "增量",
+  reconcile: "对账",
+  backfill: "回溯"
+}
+
+const passKindLabel = (kind: string): string => PASS_KIND_LABEL[kind] ?? kind
+
+const passErrorLabel = (error: string): string => (error === "interrupted" ? "进程中断" : error)
+
 const timeAgo = (timestamp: number): string => {
   const minutes = Math.max(0, Math.round((Date.now() - timestamp) / 60_000))
   if (minutes < 1) return "刚刚"
@@ -136,9 +156,15 @@ function FolderTable({
         <tr>
           <th className="h-7 px-2 text-left align-middle font-medium leading-7">文件夹</th>
           <th className="h-7 w-14 px-2 text-right align-middle font-medium leading-7">本地</th>
-          <th className="h-7 w-14 px-2 text-right align-middle font-medium leading-7">服务端</th>
+          <th
+            className="h-7 w-14 px-2 text-right align-middle font-medium leading-7"
+            title="本次会话最近一次 SELECT / STATUS 看到的服务端封数；重启后第一次扫描前为空"
+          >
+            服务端
+          </th>
           <th className="h-7 w-12 px-2 text-right align-middle font-medium leading-7">未读</th>
           <th className="h-7 w-20 px-2 text-left align-middle font-medium leading-7">回溯</th>
+          <th className="h-7 w-24 px-2 text-left align-middle font-medium leading-7">模式</th>
           <th className="h-7 w-20 px-2 text-left align-middle font-medium leading-7">状态</th>
         </tr>
       </thead>
@@ -175,23 +201,51 @@ function FolderTable({
             <td
               className={cn(
                 "h-[26px] truncate px-2 align-middle leading-[26px]",
-                folder.lastError
-                  ? "text-destructive"
-                  : folder.busy
-                    ? "text-primary"
+                folder.syncMode === "qresync" || folder.syncMode === "condstore"
+                  ? "text-primary"
+                  : "text-muted-foreground"
+              )}
+              title={
+                folder.syncMode
+                  ? `最近扫描：${MODE_LABEL[folder.syncMode]}${
+                      folder.lastScanAt ? ` · ${fullTime(folder.lastScanAt)}` : ""
+                    }${folder.highestModseq ? ` · modseq ${folder.highestModseq}` : " · 服务器无 modseq"}${
+                      folder.syncEpoch > 0 ? ` · UID 重建 ${folder.syncEpoch} 次` : ""
+                    }`
+                  : "还没有扫描过这个文件夹"
+              }
+              aria-label={
+                folder.syncMode
+                  ? `最近扫描模式 ${MODE_LABEL[folder.syncMode]}`
+                  : "还没有扫描过这个文件夹"
+              }
+            >
+              {folder.syncMode ? MODE_SHORT[folder.syncMode] : "—"}
+            </td>
+            <td
+              className={cn(
+                "h-[26px] truncate px-2 align-middle leading-[26px]",
+                folder.busy
+                  ? "text-primary"
+                  : folder.lastError
+                    ? "text-destructive"
                     : "text-muted-foreground"
               )}
               title={
-                folder.lastError
-                  ? folderErrorTitle(folder.lastError)
-                  : folder.syncMode
-                    ? `最近扫描：${MODE_LABEL[folder.syncMode]}${
-                        folder.lastScanAt ? ` · ${fullTime(folder.lastScanAt)}` : ""
-                      }`
-                    : undefined
+                folder.busy
+                  ? folder.busy === "fetching"
+                    ? "正在下载这个文件夹的新邮件"
+                    : "正在后台补全这个文件夹的历史邮件"
+                  : folder.lastError
+                    ? folderErrorTitle(folder.lastError)
+                    : folder.lastSyncAt
+                      ? `上次同步：${fullTime(folder.lastSyncAt)}`
+                      : folder.enabled
+                        ? "等待首次同步"
+                        : "未启用"
               }
             >
-              {folder.lastError ? folderErrorLabel(folder.lastError) : folderStatusLabel(folder)}
+              {folder.busy || !folder.lastError ? folderStatusLabel(folder) : folderErrorLabel(folder.lastError)}
             </td>
           </tr>
           )
@@ -225,14 +279,15 @@ function AccountCard({
   // 对账轮没有文件夹（folderId 为空），不能拿来代表引擎模式。
   const lastPass = account.recentPasses.find((pass) => pass.folderId !== "")
   const lastPassFolder = lastPass ? account.folders.find((folder) => folder.id === lastPass.folderId) : undefined
+  const lastPassMode = lastPass ? (lastPass.mode ? MODE_LABEL[lastPass.mode] : "未知") : ""
   const lastPassTitle = lastPass
-    ? `${lastPassFolder ? folderLabel(lastPassFolder.path) || lastPassFolder.name : lastPass.folderId} · ${
-        MODE_LABEL[lastPass.mode]
-      } · ${clock(lastPass.startedAt)}${
-        lastPass.durationMs === null ? " · 进行中" : ` · ${lastPass.durationMs} ms`
-      }${lastPass.added !== null ? ` · 新增 ${lastPass.added}` : ""}${
-        lastPass.fetched !== null ? ` · 取头 ${lastPass.fetched}` : ""
-      }${lastPass.error ? ` · ${lastPass.error}` : ""}`
+    ? `${lastPassFolder ? folderLabel(lastPassFolder.path) || lastPassFolder.name : lastPass.folderId} · ${lastPassMode} · ${clock(
+        lastPass.startedAt
+      )}${lastPass.durationMs === null ? " · 进行中" : ` · ${lastPass.durationMs} ms`}${
+        lastPass.added !== null ? ` · 新增 ${lastPass.added}` : ""
+      }${lastPass.fetched !== null ? ` · 取头 ${lastPass.fetched}` : ""}${
+        lastPass.error ? ` · ${passErrorLabel(lastPass.error)}` : ""
+      }`
     : undefined
   return (
     <section className="flex min-h-0 flex-col border-b border-table-line px-4 pb-2 pt-3 last:border-b-0">
@@ -304,13 +359,25 @@ function AccountCard({
           </span>
         ) : null}
         <span>未读 {account.totals.unread}</span>
-        <span>队列 {account.pendingTasks}</span>
-        <span>待推送已读 {account.pendingFlags}</span>
+        <span>缺正文 {account.totals.missingBody}</span>
+        <span>启用文件夹 {account.totals.enabledFolders}</span>
+      </div>
+
+      {/* 诊断类数值单独一行：引擎模式和待推送/待认领放一起，避免把连接与数量挤成三行 */}
+      <div className="mt-0.5 flex flex-wrap gap-x-4 gap-y-1 text-mac-subheadline text-muted-foreground tabular-nums">
         {lastPass ? (
-          <span title={lastPassTitle}>
-            引擎 {MODE_LABEL[lastPass.mode]}
+          <span
+            className={cn(
+              lastPass.mode === "qresync" || lastPass.mode === "condstore" ? "text-primary" : undefined
+            )}
+            title={lastPassTitle}
+            aria-label={`最近扫描模式：${lastPassMode}`}
+          >
+            最近扫描 {lastPassMode}
           </span>
         ) : null}
+        <span>队列 {account.pendingTasks}</span>
+        <span>待推送已读 {account.pendingFlags}</span>
         {account.pendingMoves > 0 ? (
           <span
             className="font-medium text-primary"
@@ -319,8 +386,6 @@ function AccountCard({
             待认领移动 {account.pendingMoves}
           </span>
         ) : null}
-        <span>缺正文 {account.totals.missingBody}</span>
-        <span>启用文件夹 {account.totals.enabledFolders}</span>
         <span title="定时轻量检查新邮件">轮询 {countdown(account.nextPollAt)}</span>
         <span title="定时与服务端核对删除 / 移动 / 已读">对账 {countdown(account.nextReconcileAt)}</span>
         {dueRetry ? <span className="text-destructive">重连 {countdown(account.nextRetryAt)}</span> : null}
@@ -551,9 +616,11 @@ export function SyncStatusDialog({ open, onOpenChange, folderLabel }: SyncStatus
         `队列 ${account.pendingTasks} / 待推送已读 ${account.pendingFlags} / 待认领移动 ${account.pendingMoves} / 缺正文 ${account.totals.missingBody}`,
         `最近扫描 ${
           lastPass
-            ? `${lastPass.kind} ${lastPass.mode} ${lastPass.durationMs ?? "?"}ms 新增 ${
-                lastPass.added ?? "-"
-              } 取头 ${lastPass.fetched ?? "-"}${lastPass.error ? ` 错误 ${lastPass.error}` : ""}`
+            ? `${passKindLabel(lastPass.kind)} ${lastPass.mode ? MODE_LABEL[lastPass.mode] : "未知模式"} ${
+                lastPass.durationMs ?? "?"
+              }ms 新增 ${lastPass.added ?? "-"} 取头 ${lastPass.fetched ?? "-"}${
+                lastPass.error ? ` 错误 ${passErrorLabel(lastPass.error)}` : ""
+              }`
             : "—"
         }`
       )
@@ -563,21 +630,25 @@ export function SyncStatusDialog({ open, onOpenChange, folderLabel }: SyncStatus
             folder.serverCount ?? "?"
           } 未读 ${folder.unreadCount} 游标 ${folder.lastSyncedUid}/${folder.uidNext ?? "?"} 回溯 ${
             folder.backfillUid ?? "未开始"
-          } 模式 ${folder.syncMode ?? "-"} 扫描 ${
+          } 模式 ${folder.syncMode ? MODE_LABEL[folder.syncMode] : "-"} 重建 ${folder.syncEpoch} 次 扫描 ${
             folder.lastScanAt ? new Date(folder.lastScanAt).toLocaleTimeString("zh-CN", { hour12: false }) : "-"
-          } 错误 ${folder.lastError ?? "-"}`
+          } modseq ${folder.highestModseq ?? "-"} 错误 ${folder.lastError ?? "-"}`
         )
       }
       if (account.recentPasses.length > 0) {
         lines.push("  最近扫描记录:")
         for (const pass of account.recentPasses) {
           const folder = account.folders.find((item) => item.id === pass.folderId)
+          const modeText =
+            pass.folderId === "" ? "" : pass.mode ? ` ${MODE_LABEL[pass.mode]}` : " 未知模式"
           lines.push(
-            `    ${new Date(pass.startedAt).toLocaleTimeString("zh-CN", { hour12: false })} ${
-              folder?.path ?? pass.folderId
-            } ${pass.kind} ${pass.mode} ${pass.durationMs ?? "?"}ms 新增 ${pass.added ?? "-"} 取头 ${
-              pass.fetched ?? "-"
-            }${pass.error ? ` 错误 ${pass.error}` : ""}`
+            `    ${new Date(pass.startedAt).toLocaleTimeString("zh-CN", { hour12: false })} ${passKindLabel(
+              pass.kind
+            )} ${folder?.path ?? (pass.folderId === "" ? "全部文件夹" : pass.folderId)}${modeText} ${
+              pass.durationMs ?? "?"
+            }ms${pass.added !== null ? ` 新增 ${pass.added}` : ""}${
+              pass.fetched !== null ? ` 取头 ${pass.fetched}` : ""
+            }${pass.error ? ` 错误 ${passErrorLabel(pass.error)}` : ""}`
           )
         }
       }

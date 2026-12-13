@@ -4,6 +4,7 @@
  * 纯函数：只根据「本地持久化事实 + 本次 SELECT 观察到的服务端状态 + 能力」决定这一趟要做什么，
  * 不碰网络、SQLite、定时器。执行器（engine）负责把 decision 变成命令。
  */
+import type { SyncMode } from "@shared/types"
 
 export type PassMode =
   | "reset"
@@ -75,8 +76,7 @@ const expectedCount = (from: number, to: number, exists: number): number => {
  * 注意：QRESYNC 的 changed/vanished 由 SELECT 期间的 imapflow 事件送达，
  * 这里只决定「是否值得走带 changedSince 的 SELECT」以及新头的范围。
  */
-export function planPass(input: PassInput): PassDecision {
-  const { facts, server, caps, limit } = input
+export function planPass(input: PassInput): PassDecision {  const { facts, server, caps, limit } = input
 
   if (facts.uidValidity !== null && facts.uidValidity !== server.uidValidity) {
     return { mode: "reset", reason: "uidvalidity" }
@@ -107,4 +107,27 @@ export function planPass(input: PassInput): PassDecision {
     return { mode: "delta-condstore", from, to: highest, expected, changedSince: baseline as string }
   }
   return { mode: "delta-full", from, to: highest, expected }
+}
+
+/**
+ * 写进 `sync_pass.mode` / `folder.last_scan_kind` 的模式。
+ *
+ * 执行器在规划前就把 UIDVALIDITY 不一致的文件夹重置成「没有基线」，
+ * 所以 `planPass` 这时只会给出 bootstrap，`reset` 分支在引擎里永远走不到；
+ * 必须由调用方把「本轮确实重建过」传进来，面板才能看到 UID 重建。
+ */
+export function toStoredMode(decision: PassDecision, uidValidityReset = false): SyncMode {
+  if (uidValidityReset) return "reset"
+  switch (decision.mode) {
+    case "delta-qresync":
+      return "qresync"
+    case "delta-condstore":
+      return "condstore"
+    case "noop":
+      return "noop"
+    case "reset":
+      return "reset"
+    default:
+      return "full"
+  }
 }

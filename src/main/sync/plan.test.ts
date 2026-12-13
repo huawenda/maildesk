@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { planPass, type PassCaps, type PassFacts, type PassInput, type PassServer } from "./plan"
+import { planPass, toStoredMode, type PassCaps, type PassDecision, type PassFacts, type PassInput, type PassServer } from "./plan"
 
 interface Patch {
   facts?: Partial<PassFacts>
@@ -122,5 +122,39 @@ describe("planPass", () => {
     if (decision.mode === "delta-qresync") {
       expect(decision.changedSince).toBe("9007199254740993")
     }
+  })
+})
+
+describe("toStoredMode", () => {
+  const decision = (mode: PassDecision["mode"]): PassDecision => {
+    switch (mode) {
+      case "noop":
+        return { mode: "noop" }
+      case "reset":
+        return { mode: "reset", reason: "uidvalidity" }
+      case "bootstrap":
+        return { mode: "bootstrap", from: 1, to: 1, expected: 1 }
+      case "delta-full":
+        return { mode: "delta-full", from: 1, to: 1, expected: 1 }
+      default:
+        return { mode, from: 1, to: 1, expected: 1, changedSince: "1" }
+    }
+  }
+
+  it("规划结果映射到面板口径", () => {
+    expect(toStoredMode(decision("delta-qresync"))).toBe("qresync")
+    expect(toStoredMode(decision("delta-condstore"))).toBe("condstore")
+    expect(toStoredMode(decision("bootstrap"))).toBe("full")
+    expect(toStoredMode(decision("delta-full"))).toBe("full")
+    expect(toStoredMode(decision("noop"))).toBe("noop")
+    expect(toStoredMode(decision("reset"))).toBe("reset")
+  })
+
+  it("执行器已经先做过 UIDVALIDITY 重建时，bootstrap 必须记成 reset", () => {
+    // 引擎在规划前把 facts 置空，planPass 只会返回 bootstrap；
+    // 不传这个标记，面板就永远看不到「UID 重建」。
+    expect(toStoredMode(decision("bootstrap"), true)).toBe("reset")
+    expect(toStoredMode(decision("delta-full"), true)).toBe("reset")
+    expect(toStoredMode(decision("noop"), false)).toBe("noop")
   })
 })

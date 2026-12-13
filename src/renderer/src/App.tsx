@@ -200,6 +200,8 @@ export default function App() {
   // 放在 useSyncFeed 之前：删除守卫的提示在订阅回调里就要用到 showNotice。
   const [notice, setNotice] = useState<{ message: string; tone: "neutral" | "error" } | null>(null)
   const noticeTimer = useRef<number | null>(null)
+  // 删除守卫按文件夹节流：服务端持续异常时，对账每轮都会拒绝，不能每次都弹一次
+  const guardNoticeAt = useRef(new Map<string, number>())
   const showNotice = useCallback((message: string, tone: "neutral" | "error" = "error") => {
     setNotice({ message, tone })
     if (noticeTimer.current) window.clearTimeout(noticeTimer.current)
@@ -236,6 +238,10 @@ export default function App() {
     onRefresh: () => setRefreshTick((tick) => tick + 1),
     onUnread: () => setUnreadTick((tick) => tick + 1),
     onGuard: (event) => {
+      const now = Date.now()
+      const lastAt = guardNoticeAt.current.get(event.folder) ?? 0
+      if (now - lastAt < 10 * 60_000) return
+      guardNoticeAt.current.set(event.folder, now)
       const detail =
         event.reason === "empty"
           ? "服务器返回空列表"

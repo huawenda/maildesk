@@ -5,6 +5,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { all, closeDb, get, openDb, run } from "./index"
 import { deleteMessageByUid, saveIncoming, updateFlagsByUid } from "./messages"
 import {
+  abandonIncompletePasses,
+  clearFolderGuardError,
+  clearFolderSyncError,
   countPendingFlags,
   deletePendingFlag,
   deletePendingFlags,
@@ -191,12 +194,14 @@ describe("面板扫描摘要", () => {
     setFolderHighestModseq(FOLDER, "9876543210")
 
     const state = folderSyncStates(ACCOUNT).get(FOLDER)
-    expect(state).toEqual({
+    expect(state).toMatchObject({
       mode: "qresync",
       lastScanAt: 1700000000000,
       lastError: "guard:mass",
       highestModseq: "9876543210"
     })
+    // 前面用例做过 UIDVALIDITY 重置，epoch 至少是 1；这里只确认它被返回
+    expect(state?.syncEpoch).toBeGreaterThanOrEqual(1)
   })
 
   it("未知的 last_scan_kind 不冒充同步模式", () => {
@@ -219,5 +224,62 @@ describe("面板扫描摘要", () => {
 
     run("UPDATE sync_pass SET result = ? WHERE id = ?", "{oops", reconcileId)
     expect(recentSyncPassSummaries(ACCOUNT)[0]?.added).toBeNull()
+  })
+})
+
+describe("错误清理与中断恢复", () => {
+  it("扫描成功只清普通错误，guard:* 留给下一次健康对账", () => {
+    setFolderLastError(FOLDER, "timeout")
+    clearFolderSyncError(FOLDER)
+    expect(getFolderSyncFacts(FOLDER)).not.toBeNull()
+    expect(all<{ last_error: string | null }>("SELECT last_error FROM folder WHERE id = ?", FOLDER)[0]?.last_error).toBeNull()
+
+    setFolderLastError(FOLDER, "guard:mass")
+    clearFolderSyncError(FOLDER)
+    expect(all<{ last_error: string | null }>("SELECT last_error FROM folder WHERE id = ?", FOLDER)[0]?.last_error).toBe(
+      "guard:mass"
+    )
+
+    // 健康对账只清守卫错误，不动普通错误
+    clearFolderGuardError(FOLDER)
+    expect(all<{ last_error: string | null }>("SELECT last_error FROM folder WHERE id = ?", FOLDER)[0]?.last_error).toBeNull()
+    setFolderLastError(FOLDER, "timeout")
+    clearFolderGuardError(FOLDER)
+    expect(all<{ last_error: string | null }>("SELECT last_error FROM folder WHERE id = ?", FOLDER)[0]?.last_error).toBe(
+      "timeout"
+    )
+    setFolderLastError(FOLDER, null)
+  })
+
+  it("重启时把悬挂的 pass 标成中断，耗时为 0", () => {
+    const id = startSyncPass({ accountId: ACCOUNT, folderId: FOLDER, kind: "delta", mode: "qresync" })
+    expect(abandonIncompletePasses(ACCOUNT)).toBe(1)
+
+    const row = all<{ finished_at: number | null; started_at: number; error: string | null }>(
+      "SELECT finished_at, started_at, error FROM sync_pass WHERE id = ?",
+      id
+    )[0]
+    expect(row?.error).toBe("interrupted")
+    expect(row?.finished_at).toBe(row?.started_at)
+    // 已收尾的 pass 不受影响
+    expect(abandonIncompletePasses(ACCOUNT)).toBe(0)
+  })
+
+  it("最近扫描优先保留非 noop，未知模式回退 null", () => {
+    for (let index = 0; index < 40; index += 1) {
+      finishSyncPass(startSyncPass({ accountId: ACCOUNT, folderId: FOLDER, kind: "delta", mode: "noop" }), {})
+    }
+    const resetId = startSyncPass({ accountId: ACCOUNT, folderId: FOLDER, kind: "bootstrap", mode: "reset" })
+    finishSyncPass(resetId, { added: 1 })
+    for (let index = 0; index < 40; index += 1) {
+      finishSyncPass(startSyncPass({ accountId: ACCOUNT, folderId: FOLDER, kind: "delta", mode: "noop" }), {})
+    }
+
+    const summaries = recentSyncPassSummaries(ACCOUNT, 12)
+    expect(summaries).toHaveLength(12)
+    expect(summaries.some((pass) => pass.mode === "reset")).toBe(true)
+
+    run("UPDATE sync_pass SET mode = ? WHERE id = ?", "weird", resetId)
+    expect(recentSyncPassSummaries(ACCOUNT, 12).find((pass) => pass.id === resetId)?.mode).toBeNull()
   })
 })

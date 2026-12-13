@@ -530,11 +530,22 @@ facts（持久化） + server（本次 SELECT） + caps（连接能力）
   （最近一次 STATUS 或 SELECT 的缓存，可能比真实值旧几秒）、`lastSyncedUid/uidNext/backfillUid`、
   `backfill`（正在补这箱时的 done/total）、`busy`（fetching/backfilling）、`lastSyncAt`（会话内）；
   以及持久化事实 `syncMode`（`folder.last_scan_kind`）、`lastScanAt`、`lastError`
-  （`guard:*` 时界面显示「已拦截删除」，其它错误显示「同步异常」）、`highestModseq`。
+  （`guard:*` 时界面显示「已拦截删除」，其它错误显示「同步异常」）、`highestModseq`、`syncEpoch`。
+  **UIDVALIDITY 重建必须落成 `syncMode = "reset"`**：执行器在 `planPass` 之前就把 facts 置空，
+  规划器只会给出 bootstrap，所以 `toStoredMode(plan, uidValidityReset)` 由执行器传重建标记；
+  否则面板会把重建误报成「全量扫描」。
 - `AccountSyncSnapshot` 额外包含 `pendingTasks`（`schedule()` 入队计数）、`pendingFlags`、
   `pendingMoves`（按账户统计的 `pending_move`）、`recentPasses`（最近 12 条 `sync_pass` 摘要，
-  新的在前，`result` 里的 `added/fetched` 已摊平）、
+  新的在前，`result` 里的 `added/fetched` 已摊平；未知 `mode` 为 `null`，不回退成 `full`）、
   `nextPollAt/nextReconcileAt/nextRetryAt`、`totals.missingBody`（复用按账户的缺正文统计）。
+  `recentPasses` 先取更宽的窗口，**优先保留非 `noop`**，再用 noop 补满：轮询每 60s 一条 noop，
+  只按时间取会把 UID 重建/对账记录几分钟内刷掉。
+- **守卫错误的生命周期**：对账触发守卫时写 `folder.last_error = "guard:*"`；普通文件夹扫描成功
+  只清非 guard 错误（`clearFolderSyncError`），守卫错误保留到下一次健康对账
+  （`clearFolderGuardError`）。否则每 60s 的轮询会把「已拦截删除」擦掉，面板基本看不到。
+- **中断的 pass**：进程启动（`start()`）时 `abandonIncompletePasses()` 把上一进程没收尾的
+  `sync_pass`（`finished_at IS NULL`）标成 `error = "interrupted"`、`finished_at = started_at`，
+  避免面板永远显示「进行中」或算出几小时的假耗时。
 - `sync:reconnect` = `stopAccountSync + startAccountSync`，只用于 `error`/`disconnected`。
 - 事件时间线用的 `accountId` 已补到 `messages/reconcile/recipients/bodies`（`progress/backfill` 本来就有）。
 - 时间线只保留「有信息量」的进度：`fetched === 0` 的 `progress` 直接丢弃；
@@ -555,7 +566,7 @@ facts（持久化） + server（本次 SELECT） + caps（连接能力）
 | `folder.server_snapshot` | 上次**真正扫描成功**的 `messages:unseen:uidNext` 快照（v18）；重启后装回 `lastReconcileStatus`，服务端没变就跳过深度扫描 |
 | `folder.highest_modseq` | 上次成功同步的 HIGHESTMODSEQ（v18，TEXT 十进制）。P2 起作为 QRESYNC/CONDSTORE 的 `changedSince`；失败不推进 |
 | `folder.sync_epoch` | UIDVALIDITY 重建计数（v18），每次重置 +1；当前重置直接删除非归档行，`message.sync_epoch` 列暂未参与查询（预留给未来的 `message_location`） |
-| `folder.last_scan_kind/at` / `last_error` | 最近一次同步类型、时间与错误（v18），供面板与排障 |
+| `folder.last_scan_kind/at` / `last_error` | 最近一次同步类型、时间与错误（v18），供面板与排障；UIDVALIDITY 重建记 `reset`，`guard:*` 会保留到下一次健康对账 |
 | `pending_flag` | 本地已读/未读待推送队列（v18）；`markRead` 先落库再联网，`flushFlags` 成功才删行 |
 | `sync_pass` | 每轮文件夹/对账同步的摘要（v18），每账户保留 300 条；只读诊断，不参与决策 |
 | `folder.total_count` | 通常是**本地**行数；整树刷新（`refreshFolders`）时会临时写入服务端 STATUS 封数，下一次计数更新恢复本地行数 |
@@ -694,3 +705,4 @@ FTS5 的触发器挂在 `message` 的 INSERT/DELETE/UPDATE 上；删文件夹必
 | 2026-12-13 | QRESYNC/CONDSTORE 增量（P2）：新增纯决策 `sync/plan.ts` 的 `planPass()`（reset / bootstrap / delta-qresync / delta-condstore / delta-full / noop，11 例单测）；连接开启 `qresync: true`，`syncFolderOnce` 用持久化 `highest_modseq` 作为 `changedSince`，SELECT 期间的 VANISHED/FLAGS 由全局 `expunge`/`flags` 监听器落库；无 QRESYNC 时用 `CHANGEDSINCE` 补标志，删除仍交对账；`openInboxForIdle` 重连时带基线；服务器事件 200ms 合并成一次计数刷新并补发 `reconcile` 事件；本地 MOVE/DELETE/整箱已读/归档删除期间用 `withoutServerEvents()` 暂停事件处理，避免和本地行改序。新增 `updateFlagsByUid` / `deleteMessageByUid` 与 pitfalls 条目 |
 | 2026-12-13 | 共库修复：Electron/Tauri 共用过 `%APPDATA%/maildesk/maildesk.db`，Tauri 已把 `user_version` 推到 19，Electron 的迁移循环会跳过 v18，启动报 `no such table: pending_flag`。`openDb` 增加 `ensureSyncFactsSchema()`，按列/表存在性幂等补 v18 结构并打印 `[db] schema ahead of this build`；随后把 `user_version` 对齐到本分支迁移数（Tauri 已改用独立目录 `%APPDATA%/maildesk-tauri`）。新增 `schema-ahead.test.ts`。长期需给两分支分开数据目录或统一迁移链，见 `docs/pitfalls.md` |
 | 2026-12-13 | 面板读持久化扫描事实：`sync:overview` 的 `FolderSyncSnapshot` 补 `syncMode/lastScanAt/lastError/highestModseq`，`AccountSyncSnapshot` 补 `pendingMoves`（按账户统计）与 `recentPasses`（最近 12 条 `sync_pass`，解析 `result` 的 `added/fetched`）。只读 SQLite，不新增 IMAP 请求；删除守卫的 `guard:*` 在文件夹状态列显示「已拦截删除」。新增 `folderSyncStates()` / `recentSyncPassSummaries()` / `countPendingMovesForAccount()` |
+| 2026-12-13 | 面板与引擎对齐：`toStoredMode()` 让 UIDVALIDITY 重建记成 `mode=reset`（此前执行器先置空 facts，规划器只给 bootstrap，重建被误记成全量）；`FolderSyncSnapshot` 增 `syncEpoch`；扫描成功只清非 `guard:*` 错误，守卫错误保留到下一次健康对账；启动时 `abandonIncompletePasses()` 把悬挂 pass 标成 `interrupted`；`recentSyncPassSummaries()` 优先保留非 noop、未知模式回 `null`；渲染层新增文件夹「模式」列、状态列优先显示活动、统计分两行、诊断 kind 中文化；守卫 Toast 每文件夹 10 分钟节流 |

@@ -1,16 +1,15 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
-import { CopySimple, FolderOpen, ArrowsClockwise } from "@phosphor-icons/react"
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
+import { CopySimple, FolderOpen, ArrowsClockwise, CaretRight } from "@phosphor-icons/react"
 import type { AccountSyncSnapshot, SyncMode, SyncOverview, SyncState } from "@shared/types"
 import { OverlayScrollbar } from "@/components/OverlayScrollbar"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { ipcErrorMessage, mail } from "@/lib/ipc"
 import { getSyncLog, subscribeSyncLog, type SyncEventLogEntry } from "@/lib/sync-log"
 import { cn } from "@/lib/utils"
 
-interface SyncStatusDialogProps {
-  open: boolean
-  onOpenChange: (open: boolean) => void
+interface SyncStatusPageProps {
+  /** 页签是否处于激活状态：只有激活时才轮询 overview，切走就停 */
+  active: boolean
   /** 文件夹路径 → 侧栏展示名（沿用侧栏的分组/命名口径） */
   folderLabel: (path: string) => string
 }
@@ -97,6 +96,24 @@ const statePillClass = (state: SyncState): string => {
   return "bg-muted text-muted-foreground"
 }
 
+/** 账户切换器上的状态圆点：和状态胶囊同一套语义色。 */
+const stateDotClass = (state: SyncState): string => {
+  if (state === "error") return "bg-destructive"
+  if (state === "idling") return "bg-success"
+  if (ACTIVE_STATES.includes(state)) return "bg-primary"
+  return "bg-muted-foreground/40"
+}
+
+const SYNC_ACCOUNT_KEY = "maildesk.syncStatus.account"
+
+function readStoredAccount(): string | null {
+  try {
+    return window.localStorage.getItem(SYNC_ACCOUNT_KEY)
+  } catch {
+    return null
+  }
+}
+
 const folderBackfillLabel = (folder: AccountSyncSnapshot["folders"][number]): string => {
   if (folder.backfill) return `${folder.backfill.done} / ${folder.backfill.total}`
   if (folder.backfillUid === null) {
@@ -148,7 +165,7 @@ function FolderTable({
   return (
     <div
       ref={tableRef}
-      className="scrollbar-overlay mt-2 min-h-0 flex-auto overflow-y-auto rounded-md border border-table-line"
+      className="scrollbar-overlay mt-2 max-h-[320px] min-h-0 overflow-y-auto rounded-md border border-table-line"
     >
       <table className="w-full table-fixed border-separate border-spacing-0 text-mac-subheadline">
         {/* 吸顶表头必须用不透明底色，否则滚动时下面的行会透出来；用 shell 的 --background 保留灰底（bg-card 是白色，等于没有底色） */}
@@ -163,9 +180,9 @@ function FolderTable({
             服务端
           </th>
           <th className="h-7 w-12 px-2 text-right align-middle font-medium leading-7">未读</th>
-          <th className="h-7 w-20 px-2 text-left align-middle font-medium leading-7">回溯</th>
-          <th className="h-7 w-24 px-2 text-left align-middle font-medium leading-7">模式</th>
-          <th className="h-7 w-20 px-2 text-left align-middle font-medium leading-7">状态</th>
+          <th className="h-7 w-16 px-2 text-left align-middle font-medium leading-7">回溯</th>
+          <th className="h-7 w-[88px] px-2 text-left align-middle font-medium leading-7">模式</th>
+          <th className="h-7 w-[72px] px-2 text-left align-middle font-medium leading-7">状态</th>
         </tr>
       </thead>
       <tbody>
@@ -173,12 +190,12 @@ function FolderTable({
           const folderDiff = folder.serverCount === null ? null : folder.serverCount - folder.localCount
           return (
           <tr key={folder.id} className="[&>td]:border-t [&>td]:border-table-line">
-            <td className="h-[26px] truncate px-2 align-middle leading-[26px]" title={folder.path}>
+            <td className="h-7 truncate px-2 align-middle leading-7" title={folder.path}>
               {folderLabel(folder.path) || folder.name}
             </td>
             <td
               className={cn(
-                "h-[26px] px-2 text-right align-middle tabular-nums leading-[26px]",
+                "h-7 px-2 text-right align-middle tabular-nums leading-7",
                 folderDiff !== null && folderDiff < 0 && "text-muted-foreground"
               )}
               title={
@@ -189,18 +206,18 @@ function FolderTable({
             </td>
             <td
               className={cn(
-                "h-[26px] px-2 text-right align-middle tabular-nums leading-[26px]",
+                "h-7 px-2 text-right align-middle tabular-nums leading-7",
                 folderDiff !== null && folderDiff > 0 ? "font-medium text-primary" : "text-muted-foreground"
               )}
               title={folderDiff !== null && folderDiff > 0 ? `服务端比本地多 ${folderDiff} 封，等待拉取` : undefined}
             >
               {folder.serverCount ?? "—"}
             </td>
-            <td className="h-[26px] px-2 text-right align-middle tabular-nums leading-[26px] text-muted-foreground">{folder.unreadCount}</td>
-            <td className="h-[26px] px-2 align-middle tabular-nums leading-[26px] text-muted-foreground">{folderBackfillLabel(folder)}</td>
+            <td className="h-7 px-2 text-right align-middle tabular-nums leading-7 text-muted-foreground">{folder.unreadCount}</td>
+            <td className="h-7 px-2 align-middle tabular-nums leading-7 text-muted-foreground">{folderBackfillLabel(folder)}</td>
             <td
               className={cn(
-                "h-[26px] truncate px-2 align-middle leading-[26px]",
+                "h-7 truncate px-2 align-middle leading-7",
                 folder.syncMode === "qresync" || folder.syncMode === "condstore"
                   ? "text-primary"
                   : "text-muted-foreground"
@@ -224,7 +241,7 @@ function FolderTable({
             </td>
             <td
               className={cn(
-                "h-[26px] truncate px-2 align-middle leading-[26px]",
+                "h-7 truncate px-2 align-middle leading-7",
                 folder.busy
                   ? "text-primary"
                   : folder.lastError
@@ -257,6 +274,25 @@ function FolderTable({
   )
 }
 
+function Stat({
+  label,
+  value,
+  tone,
+  title
+}: {
+  label: string
+  value: ReactNode
+  tone?: string
+  title?: string
+}) {
+  return (
+    <div className="min-w-0" title={title}>
+      <div className="text-mac-caption text-muted-foreground">{label}</div>
+      <div className={cn("mt-0.5 truncate text-mac-body tabular-nums", tone)}>{value}</div>
+    </div>
+  )
+}
+
 function AccountCard({
   account,
   folderLabel
@@ -264,7 +300,6 @@ function AccountCard({
   account: AccountSyncSnapshot
   folderLabel: (path: string) => string
 }) {
-  const dueRetry = account.nextRetryAt !== undefined
   const progress = account.progress
   const bodies = account.bodies
   // 本地 / 服务端汇总：服务端比本地多 = 还有没拉下来的邮件，用主色标出来
@@ -289,11 +324,16 @@ function AccountCard({
         lastPass.error ? ` · ${passErrorLabel(lastPass.error)}` : ""
       }`
     : undefined
+  const guardBlocked = account.folders.some((folder) => folder.lastError?.startsWith("guard:"))
+  const modeTone =
+    lastPass?.mode === "qresync" || lastPass?.mode === "condstore"
+      ? "bg-primary/10 text-primary"
+      : "bg-muted text-muted-foreground"
   return (
-    <section className="flex min-h-0 flex-col border-b border-table-line px-4 pb-2 pt-3 last:border-b-0">
+    <section className="flex min-h-0 flex-col rounded-lg border border-table-line bg-card px-4 pb-3 pt-3">
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             <span className="truncate text-mac-body font-semibold">
               {account.displayName || account.email}
             </span>
@@ -305,9 +345,31 @@ function AccountCard({
             >
               {STATE_LABEL[account.state]}
             </span>
+            {lastPass ? (
+              <span
+                className={cn("shrink-0 rounded-full px-1.5 py-0.5 text-mac-subheadline font-medium", modeTone)}
+                title={lastPassTitle}
+                aria-label={`最近扫描模式：${lastPassMode}`}
+              >
+                {lastPassMode}
+              </span>
+            ) : null}
+            {guardBlocked ? (
+              <span
+                className="shrink-0 rounded-full bg-destructive/10 px-1.5 py-0.5 text-mac-subheadline font-medium text-destructive"
+                title="删除守卫拦下了一次可疑的批量删除，本地邮件未改动"
+              >
+                已拦截删除
+              </span>
+            ) : null}
             {account.backfilling || account.reconciling ? (
               <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-mac-subheadline text-muted-foreground">
                 {account.backfilling ? "后台补全" : "后台对账"}
+              </span>
+            ) : null}
+            {account.nextRetryAt !== undefined ? (
+              <span className="shrink-0 rounded-full bg-destructive/10 px-1.5 py-0.5 text-mac-subheadline font-medium text-destructive">
+                重连 {countdown(account.nextRetryAt)}
               </span>
             ) : null}
           </div>
@@ -339,56 +401,39 @@ function AccountCard({
         </div>
       ) : null}
 
-      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-mac-subheadline text-muted-foreground tabular-nums">
-        <span title={account.lastSyncAt ? fullTime(account.lastSyncAt) : undefined}>
-          上次同步 {account.lastSyncAt ? timeAgo(account.lastSyncAt) : "—"}
-        </span>
-        <span title="已启用的文件夹里本地已落库的邮件总数">本地 {localTotal} 封</span>
-        {serverKnown > 0 ? (
-          <span
-            className={cn(pendingFetch > 0 && "font-medium text-primary")}
-            title={
-              pendingFetch > 0
+      <div className="mt-3 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3 lg:grid-cols-5">
+        <Stat
+          label="上次同步"
+          value={account.lastSyncAt ? timeAgo(account.lastSyncAt) : "—"}
+          title={account.lastSyncAt ? fullTime(account.lastSyncAt) : undefined}
+        />
+        <Stat label="本地" value={`${localTotal} 封`} title="已启用的文件夹里本地已落库的邮件总数" />
+        <Stat
+          label="服务端"
+          value={serverKnown > 0 ? `${serverTotal} 封` : "—"}
+          tone={pendingFetch > 0 ? "font-medium text-primary" : undefined}
+          title={
+            serverKnown === 0
+              ? "本次会话还没扫描过服务端"
+              : pendingFetch > 0
                 ? `服务端比本地多 ${pendingFetch} 封，正在/等待拉取`
                 : pendingFetch < 0
                   ? `本地比服务端多 ${-pendingFetch} 封，等待对账清理`
                   : "本地与服务端一致"
-            }
-          >
-            服务端 {serverTotal} 封
-          </span>
-        ) : null}
-        <span>未读 {account.totals.unread}</span>
-        <span>缺正文 {account.totals.missingBody}</span>
-        <span>启用文件夹 {account.totals.enabledFolders}</span>
-      </div>
-
-      {/* 诊断类数值单独一行：引擎模式和待推送/待认领放一起，避免把连接与数量挤成三行 */}
-      <div className="mt-0.5 flex flex-wrap gap-x-4 gap-y-1 text-mac-subheadline text-muted-foreground tabular-nums">
-        {lastPass ? (
-          <span
-            className={cn(
-              lastPass.mode === "qresync" || lastPass.mode === "condstore" ? "text-primary" : undefined
-            )}
-            title={lastPassTitle}
-            aria-label={`最近扫描模式：${lastPassMode}`}
-          >
-            最近扫描 {lastPassMode}
-          </span>
-        ) : null}
-        <span>队列 {account.pendingTasks}</span>
-        <span>待推送已读 {account.pendingFlags}</span>
-        {account.pendingMoves > 0 ? (
-          <span
-            className="font-medium text-primary"
-            title="无 UIDPLUS 的移动已在本机改好文件夹，等待对账在目标箱回填真实 UID"
-          >
-            待认领移动 {account.pendingMoves}
-          </span>
-        ) : null}
-        <span title="定时轻量检查新邮件">轮询 {countdown(account.nextPollAt)}</span>
-        <span title="定时与服务端核对删除 / 移动 / 已读">对账 {countdown(account.nextReconcileAt)}</span>
-        {dueRetry ? <span className="text-destructive">重连 {countdown(account.nextRetryAt)}</span> : null}
+          }
+        />
+        <Stat label="未读" value={account.totals.unread} />
+        <Stat label="缺正文" value={account.totals.missingBody} />
+        <Stat label="队列" value={account.pendingTasks} title="还没跑完的同步队列任务数" />
+        <Stat label="待推送" value={account.pendingFlags} title="待推送到服务器的已读 / 未读" />
+        <Stat
+          label="待认领移动"
+          value={account.pendingMoves}
+          tone={account.pendingMoves > 0 ? "font-medium text-primary" : undefined}
+          title="无 UIDPLUS 的移动已在本机改好文件夹，等待对账在目标箱回填真实 UID"
+        />
+        <Stat label="轮询" value={countdown(account.nextPollAt)} title="定时轻量检查新邮件" />
+        <Stat label="对账" value={countdown(account.nextReconcileAt)} title="定时与服务端核对删除 / 移动 / 已读" />
       </div>
 
       {progress ? (
@@ -536,19 +581,21 @@ function EventRow({
   )
 }
 
-export function SyncStatusDialog({ open, onOpenChange, folderLabel }: SyncStatusDialogProps) {
-  // 时间线来自模块级 store：订阅只发生在弹窗内部，App 不再因每条同步事件重渲染
+export function SyncStatusPage({ active, folderLabel }: SyncStatusPageProps) {
+  // 时间线来自模块级 store：订阅只发生在同步页签内部，App 不再因每条同步事件重渲染
   const events = useSyncExternalStore(subscribeSyncLog, getSyncLog)
   const [overview, setOverview] = useState<SyncOverview | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [logPath, setLogPath] = useState("")
   const [version, setVersion] = useState("")
   const [copied, setCopied] = useState(false)
-  const accountsRef = useRef<HTMLDivElement>(null)
+  const [selectedAccountId, setSelectedAccountId] = useState<string | null>(readStoredAccount)
+  const [eventsOpen, setEventsOpen] = useState(false)
+  const pageRef = useRef<HTMLDivElement>(null)
   const timelineRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    if (!open) return
+    if (!active) return
     let cancelled = false
     const load = () => {
       mail.sync
@@ -574,7 +621,7 @@ export function SyncStatusDialog({ open, onOpenChange, folderLabel }: SyncStatus
       cancelled = true
       window.clearInterval(timer)
     }
-  }, [open])
+  }, [active])
 
   const accounts = overview?.accounts ?? []
   const busy = accounts.some((account) => ACTIVE_STATES.includes(account.state))
@@ -582,6 +629,34 @@ export function SyncStatusDialog({ open, onOpenChange, folderLabel }: SyncStatus
     accounts.length === 0
       ? "还没有配置账户"
       : `${accounts.length} 个账户${busy ? " · 正在同步" : ""}`
+  const switcher = accounts.length > 1
+  const activeAccount = accounts.find((account) => account.accountId === selectedAccountId) ?? accounts[0] ?? null
+
+  // 选中的账户被删掉 / 首次打开：回落到第一个账户
+  useEffect(() => {
+    if (accounts.length === 0) return
+    if (!selectedAccountId || !accounts.some((account) => account.accountId === selectedAccountId)) {
+      setSelectedAccountId(accounts[0].accountId)
+    }
+  }, [accounts, selectedAccountId])
+
+  useEffect(() => {
+    if (!selectedAccountId) return
+    try {
+      window.localStorage.setItem(SYNC_ACCOUNT_KEY, selectedAccountId)
+    } catch {
+      // 隐私模式写不进去不影响功能
+    }
+  }, [selectedAccountId])
+
+  // 多账户时事件只显示当前账户；单账户没有可过滤的
+  const scopedEvents = useMemo(() => {
+    if (!switcher || !activeAccount) return events
+    return events.filter(({ event }) => {
+      if (!("accountId" in event) || !event.accountId) return true
+      return event.accountId === activeAccount.accountId
+    })
+  }, [events, switcher, activeAccount?.accountId])
 
   const folderIndex = useMemo(() => {
     const byId = new Map<string, string>()
@@ -668,102 +743,148 @@ export function SyncStatusDialog({ open, onOpenChange, folderLabel }: SyncStatus
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        showCloseButton
-        className="h-[min(84vh,720px)] w-[min(760px,calc(100vw-48px))] gap-0 p-0"
-      >
-        <DialogTitle className="sr-only">同步状态</DialogTitle>
-        <DialogDescription className="sr-only">
-          所有账户的连接状态、文件夹同步进度、定时器与最近事件。
-        </DialogDescription>
-
-        <div className="flex h-11 shrink-0 items-center gap-2 border-b border-table-line px-4 pr-10">
-          <span className="text-mac-body font-semibold text-mac-label">同步状态</span>
-          <span className="truncate text-mac-caption text-mac-label-secondary">{summary}</span>
-          <div className="ml-auto flex shrink-0 items-center gap-1">
-            <Button type="button" variant="ghost" onClick={() => void copy()}>
-              <CopySimple className="size-3" />
-              {copied ? "已复制" : "复制诊断"}
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={() => void mail.sync.now().catch(() => undefined)}
-              disabled={busy}
-            >
-              <ArrowsClockwise className={cn("size-3", busy && "animate-spin text-mac-accent")} />
-              立即同步
-            </Button>
-          </div>
+    <div className="flex min-h-0 flex-1 flex-col bg-card">
+      <div className="flex h-11 shrink-0 items-center gap-2 border-b border-table-line px-4">
+        <span className="text-mac-body font-semibold text-mac-label">同步状态</span>
+        <span className="truncate text-mac-caption text-mac-label-secondary">{summary}</span>
+        <div className="ml-auto flex shrink-0 items-center gap-1">
+          <Button type="button" variant="ghost" onClick={() => void copy()}>
+            <CopySimple className="size-3" />
+            {copied ? "已复制" : "复制诊断"}
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => void mail.sync.now().catch(() => undefined)}
+            disabled={busy}
+          >
+            <ArrowsClockwise className={cn("size-3", busy && "animate-spin text-mac-accent")} />
+            立即同步
+          </Button>
         </div>
+      </div>
 
-        <div className="flex min-h-0 flex-1 flex-col">
+      <div ref={pageRef} className="scrollbar-overlay min-h-0 flex-1 overflow-y-auto">
+        {/* 同步内容是诊断信息，不需要铺满整个画布：居中版心，最多 880px */}
+        <div className="mx-auto flex w-full max-w-[880px] flex-col gap-3 px-6 py-5">
           {error ? (
-            <div className="mx-4 mt-3 shrink-0 rounded-mac-control bg-mac-red/10 px-3 py-2 text-mac-subheadline text-mac-red">
+            <div className="rounded-mac-control bg-mac-red/10 px-3 py-2 text-mac-subheadline text-mac-red">
               {error}
             </div>
           ) : null}
 
           {accounts.length === 0 ? (
-            <div className="flex h-40 shrink-0 flex-col items-center justify-center gap-1 border-b border-table-line text-mac-body text-mac-label-secondary">
+            <div className="flex h-40 flex-col items-center justify-center gap-1 rounded-lg border border-table-line text-mac-body text-mac-label-secondary">
               <span>还没有配置账户</span>
               <span className="text-mac-caption">在侧栏底部「设置 → 账户」里添加 IMAP 账户</span>
             </div>
           ) : (
-            <div ref={accountsRef} className="scrollbar-overlay flex max-h-[66%] min-h-0 shrink-0 flex-col overflow-y-auto">
-              {accounts.map((account) => (
-                <AccountCard key={account.accountId} account={account} folderLabel={folderLabel} />
-              ))}
-            </div>
+            <>
+              {switcher ? (
+                <div
+                  className="flex flex-wrap items-center gap-1 self-start rounded-lg bg-foreground/[0.04] p-1"
+                  role="group"
+                  aria-label="选择账户"
+                >
+                  {accounts.map((account) => {
+                    const current = activeAccount?.accountId === account.accountId
+                    return (
+                      <button
+                        key={account.accountId}
+                        type="button"
+                        aria-pressed={current}
+                        onClick={() => setSelectedAccountId(account.accountId)}
+                        className={cn(
+                          "flex max-w-[240px] items-center gap-1.5 rounded-md px-2.5 py-1 text-mac-caption transition-colors",
+                          current
+                            ? "bg-card text-foreground shadow-sm"
+                            : "text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground"
+                        )}
+                        title={account.email}
+                      >
+                        <span
+                          className={cn("size-1.5 shrink-0 rounded-full", stateDotClass(account.state))}
+                          aria-hidden
+                        />
+                        <span className="truncate">{account.displayName || account.email}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              ) : null}
+              {activeAccount ? (
+                <AccountCard
+                  key={activeAccount.accountId}
+                  account={activeAccount}
+                  folderLabel={folderLabel}
+                />
+              ) : null}
+            </>
           )}
-          <OverlayScrollbar target={accountsRef} />
 
-          <section className="flex min-h-0 flex-1 flex-col">
-            <div className="flex shrink-0 items-center gap-2 border-b border-table-line px-4 pb-2 pt-1.5">
+          <section className="flex min-h-0 flex-col rounded-lg border border-table-line">
+            <button
+              type="button"
+              onClick={() => setEventsOpen((open) => !open)}
+              className="flex shrink-0 items-center gap-2 px-4 py-2 text-left"
+              aria-expanded={eventsOpen}
+            >
+              <CaretRight
+                className={cn("size-3 shrink-0 text-muted-foreground transition-transform", eventsOpen && "rotate-90")}
+              />
               <span className="text-mac-body font-medium text-mac-label">最近事件</span>
-              <span className="text-mac-caption text-mac-label-secondary">仅本次会话，最多 200 条</span>
-            </div>
-            <div ref={timelineRef} className="scrollbar-overlay min-h-0 flex-1 overflow-y-auto px-4 pb-3 pt-2">
-              <div className="space-y-1">
-                {events.length === 0 ? (
-                  <div className="py-2 text-mac-caption text-mac-label-secondary">还没有收到同步事件</div>
-                ) : (
-                  [...events]
-                    .slice(-80)
-                    .reverse()
-                    .map((entry, index) => (
-                      <EventRow
-                        key={`${entry.at}-${index}`}
-                        entry={entry}
-                        accountOf={(id) => (id ? accountIndex.get(id) ?? id : "")}
-                        folderOf={(id) => folderIndex.byId.get(id) ?? id}
-                        pathOf={(path) => folderIndex.byPath.get(path) ?? path}
-                      />
-                    ))
-                )}
-              </div>
-            </div>
-            <OverlayScrollbar target={timelineRef} />
+              <span className="text-mac-caption text-mac-label-secondary">
+                {scopedEvents.length} 条 · 仅本次会话
+              </span>
+            </button>
+            {eventsOpen ? (
+              <>
+                <div
+                  ref={timelineRef}
+                  className="scrollbar-overlay max-h-[320px] min-h-[64px] overflow-y-auto border-t border-table-line px-4 pb-3 pt-2"
+                >
+                  <div className="space-y-1">
+                    {scopedEvents.length === 0 ? (
+                      <div className="py-2 text-mac-caption text-mac-label-secondary">还没有收到同步事件</div>
+                    ) : (
+                      [...scopedEvents]
+                        .slice(-80)
+                        .reverse()
+                        .map((entry, index) => (
+                          <EventRow
+                            key={`${entry.at}-${index}`}
+                            entry={entry}
+                            accountOf={(id) => (id ? accountIndex.get(id) ?? id : "")}
+                            folderOf={(id) => folderIndex.byId.get(id) ?? id}
+                            pathOf={(path) => folderIndex.byPath.get(path) ?? path}
+                          />
+                        ))
+                    )}
+                  </div>
+                </div>
+                <OverlayScrollbar target={timelineRef} />
+              </>
+            ) : null}
           </section>
         </div>
+      </div>
+      <OverlayScrollbar target={pageRef} />
 
-        <div className="flex h-9 shrink-0 items-center gap-2 border-t border-table-line bg-mac-fill-tertiary px-4 text-mac-subheadline text-muted-foreground">
-          <span className="truncate" title={logPath}>
-            {logPath ? `日志 ${logPath}` : "日志路径读取中…"}
-          </span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() => void mail.app.openLogFolder().catch(() => undefined)}
-            className="shrink-0"
-          >
-            <FolderOpen className="size-3" /> 打开目录
-          </Button>
-          <span className="ml-auto shrink-0 tabular-nums">自动刷新 1s</span>
-        </div>
-      </DialogContent>
-    </Dialog>
+      <div className="flex h-9 shrink-0 items-center gap-2 border-t border-table-line bg-mac-fill-tertiary px-4 text-mac-subheadline text-muted-foreground">
+        <span className="truncate" title={logPath}>
+          {logPath ? `日志 ${logPath}` : "日志路径读取中…"}
+        </span>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={() => void mail.app.openLogFolder().catch(() => undefined)}
+          className="shrink-0"
+        >
+          <FolderOpen className="size-3" /> 打开目录
+        </Button>
+        <span className="ml-auto shrink-0 tabular-nums">自动刷新 1s（仅当前页签）</span>
+      </div>
+    </div>
   )
 }

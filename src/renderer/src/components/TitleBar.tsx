@@ -81,6 +81,8 @@ interface TitleBarProps {
   searchFocusToken: number
   /** 搜索目标：附件管理页签用独立关键词，范围下拉只对邮件搜索生效 */
   searchMode?: "mail" | "attachments"
+  /** 同步状态页签没有可搜索的内容：整颗搜索胶囊隐藏 */
+  hideSearch?: boolean
   attachmentQuery?: string
   onAttachmentQueryChange?: (value: string) => void
   density: Density
@@ -116,6 +118,7 @@ export function TitleBar({
   onSearchScopeChange,
   searchFocusToken,
   searchMode = "mail",
+  hideSearch = false,
   attachmentQuery,
   onAttachmentQueryChange,
   density,
@@ -220,17 +223,19 @@ export function TitleBar({
 
         {/* 文档页签占用中间剩余空间；搜索胶囊移到它右侧 */}
         <div className="flex h-full min-w-0 flex-1 items-center overflow-hidden">{tabsSlot}</div>
-        <TitleBarSearch
-          query={searchQuery}
-          onQueryChange={onSearchQueryChange}
-          scope={searchScope}
-          onScopeChange={onSearchScopeChange}
-          focusToken={searchFocusToken}
-          mode={searchMode}
-          attachmentQuery={attachmentQuery}
-          onAttachmentQueryChange={onAttachmentQueryChange}
-          onOpenChange={layerOnOpenChange("search-scope")}
-        />
+        {hideSearch ? null : (
+          <TitleBarSearch
+            query={searchQuery}
+            onQueryChange={onSearchQueryChange}
+            scope={searchScope}
+            onScopeChange={onSearchScopeChange}
+            focusToken={searchFocusToken}
+            mode={searchMode}
+            attachmentQuery={attachmentQuery}
+            onAttachmentQueryChange={onAttachmentQueryChange}
+            onOpenChange={layerOnOpenChange("search-scope")}
+          />
+        )}
 
         {collapsed && (syncing || syncError) ? (
           <Tip label={syncHint ?? (syncError ? "同步出错，点击查看详情" : "正在同步…")}>

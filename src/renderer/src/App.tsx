@@ -21,7 +21,7 @@ import { useSidebarPeek } from "@/hooks/use-sidebar-peek"
 import { useListWidth } from "@/hooks/use-list-width"
 import { useSearch } from "@/hooks/use-search"
 import { useSyncFeed } from "@/hooks/use-sync-feed"
-import { useDocumentTabs, ATTACHMENTS_TAB_ID } from "@/hooks/use-document-tabs"
+import { useDocumentTabs, ATTACHMENTS_TAB_ID, SYNC_TAB_ID } from "@/hooks/use-document-tabs"
 import { useSettings } from "@/hooks/use-settings"
 import { setDragging } from "@/lib/drag-pause"
 import { describeIpcError, mail } from "@/lib/ipc"
@@ -53,8 +53,8 @@ const MemoReader = memo(Reader)
 const SettingsDialog = lazy(() =>
   import("@/components/SettingsDialog").then((module) => ({ default: module.SettingsDialog }))
 )
-const SyncStatusDialog = lazy(() =>
-  import("@/components/SyncStatusDialog").then((module) => ({ default: module.SyncStatusDialog }))
+const SyncStatusPage = lazy(() =>
+  import("@/components/SyncStatusPage").then((module) => ({ default: module.SyncStatusPage }))
 )
 const ArchiveDialog = lazy(() =>
   import("@/components/ArchiveDialog").then((module) => ({ default: module.ArchiveDialog }))
@@ -191,7 +191,6 @@ export default function App() {
   const [newLocalFolderOpen, setNewLocalFolderOpen] = useState(false)
   const [localFolderAction, setLocalFolderAction] = useState<LocalFolderAction | null>(null)
   const [transfer, setTransfer] = useState<{ mode: "move" | "copy"; ids: string[] } | null>(null)
-  const [syncStatusOpen, setSyncStatusOpen] = useState(false)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const [refreshTick, setRefreshTick] = useState(0)
@@ -215,6 +214,7 @@ export default function App() {
   const search = useSearch({ live, items })
   const tabs = useDocumentTabs()
   const attachmentsActive = tabs.activeId === ATTACHMENTS_TAB_ID
+  const syncActive = tabs.activeId === SYNC_TAB_ID
   // 附件管理页签首次打开后保持挂载（用 hidden 藏起来）：切走再切回时筛选、排序、
   // 滚动位置和已加载的分页都还在（2026-12-04 用户要求记住页签状态）
   const [attachmentsPinned, setAttachmentsPinned] = useState(false)
@@ -1171,7 +1171,6 @@ export default function App() {
     newLocalFolderOpen ||
     localFolderAction !== null ||
     transfer !== null ||
-    syncStatusOpen ||
     shortcutsOpen ||
     folderPickerOpen ||
     emptyTarget !== null ||
@@ -1190,7 +1189,13 @@ export default function App() {
   const cycleTab = (offset: number) => {
     const ids = [
       "folder",
-      ...tabs.tabs.map((tab) => (tab.kind === "mail" ? tab.message.id : ATTACHMENTS_TAB_ID))
+      ...tabs.tabs.map((tab) =>
+        tab.kind === "mail"
+          ? tab.message.id
+          : tab.kind === "attachments"
+            ? ATTACHMENTS_TAB_ID
+            : SYNC_TAB_ID
+      )
     ]
     const index = ids.indexOf(tabs.activeId)
     const next = ids[(index + offset + ids.length) % ids.length]
@@ -1468,13 +1473,15 @@ export default function App() {
     ...tabs.tabs.map((tab) =>
       tab.kind === "attachments"
         ? { id: "attachments", label: "附件管理", title: "附件管理", closable: true, kind: "attachments" as const }
-        : {
-            id: tab.message.id,
-            label: tab.message.subject || "(无主题)",
-            title: tab.message.subject,
-            closable: true,
-            kind: "mail" as const
-          }
+        : tab.kind === "sync"
+          ? { id: SYNC_TAB_ID, label: "同步状态", title: "同步状态", closable: true, kind: "sync" as const }
+          : {
+              id: tab.message.id,
+              label: tab.message.subject || "(无主题)",
+              title: tab.message.subject,
+              closable: true,
+              kind: "mail" as const
+            }
     )
   ]
 
@@ -1498,7 +1505,8 @@ export default function App() {
         syncing={syncing}
         syncError={syncState === "error"}
         syncHint={syncLabel}
-        onOpenSyncStatus={() => setSyncStatusOpen(true)}
+        onOpenSyncStatus={() => tabs.openSync()}
+        hideSearch={syncActive}
         onHoverCollapsed={(hovering) => (hovering ? peek.open() : peek.closeSoon())}
         searchQuery={search.query}
         onSearchQueryChange={search.setQuery}
@@ -1636,7 +1644,10 @@ export default function App() {
             syncLabel={syncLabel}
             syncFailed={syncState === "error"}
             onSync={runSync}
-            onOpenSyncStatus={() => setSyncStatusOpen(true)}
+            onOpenSyncStatus={() => {
+              tabs.openSync()
+              if (collapsed) peek.close()
+            }}
             showScrollbar={!collapsed}
           />
           {/* 浮层态的描边（2026-11-27）：右边把抽屉和列表分开。
@@ -1669,7 +1680,14 @@ export default function App() {
               </Suspense>
             </div>
           ) : null}
-          {attachmentsActive ? null : (
+          {tabs.syncOpen ? (
+            <div className={cn("flex min-h-0 flex-1 flex-col", !syncActive && "hidden")}>
+              <Suspense fallback={null}>
+                <SyncStatusPage active={syncActive} folderLabel={folderLabelOfPath} />
+              </Suspense>
+            </div>
+          ) : null}
+          {attachmentsActive || syncActive ? null : (
             <ViewTransition
               key={tabs.activeId}
               enter="tab-switch-in"
@@ -1796,7 +1814,12 @@ export default function App() {
         activeAccountId={activeAccountId}
         version={version}
         onAddAccount={() => openFromSettings(openAddAccount)}
-        onOpenSyncStatus={() => openFromSettings(() => setSyncStatusOpen(true))}
+        onOpenSyncStatus={() => {
+          // 同步状态现在是页签，不是子弹层：关掉设置后直接打开页签，不再走「关闭后回到设置」
+          returnToSettings.current = false
+          setSettingsOpen(false)
+          tabs.openSync()
+        }}
         onOpenFolderPicker={() => openFromSettings(() => setFolderPickerOpen(true))}
         onOpenLogs={() => {
           void mail.app
@@ -1912,14 +1935,6 @@ export default function App() {
           )
         }}
       />
-
-      <Deferred open={syncStatusOpen}>
-      <SyncStatusDialog
-        open={syncStatusOpen}
-        onOpenChange={closeChildDialog(setSyncStatusOpen)}
-        folderLabel={folderLabelOfPath}
-      />
-      </Deferred>
 
       <Deferred open={shortcutsOpen}>
         <ShortcutDialog open={shortcutsOpen} onOpenChange={closeChildDialog(setShortcutsOpen)} />

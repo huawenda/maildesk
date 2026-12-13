@@ -1,5 +1,5 @@
 import { useContext, useEffect, useRef, useState } from "react"
-import { CaretDown, Check, EnvelopeSimple, Folder, Paperclip, X, XSquare } from "@phosphor-icons/react"
+import { CaretDown, Check, EnvelopeSimple, Folder, Paperclip, Pulse, X, XSquare } from "@phosphor-icons/react"
 import { cn } from "@/lib/utils"
 import { Tip } from "@/components/ui/tooltip"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
@@ -12,7 +12,7 @@ export interface DocTab {
   title: string
   closable: boolean
   /** 文件夹页签用文件夹图标、邮件页签用信封图标、附件管理用回形针 */
-  kind: "folder" | "mail" | "attachments"
+  kind: "folder" | "mail" | "attachments" | "sync"
 }
 
 /** 页签默认宽度 / 间距 / 等比收窄的下限（图标 + 一小段文字）/ 关闭键不再单独占位 */
@@ -23,7 +23,10 @@ const TAB_MIN = 72
 const STRIP_PADDING = 16
 
 function tabIcon(kind: DocTab["kind"]) {
-  return kind === "folder" ? Folder : kind === "attachments" ? Paperclip : EnvelopeSimple
+  if (kind === "folder") return Folder
+  if (kind === "attachments") return Paperclip
+  if (kind === "sync") return Pulse
+  return EnvelopeSimple
 }
 
 /**

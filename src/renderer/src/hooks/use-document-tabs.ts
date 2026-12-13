@@ -3,15 +3,22 @@ import type { Message } from "@/lib/message"
 
 /**
  * 文档标签页：第一个固定是当前文件夹（id = "folder"），双击邮件追加一个邮件页签，
- * 侧栏「附件管理」打开一个单例的附件页签（id = "attachments"）。
+ * 侧栏「附件管理」打开一个单例的附件页签（id = "attachments"），
+ * 「同步状态」打开一个单例的同步页签（id = "sync-status"）。
  * 这里只管「开了哪些、当前是哪个」；页签标题与正文合并（detail）由 App 负责。
  */
-export type DocumentTab = { kind: "mail"; message: Message } | { kind: "attachments" }
+export type DocumentTab =
+  | { kind: "mail"; message: Message }
+  | { kind: "attachments" }
+  | { kind: "sync" }
 
 export const ATTACHMENTS_TAB_ID = "attachments"
+export const SYNC_TAB_ID = "sync-status"
 
-const tabIdOf = (tab: DocumentTab): string =>
-  tab.kind === "mail" ? tab.message.id : ATTACHMENTS_TAB_ID
+const tabIdOf = (tab: DocumentTab): string => {
+  if (tab.kind === "mail") return tab.message.id
+  return tab.kind === "attachments" ? ATTACHMENTS_TAB_ID : SYNC_TAB_ID
+}
 
 export function useDocumentTabs() {
   const [tabs, setTabs] = useState<DocumentTab[]>([])
@@ -20,6 +27,7 @@ export function useDocumentTabs() {
   const activeTab = tabs.find((tab) => tabIdOf(tab) === activeId) ?? null
   const activeMessage = activeTab?.kind === "mail" ? activeTab.message : null
   const attachmentsOpen = tabs.some((tab) => tab.kind === "attachments")
+  const syncOpen = tabs.some((tab) => tab.kind === "sync")
 
   const open = useCallback((message: Message) => {
     setTabs((current) =>
@@ -37,6 +45,14 @@ export function useDocumentTabs() {
       current.some((tab) => tab.kind === "attachments") ? current : [...current, { kind: "attachments" }]
     )
     startTransition(() => setActiveId(ATTACHMENTS_TAB_ID))
+  }, [])
+
+  /** 同步状态页签同样是单例。 */
+  const openSync = useCallback(() => {
+    setTabs((current) =>
+      current.some((tab) => tab.kind === "sync") ? current : [...current, { kind: "sync" }]
+    )
+    startTransition(() => setActiveId(SYNC_TAB_ID))
   }, [])
 
   /**
@@ -69,10 +85,15 @@ export function useDocumentTabs() {
     const gone = ids instanceof Set ? ids : new Set(ids)
     if (gone.size === 0) return
     setTabs((current) =>
-      current.filter((tab) => tab.kind === "attachments" || !gone.has(tab.message.id))
+      current.filter((tab) => tab.kind !== "mail" || !gone.has(tab.message.id))
     )
     setActiveId((current) =>
-      current !== "folder" && current !== ATTACHMENTS_TAB_ID && gone.has(current) ? "folder" : current
+      current !== "folder" &&
+      current !== ATTACHMENTS_TAB_ID &&
+      current !== SYNC_TAB_ID &&
+      gone.has(current)
+        ? "folder"
+        : current
     )
   }, [])
 
@@ -80,7 +101,7 @@ export function useDocumentTabs() {
     startTransition(() => setActiveId("folder"))
   }, [])
 
-  /** 关闭所有页签（邮件 + 附件管理），只留第一个文件夹页签。 */
+  /** 关闭所有页签（邮件 + 附件管理 + 同步状态），只留第一个文件夹页签。 */
   const closeAll = useCallback(() => {
     setTabs([])
     startTransition(() => setActiveId("folder"))
@@ -91,8 +112,10 @@ export function useDocumentTabs() {
     activeId,
     activeMessage,
     attachmentsOpen,
+    syncOpen,
     open,
     openAttachments,
+    openSync,
     close,
     closeAll,
     activate,

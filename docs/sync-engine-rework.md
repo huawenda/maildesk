@@ -631,7 +631,7 @@ else: 删除 missing
 | **P1 持久化（3–5 天）** | v18 迁移；`highest_modseq`、`pending_flag`、`sync_epoch`；持久化对账快照；启动不再深度扫描 | 重启后不重扫；待推送标志不丢；迁移可回滚 |
 | **P2 状态机（1–2 周）** | `facts.ts` / `plan.ts` / `executor.ts`；QRESYNC 与 CONDSTORE 路径；全量保留 fallback | QRESYNC 服务器增量零 `1:*`；表驱动单测通过；QQ 行为不变 |
 | **P3 安全与重建（1 周）** | 删除守卫；UIDVALIDITY carry 认领；移动幂等；标志冲突；epoch 索引 | 故障注入全过；UIDVALIDITY 重建不丢已读；无误删 |
-| **P4 进程拆分（可选，1–2 周）** | 仅指标触发；`utilityProcess` 承载同步 + DB；主进程代理 | 事件循环 p95 恢复；崩溃可单独重启 |
+| **P4 进程拆分（可选，1–2 周）** | 仅指标触发；`utilityProcess` 承载同步 + DB；主进程代理 | 事件循环 p95 恢复；崩溃可单独重启。**指标已接入**：`monitorEventLoopDelay` 随 `sync:overview` 暴露 p50/p95/p99/max，面板底栏可见，等待真实数据再决定是否做 |
 | **P5 Provider 硬化（持续）** | QQ/163/Gmail/Outlook/iCloud/Dovecot 矩阵；浸泡 | 72h 浸泡通过；已知坑表更新 |
 
 **发布策略**：P1/P2 用设置项 `syncEngineV2` 门控；默认关闭，内部账户先开；观察一周无回归再默认开启。P3 的安全逻辑始终生效，不依赖门控。

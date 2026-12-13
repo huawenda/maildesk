@@ -386,9 +386,23 @@ export interface AccountSyncSnapshot {
   folders: FolderSyncSnapshot[]
 }
 
+/** 主进程事件循环延迟（monitorEventLoopDelay，最近一个采样窗口）。 */
+export interface EventLoopStats {
+  /** 当前窗口已采样的时长（ms）；0 表示还没开始采样 */
+  windowMs: number
+  /** 以下单位均为毫秒 */
+  p50: number
+  p95: number
+  p99: number
+  max: number
+  samples: number
+}
+
 export interface SyncOverview {
   generatedAt: number
   accounts: AccountSyncSnapshot[]
+  /** 主进程事件循环延迟：判断要不要做 P4 进程拆分就看 p95 */
+  eventLoop: EventLoopStats
 }
 
 export type SyncEvent =

@@ -680,7 +680,10 @@ export function SyncStatusPage({ active, folderLabel }: SyncStatusPageProps) {
     if (!overview) return ""
     const lines = [
       `MailDesk ${version}`,
-      `生成时间 ${new Date(overview.generatedAt).toLocaleString("zh-CN")}`
+      `生成时间 ${new Date(overview.generatedAt).toLocaleString("zh-CN")}`,
+      `事件循环 p95 ${overview.eventLoop.p95} ms · max ${overview.eventLoop.max} ms（窗口 ${Math.round(
+        overview.eventLoop.windowMs / 1000
+      )}s，样本 ${overview.eventLoop.samples}）`
     ]
     for (const account of overview.accounts) {
       const lastPass = account.recentPasses.find((pass) => pass.folderId !== "")
@@ -884,6 +887,21 @@ export function SyncStatusPage({ active, folderLabel }: SyncStatusPageProps) {
           <FolderOpen className="size-3" /> 打开目录
         </Button>
         <span className="ml-auto shrink-0 tabular-nums">自动刷新 1s（仅当前页签）</span>
+        {overview && overview.eventLoop.samples > 0 ? (
+          <span
+            className={cn(
+              "shrink-0 tabular-nums",
+              overview.eventLoop.p95 > 50 && "font-medium text-destructive"
+            )}
+            title={`主进程事件循环延迟（最近 ${Math.round(
+              overview.eventLoop.windowMs / 1000
+            )}s）：p50 ${overview.eventLoop.p50}ms · p95 ${overview.eventLoop.p95}ms · p99 ${
+              overview.eventLoop.p99
+            }ms · max ${overview.eventLoop.max}ms`}
+          >
+            事件循环 p95 {overview.eventLoop.p95}ms
+          </span>
+        ) : null}
       </div>
     </div>
   )

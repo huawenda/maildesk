@@ -10,6 +10,7 @@ import { initLogging } from "./log"
 import { runCapture } from "./dev/capture"
 import { runSelfTest } from "./dev/selftest"
 import { startSync, stopSync } from "./sync/manager"
+import { startEventLoopMetrics } from "./metrics/event-loop"
 import { createTray, destroyTray, testNotify } from "./tray"
 
 const CAPTURE_PATH = process.env.MAILDESK_CAPTURE
@@ -218,6 +219,8 @@ app.whenReady().then(() => {
   // Windows 通知必须设置 AppUserModelID，否则 toast 不显示（打包后还与快捷方式绑定）
   app.setAppUserModelId("com.maildesk.app")
   initLogging()
+  // P4 的触发指标：主进程事件循环延迟（最近 5 分钟窗口）
+  startEventLoopMetrics()
 
   // Production CSP: no eval, no remote code. Dev keeps Vite's inline preamble working.
   if (!isDev) {

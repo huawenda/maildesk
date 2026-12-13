@@ -1,4 +1,5 @@
 import { logger } from "../log"
+import { eventLoopStats } from "../metrics/event-loop"
 import { BrowserWindow, shell } from "electron"
 import { CH } from "@shared/channels"
 import { ipcError } from "@shared/errors"
@@ -129,7 +130,8 @@ export function reconnectAccount(accountId: string): boolean {
 export function syncOverview(): SyncOverview {
   return {
     generatedAt: Date.now(),
-    accounts: [...engines.values()].map((engine) => engine.snapshot())
+    accounts: [...engines.values()].map((engine) => engine.snapshot()),
+    eventLoop: eventLoopStats()
   }
 }
 

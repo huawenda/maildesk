@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 import { CopySimple, FolderOpen, ArrowsClockwise, CaretRight } from "@phosphor-icons/react"
-import type { AccountSyncSnapshot, SyncMode, SyncOverview, SyncState } from "@shared/types"
+import type { AccountSyncSnapshot, SyncEvent, SyncMode, SyncOverview, SyncState } from "@shared/types"
 import { OverlayScrollbar } from "@/components/OverlayScrollbar"
 import { Button } from "@/components/ui/button"
 import { ipcErrorMessage, mail } from "@/lib/ipc"
@@ -61,6 +61,12 @@ const PASS_KIND_LABEL: Record<string, string> = {
 const passKindLabel = (kind: string): string => PASS_KIND_LABEL[kind] ?? kind
 
 const passErrorLabel = (error: string): string => (error === "interrupted" ? "进程中断" : error)
+
+/** state 事件的 accountId 在 status 里，其它事件的在顶层；统一取出来供账户过滤/前缀使用。 */
+function syncEventAccountId(event: SyncEvent): string | undefined {
+  if (event.type === "state") return event.status.accountId
+  return "accountId" in event ? event.accountId : undefined
+}
 
 const timeAgo = (timestamp: number): string => {
   const minutes = Math.max(0, Math.round((Date.now() - timestamp) / 60_000))
@@ -144,9 +150,6 @@ const folderErrorTitle = (error: string): string => {
   return error
 }
 
-/** 表头高度（`h-7` = 28px）：只用来把浮层滚动条让到表头下面，不参与行高计算 */
-const HEADER_HEIGHT = 28
-
 function FolderTable({
   account,
   folderLabel
@@ -155,21 +158,15 @@ function FolderTable({
   folderLabel: (path: string) => string
 }) {
   const folders = account.folders.filter((folder) => folder.enabled)
-  // 账户信息与表头固定、只有文件夹行在表格内部滚（2026-11-29 用户要求）。
-  // 高度交给 flex：内容矮时按内容，账户区限高时表格收缩并自己滚，不做整数行取整、也不做滚动吸附。
-  const tableRef = useRef<HTMLDivElement>(null)
 
   if (folders.length === 0) {
     return <div className="mt-2 rounded-md bg-muted/50 px-3 py-2 text-mac-subheadline text-muted-foreground">没有启用的文件夹</div>
   }
   return (
-    <div
-      ref={tableRef}
-      className="scrollbar-overlay mt-2 max-h-[320px] min-h-0 overflow-y-auto rounded-md border border-table-line"
-    >
+    <div className="mt-2 rounded-md border border-table-line">
       <table className="w-full table-fixed border-separate border-spacing-0 text-mac-subheadline">
-        {/* 吸顶表头必须用不透明底色，否则滚动时下面的行会透出来；用 shell 的 --background 保留灰底（bg-card 是白色，等于没有底色） */}
-        <thead className="sticky top-0 z-10 bg-background text-muted-foreground">
+        {/* 表头用不透明底色，和卡片白底区分开 */}
+        <thead className="bg-background text-muted-foreground">
         <tr>
           <th className="h-7 px-2 text-left align-middle font-medium leading-7">文件夹</th>
           <th className="h-7 w-14 px-2 text-right align-middle font-medium leading-7">本地</th>
@@ -269,7 +266,6 @@ function FolderTable({
         })}
         </tbody>
       </table>
-      <OverlayScrollbar target={tableRef} offsetTop={HEADER_HEIGHT} />
     </div>
   )
 }
@@ -556,7 +552,7 @@ function EventRow({
       tone = "active"
       break
   }
-  const accountId = "accountId" in event ? event.accountId : undefined
+  const accountId = syncEventAccountId(event)
   const account = accountOf(accountId)
   return (
     <div className="flex items-start gap-2 text-mac-subheadline">
@@ -653,8 +649,8 @@ export function SyncStatusPage({ active, folderLabel }: SyncStatusPageProps) {
   const scopedEvents = useMemo(() => {
     if (!switcher || !activeAccount) return events
     return events.filter(({ event }) => {
-      if (!("accountId" in event) || !event.accountId) return true
-      return event.accountId === activeAccount.accountId
+      const accountId = syncEventAccountId(event)
+      return !accountId || accountId === activeAccount.accountId
     })
   }, [events, switcher, activeAccount?.accountId])
 

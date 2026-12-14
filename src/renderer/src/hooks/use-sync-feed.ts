@@ -13,6 +13,8 @@ export interface SyncFeedHandlers {
   onUnread: () => void
   /** 删除守卫拦下了一次可疑的批量删除：界面提示，不重拉数据。 */
   onGuard?: (event: Extract<SyncEvent, { type: "guard" }>) => void
+  /** 首次同步完成：Toast 总结（文件夹数 / 封数 / 用时）。 */
+  onFirstSyncDone?: (summary: { folders: number; messages: number; durationMs?: number }) => void
 }
 
 /** 首次同步卡片用的轻量进度（事件与快照统一成这一份形状）。 */
@@ -25,6 +27,7 @@ export interface FirstSyncProgress {
   folder?: string
   done?: boolean
   error?: string
+  paused?: boolean
 }
 
 function firstProgressOf(snapshot: FirstSyncSnapshot | null | undefined): FirstSyncProgress | null {
@@ -34,7 +37,8 @@ function firstProgressOf(snapshot: FirstSyncSnapshot | null | undefined): FirstS
     foldersTotal: snapshot.foldersTotal,
     foldersDone: snapshot.foldersDone,
     messagesFetched: snapshot.messagesFetched,
-    ...(snapshot.error ? { error: snapshot.error } : {})
+    ...(snapshot.error ? { error: snapshot.error } : {}),
+    ...(snapshot.paused ? { paused: true } : {})
   }
 }
 
@@ -80,7 +84,8 @@ function sameFirstSync(a: FirstSyncProgress | null, b: FirstSyncProgress | null)
     a.messagesFetched === b.messagesFetched &&
     a.folder === b.folder &&
     a.done === b.done &&
-    a.error === b.error
+    a.error === b.error &&
+    a.paused === b.paused
   )
 }
 
@@ -151,6 +156,13 @@ export function useSyncFeed({
           })
         }
       } else if (event.type === "first-sync") {
+        if (event.done) {
+          handlersRef.current.onFirstSyncDone?.({
+            folders: event.foldersTotal,
+            messages: event.messagesFetched,
+            ...(event.durationMs !== undefined ? { durationMs: event.durationMs } : {})
+          })
+        }
         if (accountId) {
           apply(accountId, {
             firstSync:
@@ -162,7 +174,8 @@ export function useSyncFeed({
                     foldersDone: event.foldersDone,
                     messagesFetched: event.messagesFetched,
                     ...(event.folder ? { folder: event.folder } : {}),
-                    ...(event.error ? { error: event.error } : {})
+                    ...(event.error ? { error: event.error } : {}),
+                    ...(event.paused ? { paused: true } : {})
                   }
           })
         }

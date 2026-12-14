@@ -101,6 +101,8 @@ const api: MailApi = {
     status: (accountId) => ipcRenderer.invoke(CH.syncStatus, accountId),
     overview: () => ipcRenderer.invoke(CH.syncOverview),
     reconnect: (accountId) => ipcRenderer.invoke(CH.syncReconnect, accountId),
+    pauseFirstSync: (accountId) => ipcRenderer.invoke(CH.syncPauseFirst, accountId),
+    resumeFirstSync: (accountId) => ipcRenderer.invoke(CH.syncResumeFirst, accountId),
     onEvent: (cb) => {
       const listener = (_event: unknown, payload: SyncEvent) => cb(payload)
       ipcRenderer.on(CH.syncEvent, listener)

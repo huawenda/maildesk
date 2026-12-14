@@ -69,6 +69,8 @@ export const CH = {
   syncStatus: "sync:status",
   syncOverview: "sync:overview",
   syncReconnect: "sync:reconnect",
+  syncPauseFirst: "sync:pause-first",
+  syncResumeFirst: "sync:resume-first",
   syncEvent: "sync:event",
   notifyOpen: "notify:open",
 

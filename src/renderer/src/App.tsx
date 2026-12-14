@@ -34,8 +34,16 @@ import { cn } from "@/lib/utils"
 
 export type { Density } from "@/lib/preferences"
 
-const DEMO_NAV: NavFolder[] = demoFolders.map((folder) => ({
-  id: folder.id,
+/** 首次同步用时：秒级以内写秒，超过一分钟写「N 分 M 秒」。 */
+const formatDuration = (ms: number): string => {
+  const seconds = Math.max(0, Math.round(ms / 1000))
+  if (seconds < 60) return `${seconds} 秒`
+  const minutes = Math.floor(seconds / 60)
+  const rest = seconds % 60
+  return rest > 0 ? `${minutes} 分 ${rest} 秒` : `${minutes} 分`
+}
+
+const DEMO_NAV: NavFolder[] = demoFolders.map((folder) => ({  id: folder.id,
   label: folder.label,
   icon: folder.icon,
   depth: 0,
@@ -230,6 +238,11 @@ export default function App() {
     onFolderTick: () => setFolderTick((tick) => tick + 1),
     onRefresh: () => setRefreshTick((tick) => tick + 1),
     onUnread: () => setUnreadTick((tick) => tick + 1),
+    onFirstSyncDone: ({ folders, messages, durationMs }) => {
+      const parts = ["首次同步完成", `${folders} 个文件夹`, `${messages} 封`]
+      if (durationMs !== undefined) parts.push(`用时 ${formatDuration(durationMs)}`)
+      showNotice(parts.join(" · "), "neutral")
+    },
     onGuard: (event) => {
       const now = Date.now()
       const lastAt = guardNoticeAt.current.get(event.folder) ?? 0
@@ -1296,9 +1309,24 @@ export default function App() {
   const firstSyncBanner = useMemo(
     () =>
       live && firstSyncProgress ? (
-        <FirstSyncCard progress={firstSyncProgress} onOpenSync={() => tabs.openSync()} />
+        <FirstSyncCard
+          progress={firstSyncProgress}
+          onOpenSync={() => tabs.openSync()}
+          onPause={() => {
+            if (activeAccountId) void mail.sync.pauseFirstSync(activeAccountId).catch(() => undefined)
+          }}
+          onResume={() => {
+            if (activeAccountId) void mail.sync.resumeFirstSync(activeAccountId).catch(() => undefined)
+          }}
+          onRetry={() => {
+            if (activeAccountId) void mail.sync.reconnect(activeAccountId).catch(() => undefined)
+          }}
+          onEditAccount={() => {
+            if (activeAccountId) openEditAccount(activeAccountId)
+          }}
+        />
       ) : null,
-    [live, firstSyncProgress, tabs.openSync]
+    [live, firstSyncProgress, activeAccountId, tabs.openSync, openEditAccount]
   )
 
   // 侧栏展开/收起是 200ms 的宽度动画（动的是 gap，不是面板），期间正文宽度每帧都在变：先冻结测量，结束后补量一次

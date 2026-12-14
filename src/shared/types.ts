@@ -347,6 +347,8 @@ export interface FirstSyncSnapshot {
   completedAt: number | null
   /** 最近一次失败原因（可重试时保留，便于卡片显示下一步） */
   error: string | null
+  /** 用户暂停了首次同步：引擎停止，恢复前不会自动续跑 */
+  paused: boolean
 }
 
 /** 一次文件夹扫描走的增量模式（`sync_pass.mode` 的取值）。 */
@@ -508,6 +510,10 @@ export type SyncEvent =
       /** 首次同步完成（phase=ready） */
       done?: boolean
       error?: string
+      /** 已暂停（用户手动暂停） */
+      paused?: boolean
+      /** 完成时的总用时（毫秒），用于 Toast 总结 */
+      durationMs?: number
     }
 
 /** 本地归档规则（每账户一条，存 setting 表，JSON） */
@@ -666,6 +672,10 @@ export interface MailApi {
     overview(): Promise<SyncOverview>
     /** 重连某个账户（error / disconnected 时用） */
     reconnect(accountId: string): Promise<boolean>
+    /** 暂停首次同步（当前批次结束后停止，保留游标与已下载数据） */
+    pauseFirstSync(accountId: string): Promise<void>
+    /** 恢复首次同步（从暂停时的阶段继续） */
+    resumeFirstSync(accountId: string): Promise<void>
     /** 订阅同步事件，返回取消订阅函数。 */
     onEvent(cb: (event: SyncEvent) => void): () => void
   }

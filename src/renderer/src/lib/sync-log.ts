@@ -52,6 +52,18 @@ export function pushSyncLog(event: SyncEvent): void {
     emit()
     return
   }
+  // 首次同步的阶段推进同理：只留当前阶段/文件夹的最新一条，完成态单独保留
+  if (
+    event.type === "first-sync" &&
+    !event.done &&
+    last?.event.type === "first-sync" &&
+    !last.event.done &&
+    last.event.accountId === event.accountId
+  ) {
+    entries = [...entries.slice(0, -1), entry]
+    emit()
+    return
+  }
   // 同一账户的同一状态连续重复不刷屏
   if (
     event.type === "state" &&

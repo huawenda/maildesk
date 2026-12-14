@@ -38,6 +38,7 @@ import {
 import { getArchiveRule, saveArchiveRule } from "../db/archive"
 import { clearAttachmentCached, listAttachments as queryAttachments } from "../db/attachments"
 import { pruneCarry } from "../db/carry"
+import { updateFirstSync } from "../db/first-sync"
 import { attachmentCachePath, cachedFile, copyAttachmentCache, dropMessageCaches, type CachedAttachment } from "../attachments"
 import { SyncEngine } from "./engine"
 
@@ -132,6 +133,27 @@ export function reconnectAccount(accountId: string): boolean {
   stopAccountSync(accountId)
   startAccountSync(accountId)
   return true
+}
+
+/**
+ * 暂停首次同步：停引擎、保留 first_sync 阶段与游标；引擎留在 engines 里是为了
+ * 同步状态页仍能看到这个账户（状态 disconnected + 首次同步已暂停）。
+ */
+export async function pauseFirstSync(accountId: string): Promise<void> {
+  const engine = engines.get(accountId) ?? engineFor(accountId)
+  if (!engine) return
+  await engine.pauseFirstSync()
+}
+
+/** 恢复首次同步：清 paused 后换一个新引擎，从暂停时的阶段续跑。 */
+export function resumeFirstSync(accountId: string): void {
+  updateFirstSync(accountId, { paused: false })
+  const engine = engines.get(accountId)
+  if (engine) {
+    engine.stop()
+    engines.delete(accountId)
+  }
+  startAccountSync(accountId)
 }
 
 /** 「同步状态」面板：全量只读快照。只读内存与本地库，不发起 IMAP 请求。 */

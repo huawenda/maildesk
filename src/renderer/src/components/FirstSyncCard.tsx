@@ -1,4 +1,4 @@
-import { CircleNotch, FolderOpen, WarningCircle } from "@phosphor-icons/react"
+import { CircleNotch, FolderOpen, Pause, Play, WarningCircle } from "@phosphor-icons/react"
 import type { FirstSyncPhase } from "@shared/types"
 import { Button } from "@/components/ui/button"
 import type { FirstSyncProgress } from "@/hooks/use-sync-feed"
@@ -31,12 +31,21 @@ const PHASE_PERCENT: Record<FirstSyncPhase, number> = {
  */
 export function FirstSyncCard({
   progress,
-  onOpenSync
+  onOpenSync,
+  onPause,
+  onResume,
+  onRetry,
+  onEditAccount
 }: {
   progress: FirstSyncProgress
   onOpenSync: () => void
+  onPause: () => void
+  onResume: () => void
+  onRetry: () => void
+  onEditAccount: () => void
 }) {
-  const failed = progress.phase === "error" || Boolean(progress.error)
+  const paused = Boolean(progress.paused)
+  const failed = !paused && (progress.phase === "error" || Boolean(progress.error))
   const folderProgress =
     progress.phase === "folders" && progress.foldersTotal > 0
       ? (progress.foldersDone / progress.foldersTotal) * 70
@@ -45,7 +54,7 @@ export function FirstSyncCard({
     progress.phase === "folders"
       ? Math.min(95, 15 + folderProgress)
       : PHASE_PERCENT[progress.phase]
-  const title = failed ? "首次同步遇到问题" : PHASE_LABEL[progress.phase]
+  const title = failed ? "首次同步遇到问题" : paused ? "已暂停" : PHASE_LABEL[progress.phase]
 
   return (
     <div
@@ -56,6 +65,8 @@ export function FirstSyncCard({
       <div className="flex items-center gap-2 text-mac-subheadline">
         {failed ? (
           <WarningCircle className="size-4 shrink-0 text-destructive" />
+        ) : paused ? (
+          <Pause className="size-4 shrink-0 text-mac-label-secondary" />
         ) : (
           <CircleNotch className="size-4 shrink-0 animate-spin text-mac-accent" />
         )}
@@ -71,7 +82,10 @@ export function FirstSyncCard({
 
       <div className="mt-2 h-1 overflow-hidden rounded-full bg-primary/15">
         <div
-          className={cn("h-full rounded-full transition-[width] duration-300", failed ? "bg-destructive" : "bg-primary")}
+          className={cn(
+            "h-full rounded-full transition-[width] duration-300",
+            failed ? "bg-destructive" : paused ? "bg-muted-foreground" : "bg-primary"
+          )}
           style={{ width: `${percent}%` }}
         />
       </div>
@@ -80,20 +94,42 @@ export function FirstSyncCard({
         <span className="min-w-0 flex-1 truncate">
           {failed
             ? progress.error ?? "同步中断，稍后会自动重试"
-            : progress.folder
-              ? `当前：${progress.folder}`
-              : "已落库 " + progress.messagesFetched + " 封"}
+            : paused
+              ? "已暂停，继续后从当前进度接着同步"
+              : progress.folder
+                ? `当前：${progress.folder}`
+                : "已落库 " + progress.messagesFetched + " 封"}
         </span>
-        {progress.messagesFetched > 0 && progress.folder && !failed ? (
+        {!paused && !failed && progress.messagesFetched > 0 && progress.folder ? (
           <span className="shrink-0 tabular-nums">已落库 {progress.messagesFetched} 封</span>
         ) : null}
+        {paused ? (
+          <Button type="button" variant="outline" className="h-6 shrink-0 px-2" onClick={onResume}>
+            <Play className="size-3.5" />
+            继续
+          </Button>
+        ) : failed ? (
+          <>
+            <Button type="button" variant="outline" className="h-6 shrink-0 px-2" onClick={onEditAccount}>
+              修改账户
+            </Button>
+            <Button type="button" variant="outline" className="h-6 shrink-0 px-2" onClick={onRetry}>
+              重试
+            </Button>
+          </>
+        ) : (
+          <Button type="button" variant="outline" className="h-6 shrink-0 px-2" onClick={onPause}>
+            <Pause className="size-3.5" />
+            暂停
+          </Button>
+        )}
         <Button type="button" variant="outline" className="h-6 shrink-0 px-2" onClick={onOpenSync}>
           <FolderOpen className="size-3.5" />
           查看详情
         </Button>
       </div>
 
-      {!failed && (progress.phase === "folders" || progress.phase === "backfill") ? (
+      {!failed && !paused && (progress.phase === "folders" || progress.phase === "backfill") ? (
         <div className="mt-1 text-mac-caption text-mac-label-secondary">收件箱已可阅读，其余邮件会在后台继续补齐。</div>
       ) : null}
     </div>

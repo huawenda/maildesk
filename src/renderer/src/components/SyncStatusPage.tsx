@@ -1,6 +1,13 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 import { CopySimple, FolderOpen, ArrowsClockwise, CaretRight } from "@phosphor-icons/react"
-import type { AccountSyncSnapshot, FirstSyncPhase, SyncMode, SyncOverview, SyncState } from "@shared/types"
+import type {
+  AccountSyncSnapshot,
+  FirstSyncPhase,
+  FirstSyncSnapshot,
+  SyncMode,
+  SyncOverview,
+  SyncState
+} from "@shared/types"
 import { OverlayScrollbar } from "@/components/OverlayScrollbar"
 import { Button } from "@/components/ui/button"
 import { ipcErrorMessage, mail } from "@/lib/ipc"
@@ -43,6 +50,22 @@ const FIRST_SYNC_PHASE_LABEL: Record<FirstSyncPhase, string> = {
   ready: "已完成",
   error: "失败"
 }
+
+const FIRST_SYNC_PERCENT: Record<FirstSyncPhase, number> = {
+  connecting: 3,
+  discovering: 8,
+  inbox: 15,
+  folders: 15,
+  backfill: 88,
+  ready: 100,
+  error: 15
+}
+
+/** 与列表顶部卡片同一套口径：文件夹阶段按 done/total 推进到 85% 左右。 */
+const firstSyncPercent = (first: FirstSyncSnapshot): number =>
+  first.phase === "folders" && first.foldersTotal > 0
+    ? Math.min(95, 15 + (first.foldersDone / first.foldersTotal) * 70)
+    : FIRST_SYNC_PERCENT[first.phase]
 
 /** 最近一次扫描走的增量模式：确认 QRESYNC/CONDSTORE 是否真的生效就看这里。 */
 const MODE_LABEL: Record<SyncMode, string> = {
@@ -346,6 +369,22 @@ function AccountCard({
             >
               {STATE_LABEL[account.state]}
             </span>
+            {account.firstSync ? (
+              <span
+                className={cn(
+                  "shrink-0 rounded-full px-1.5 py-0.5 text-mac-subheadline font-medium",
+                  account.firstSync.paused
+                    ? "bg-muted text-muted-foreground"
+                    : "bg-primary/10 text-primary"
+                )}
+              >
+                {account.firstSync.paused
+                  ? "首次同步 · 已暂停"
+                  : `首次同步 · ${FIRST_SYNC_PHASE_LABEL[account.firstSync.phase]} ${
+                      account.firstSync.foldersDone
+                    }/${account.firstSync.foldersTotal}`}
+              </span>
+            ) : null}
             {lastPass ? (
               <span
                 className={cn("shrink-0 rounded-full px-1.5 py-0.5 text-mac-subheadline font-medium", modeTone)}
@@ -399,6 +438,30 @@ function AccountCard({
       {account.error ? (
         <div className="mt-1.5 rounded-md bg-destructive/10 px-2 py-1 text-mac-subheadline text-destructive">
           {account.error}
+        </div>
+      ) : null}
+
+      {account.firstSync ? (
+        <div className="mt-2 rounded-md border border-table-line px-2.5 py-2">
+          <div className="flex flex-wrap items-center gap-2 text-mac-subheadline">
+            <span className="font-medium">首次同步</span>
+            <span className={account.firstSync.paused ? "text-muted-foreground" : "text-primary"}>
+              {account.firstSync.paused ? "已暂停" : FIRST_SYNC_PHASE_LABEL[account.firstSync.phase]}
+            </span>
+            <span className="ml-auto tabular-nums text-muted-foreground">
+              {account.firstSync.foldersDone} / {account.firstSync.foldersTotal} · 已落库{" "}
+              {account.firstSync.messagesFetched} 封
+            </span>
+          </div>
+          <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-primary/15">
+            <div
+              className={cn(
+                "h-full rounded-full transition-[width] duration-300",
+                account.firstSync.paused ? "bg-muted-foreground" : "bg-primary"
+              )}
+              style={{ width: `${firstSyncPercent(account.firstSync)}%` }}
+            />
+          </div>
         </div>
       ) : null}
 
@@ -562,7 +625,9 @@ function EventRow({
       break
     case "first-sync": {
       const folder = event.folder ? `（${pathOf(event.folder)}）` : ""
-      text = `首次同步 → ${FIRST_SYNC_PHASE_LABEL[event.phase]}${folder} · ${event.foldersDone} / ${event.foldersTotal} · 已落库 ${event.messagesFetched} 封`
+      text = `首次同步 → ${FIRST_SYNC_PHASE_LABEL[event.phase]}${folder} · ${event.foldersDone} / ${event.foldersTotal} · 已落库 ${event.messagesFetched} 封${
+        event.paused ? " · 已暂停" : ""
+      }`
       tone = event.done ? "success" : event.error ? "error" : "active"
       break
     }
@@ -822,6 +887,13 @@ export function SyncStatusPage({ active, folderLabel }: SyncStatusPageProps) {
                           aria-hidden
                         />
                         <span className="truncate">{account.displayName || account.email}</span>
+                        {account.firstSync ? (
+                          <span className="shrink-0 tabular-nums text-mac-subheadline text-muted-foreground">
+                            {account.firstSync.paused
+                              ? "暂停"
+                              : `${account.firstSync.foldersDone}/${account.firstSync.foldersTotal}`}
+                          </span>
+                        ) : null}
                       </button>
                     )
                   })}

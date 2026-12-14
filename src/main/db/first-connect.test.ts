@@ -96,6 +96,13 @@ describe("first_sync 阶段进度（v22）", () => {
     expect(first?.messagesFetched).toBe(120)
   })
 
+  it("暂停/恢复写库，快照带上 paused", () => {
+    updateFirstSync("acc-2", { paused: true })
+    expect(getFirstSync("acc-2")?.paused).toBe(true)
+    updateFirstSync("acc-2", { paused: false })
+    expect(getFirstSync("acc-2")?.paused).toBe(false)
+  })
+
   it("重复初始化不覆盖已有进度；ready 写入完成时刻与错误清理", () => {
     initFirstSync("acc-2", 365)
     expect(getFirstSync("acc-2")?.phase).toBe("folders")

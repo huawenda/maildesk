@@ -392,5 +392,10 @@ export const MIGRATIONS: string[] = [
     completed_at INTEGER,
     error TEXT
   );
+  `,
+  // v23：首次同步可暂停。暂停后不再自动续跑，引擎保持停止；恢复时才重新 start()
+  // 从当前阶段继续（游标与已下载数据都保留）。
+  `
+  ALTER TABLE first_sync ADD COLUMN paused INTEGER NOT NULL DEFAULT 0;
   `
 ]

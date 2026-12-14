@@ -1050,6 +1050,11 @@ export class SyncEngine {
       // 首次同步（first_sync 未 ready）：收件箱优先、其余文件夹只取头部、最后回溯。
       // 中断/退出后从已完成的阶段续跑，不重复下载；ready 或没有记录走普通 bootstrap。
       if (this.firstSync) {
+        if (this.firstSync.paused) {
+          // 用户暂停：连接关掉、不自动续跑；恢复走 sync:resume-first
+          this.setState("disconnected")
+          return
+        }
         await this.firstSyncFlow()
         return
       }
@@ -1081,7 +1086,8 @@ export class SyncEngine {
       }
     } finally {
       // 首轮某一步失败也要把后台补齐挂上：连不上时它自己会立刻退出。
-      this.startBackfill()
+      // 首次同步暂停时不启动回溯，否则会绕过「暂停」继续下载历史。
+      if (!this.firstSync?.paused) this.startBackfill()
     }
   }
 
@@ -1095,6 +1101,7 @@ export class SyncEngine {
       messagesFetched: number
       error: string | null
       completedAt: number | null
+      paused: boolean
     }>
   ): void {
     if (!this.firstSync) return
@@ -1109,7 +1116,7 @@ export class SyncEngine {
     this.emitFirstSync()
   }
 
-  private emitFirstSync(extra: { folder?: string; done?: boolean } = {}): void {
+  private emitFirstSync(extra: { folder?: string; done?: boolean; durationMs?: number } = {}): void {
     const first = this.firstSync
     if (!first) return
     this.hooks.emit({
@@ -1121,6 +1128,8 @@ export class SyncEngine {
       messagesFetched: first.messagesFetched,
       ...(extra.folder ? { folder: extra.folder } : {}),
       ...(extra.done ? { done: true } : {}),
+      ...(extra.durationMs !== undefined ? { durationMs: extra.durationMs } : {}),
+      ...(first.paused ? { paused: true } : {}),
       ...(first.error ? { error: first.error } : {})
     })
   }
@@ -1148,16 +1157,23 @@ export class SyncEngine {
 
   private async firstSyncFlow(): Promise<void> {
     const first = this.firstSync
-    if (!first) return
+    if (!first || first.paused) return
     this.firstSyncActive = true
     try {
       await this.ensureConnected()
+      if (this.stopped) return
+      // 重连成功：上一次失败的错误不再展示，卡片回到正常阶段
+      if (this.firstSync?.error) {
+        this.patchFirstSync({ error: null })
+        this.emitFirstSync()
+      }
       if (this.firstSync?.phase === "connecting") {
         this.setFirstSyncPhase("discovering")
       }
 
       if (this.firstSync?.phase === "discovering") {
         await this.refreshFolders()
+        if (this.stopped) return
         this.seedReconcileSnapshots()
         const enabled = listFolders(this.account.id).filter((folder) => folder.enabled)
         this.patchFirstSync({ foldersTotal: enabled.length, foldersDone: this.syncedFolderCount() })
@@ -1181,6 +1197,7 @@ export class SyncEngine {
         }
         this.patchFirstSync({ foldersDone: this.syncedFolderCount(), error: null })
         this.emitFirstSync()
+        if (this.stopped) return
         this.setFirstSyncPhase("folders")
       }
 
@@ -1205,12 +1222,13 @@ export class SyncEngine {
           this.patchFirstSync({ foldersDone: this.syncedFolderCount() })
           this.emitFirstSync({ folder: folder.path })
         }
+        if (this.stopped) return
         this.setFirstSyncPhase("backfill")
       }
 
       // 历史回溯放在后台：头部翻到 syncDays 边界（或到底）后才把阶段推到 ready。
       // 不 await 它——大邮箱回溯要几分钟，不能让「立即同步」和已读推送排在队列后面。
-      if (this.firstSync?.phase === "backfill") {
+      if (this.firstSync?.phase === "backfill" && !this.stopped) {
         this.emitFirstSync()
         this.autoPrefetchReady = true
         await this.openInboxForIdle()
@@ -1230,13 +1248,25 @@ export class SyncEngine {
   /** 回溯完成后收尾：阶段 ready + completed_at；进程已停则保留阶段等下次续跑。 */
   private finishFirstSync(): void {
     if (this.stopped) return
-    if (!this.firstSync || this.firstSync.phase !== "backfill") return
+    if (!this.firstSync || this.firstSync.phase !== "backfill" || this.firstSync.paused) return
+    const completedAt = Date.now()
     this.patchFirstSync({ foldersDone: this.syncedFolderCount(), error: null })
     this.setFirstSyncPhase("ready")
-    this.patchFirstSync({ completedAt: Date.now() })
-    this.emitFirstSync({ done: true })
+    this.patchFirstSync({ completedAt })
+    this.emitFirstSync({ done: true, durationMs: completedAt - this.firstSync.startedAt })
     // 完成后的增量走普通 bootstrap；面板需要历史时从 first_sync 表读
     this.firstSync = null
+  }
+
+  /**
+   * 暂停首次同步：保留阶段与游标，停止引擎（连接、定时器、回溯），恢复时重新 start()。
+   * 当前正在写的那一批会先收尾，不丢已落库数据。
+   */
+  async pauseFirstSync(): Promise<void> {
+    if (!this.firstSync || this.firstSync.paused) return
+    this.patchFirstSync({ paused: true })
+    this.emitFirstSync()
+    await this.stopAndDrain()
   }
 
   /** 历史数据修补见 sync/maintenance.ts：附件标记与收件人姓名都只跑一次。 */

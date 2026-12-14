@@ -31,7 +31,7 @@
 | `message_carry` | UIDVALIDITY 重建的临时状态（迁移 v19） | 按 `(folder_id, rfc_message_id)` 唯一；存正文/已读/星标，认领后删除，30 天兜底清理 |
 | `attachment_carry` | 重建期间的附件元数据（迁移 v19） | 主键 `id` 与 `attachment` 一致；`old_message_id` 级联到 `message_carry` |
 | `pending_move` | 无 UIDPLUS 的移动保护（迁移 v20） | 主键 `message_id`，级联删除；记录源/目标文件夹与 RFC Message-ID，对账认领/回滚后删除 |
-| `first_sync` | 首次同步的阶段进度（迁移 v22） | 主键 `account_id`，级联删除；`phase` / `folders_total` / `folders_done` / `messages_fetched` / `scope_days` / `completed_at` / `error`；ready 后保留作历史 |
+| `first_sync` | 首次同步的阶段进度（迁移 v22 / v23） | 主键 `account_id`，级联删除；`phase` / `folders_total` / `folders_done` / `messages_fetched` / `scope_days` / `completed_at` / `error` / `paused`；ready 后保留作历史 |
 
 `message.raw_path` 是早期 `.eml` 落盘的预留列，当前没有读写方；保留是为了避免为删列重建表，
 新代码不要依赖它。
@@ -145,3 +145,4 @@
 | v21 | 账户级历史回溯边界：`account.sync_days INTEGER`（`NULL` = 全部）。添加账户向导第三步写入，只限制 backfill 继续往前翻的边界，收件箱首屏与增量同步不受影响；不回删已下载邮件。 |
 | v22 | 首次同步阶段进度：新表 `first_sync`（`account_id` 主键、`phase`、`folders_total/done`、`messages_fetched`、`scope_days`、`started_at/updated_at/completed_at`、`error`）。账户创建时写一行 `connecting`，每完成一个阶段推进；中途退出/断网后 `engine.start()` 从该行续跑。`ready` 后保留作历史，普通增量不再读；账户删除级联清理。 |
 | — | 2026-12-14 | 无 schema 变更：账户删除改为分批删邮件（每批 800 + 让出事件循环）、只允许删 `kind='imap'`、一并清理 `sync_pass` / `archive:<id>` / `folderCountModes` 残留；逻辑拆到 `db/account-remove.ts` 以便单测 |
+| v23 | 首次同步可暂停：`first_sync.paused INTEGER NOT NULL DEFAULT 0`。暂停后引擎停止、不自动续跑；恢复时清标记并重新启动引擎，从 `phase` 继续。 |

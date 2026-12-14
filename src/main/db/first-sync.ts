@@ -17,6 +17,7 @@ interface FirstSyncRow {
   updated_at: number
   completed_at: number | null
   error: string | null
+  paused: number
 }
 
 const toSnapshot = (row: FirstSyncRow): FirstSyncSnapshot => ({
@@ -29,7 +30,8 @@ const toSnapshot = (row: FirstSyncRow): FirstSyncSnapshot => ({
   startedAt: row.started_at,
   updatedAt: row.updated_at,
   completedAt: row.completed_at ?? null,
-  error: row.error ?? null
+  error: row.error ?? null,
+  paused: row.paused !== 0
 })
 
 export function getFirstSync(accountId: string): FirstSyncSnapshot | null {
@@ -61,6 +63,7 @@ export function updateFirstSync(
     messagesFetched: number
     error: string | null
     completedAt: number | null
+    paused: boolean
   }>
 ): void {
   const sets: string[] = []
@@ -88,6 +91,10 @@ export function updateFirstSync(
   if (patch.completedAt !== undefined) {
     sets.push("completed_at = ?")
     args.push(patch.completedAt)
+  }
+  if (patch.paused !== undefined) {
+    sets.push("paused = ?")
+    args.push(patch.paused ? 1 : 0)
   }
   sets.push("updated_at = ?")
   args.push(Date.now())

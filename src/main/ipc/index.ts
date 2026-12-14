@@ -75,6 +75,8 @@ import {
   stopAccountSync,
   stopAccountSyncAndWait,
   reconnectAccount,
+  pauseFirstSync,
+  resumeFirstSync,
   syncNow,
   cacheAttachment,
   listAttachments,
@@ -403,6 +405,8 @@ export function registerIpc(): void {
   ipcMain.handle(CH.syncStatus, (_event, raw: unknown) => syncStatus(parse(idSchema.optional(), raw)))
   ipcMain.handle(CH.syncOverview, () => syncOverview())
   ipcMain.handle(CH.syncReconnect, (_event, raw: unknown) => reconnectAccount(parse(idSchema, raw)))
+  ipcMain.handle(CH.syncPauseFirst, (_event, raw: unknown) => pauseFirstSync(parse(idSchema, raw)))
+  ipcMain.handle(CH.syncResumeFirst, (_event, raw: unknown) => resumeFirstSync(parse(idSchema, raw)))
 
   ipcMain.handle(CH.settingsGet, () => getSettings())
   ipcMain.handle(CH.settingsSet, (_event, raw: unknown) => setSettings(parse(settingsPatchSchema, raw)))

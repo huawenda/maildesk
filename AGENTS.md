@@ -11,6 +11,7 @@ Windows 单平台的桌面邮件客户端，只走 IMAP 收信，不发信、不
 - `docs/design-rules.md` 是「设计红线」的全文（从 AGENTS 拆出）；`docs/pitfalls.md` 是「已知坑」全文（从 AGENTS 拆出）；`docs/rendering.md` 是阅读器正文渲染的实现说明（清洗 → CSP → iframe → 测量）。动 UI 前读第一个，动渲染前读第三个，动同步/打包/截图前按关键词查第二个。
 - `docs/attachments-page.md` 是附件管理页（侧栏入口 + 画布单例页签）的设计与实现说明：状态判定、缓存标记、IPC 与分页查询。改附件管理相关 UI / 主进程逻辑前先读它。
 - `docs/diagnostics.md` 是服务器健康诊断的历史设计与实现记录；该功能已于 2026-12-03 从源码下线（入口、IPC、`net/diagnostics.ts`、`ServerDiagnosticsDialog` 均删除），如无用户明确要求不要据此重建。
+- `docs/sync-engine-rework.md` 是同步引擎改造的设计依据（状态机、事实模型、验收标准）；`docs/first-connect-experience.md` 是初次连接账户的体验改造方案（向导、首次同步阶段、进度可视化）。动同步链路或添加账户流程前先读它们。
 - `docs/data-model.md` 是 SQLite 实现说明（表身份、事务、搜索、迁移纪律与删除级联）；改 `src/main/db/**` 或加迁移时必须同步它并追加「迁移记录」。
 - `docs/testing.md` 是单测约定（哪些能进 vitest、临时库与 `window.mail` 桩、覆盖清单）；加测试前先读。
 - 有疑问不要猜产品意图，直接问用户；但实现细节（组件拆分、命名、状态管理）自己定，不要反问。

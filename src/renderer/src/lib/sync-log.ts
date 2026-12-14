@@ -32,21 +32,37 @@ function emit(): void {
   for (const listener of listeners) listener()
 }
 
+const isSelecting = (event: SyncEvent): boolean =>
+  event.type === "state" && event.status.state === "selecting"
+
 export function pushSyncLog(event: SyncEvent): void {
   // 0 / N 的开始进度没有信息量，不进时间线
   if (event.type === "progress" && event.fetched === 0) return
   const last = entries[entries.length - 1]
-  // 同一状态连续重复（例如逐个文件夹「正在打开」）不刷屏
+  const entry: SyncEventLogEntry = { at: Date.now(), event }
+  // 连续「正在打开文件夹」只保留最新一条：首轮同步会逐个文件夹切换，
+  // 不合并的话十几条同样的状态会把真正有新信息的事件挤出时间线（2026-12-14）
+  if (
+    isSelecting(event) &&
+    last?.event.type === "state" &&
+    last.event.status.state === "selecting" &&
+    last.event.status.accountId === (event.type === "state" ? event.status.accountId : undefined)
+  ) {
+    entries = [...entries.slice(0, -1), entry]
+    emit()
+    return
+  }
+  // 同一账户的同一状态连续重复不刷屏
   if (
     event.type === "state" &&
     last?.event.type === "state" &&
     last.event.status.state === event.status.state &&
+    last.event.status.accountId === event.status.accountId &&
     last.event.status.folder === event.status.folder &&
     last.event.status.error === event.status.error
   ) {
     return
   }
-  const entry: SyncEventLogEntry = { at: Date.now(), event }
   // 同类进度只保留最新一条：进度每 50 封发一次，全部记下来会刷屏
   if (last && sameProgress(last.event, event)) {
     entries = [...entries.slice(0, -1), entry]

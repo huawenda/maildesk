@@ -14,6 +14,7 @@ interface AccountRow {
   username: string
   accent: string | null
   created_at: number
+  sync_days: number | null
 }
 
 const toAccount = (row: AccountRow): Account => ({
@@ -25,7 +26,8 @@ const toAccount = (row: AccountRow): Account => ({
   security: row.security,
   username: row.username,
   accent: row.accent,
-  createdAt: row.created_at
+  createdAt: row.created_at,
+  syncDays: row.sync_days ?? null
 })
 
 export function listAccounts(): Account[] {
@@ -41,8 +43,8 @@ export function getAccount(id: string): Account | null {
 export async function createAccount(input: AccountInput): Promise<Account> {
   const id = randomUUID()
   run(
-    `INSERT INTO account (id, email, display_name, imap_host, imap_port, security, username, accent, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO account (id, email, display_name, imap_host, imap_port, security, username, accent, created_at, sync_days)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id,
     input.email,
     input.displayName?.trim() || null,
@@ -51,7 +53,8 @@ export async function createAccount(input: AccountInput): Promise<Account> {
     input.security,
     input.username,
     input.accent ?? null,
-    Date.now()
+    Date.now(),
+    input.syncDays ?? null
   )
   await savePassword(id, input.password)
   return getAccount(id) as Account
@@ -67,10 +70,11 @@ export async function updateAccount(id: string, patch: Partial<AccountInput>): P
     imapPort: patch.imapPort ?? current.imapPort,
     security: patch.security ?? current.security,
     username: patch.username ?? current.username,
-    accent: patch.accent !== undefined ? patch.accent || null : current.accent
+    accent: patch.accent !== undefined ? patch.accent || null : current.accent,
+    syncDays: patch.syncDays !== undefined ? patch.syncDays ?? null : current.syncDays
   }
   run(
-    `UPDATE account SET email = ?, display_name = ?, imap_host = ?, imap_port = ?, security = ?, username = ?, accent = ?
+    `UPDATE account SET email = ?, display_name = ?, imap_host = ?, imap_port = ?, security = ?, username = ?, accent = ?, sync_days = ?
      WHERE id = ?`,
     next.email,
     next.displayName,
@@ -79,6 +83,7 @@ export async function updateAccount(id: string, patch: Partial<AccountInput>): P
     next.security,
     next.username,
     next.accent,
+    next.syncDays,
     id
   )
   if (patch.password) await savePassword(id, patch.password)

@@ -54,7 +54,7 @@ export async function probeImap(input: AccountInput): Promise<TestResult> {
   }
 }
 
-function mapImapError(error: unknown, security: Security): { code: ErrCode; message: string } {
+export function mapImapError(error: unknown, security: Security): { code: ErrCode; message: string } {
   const err = error as { authenticationFailed?: boolean; message?: string }
   const text = err?.message ?? String(error)
   if (err?.authenticationFailed || /AUTHENTICATIONFAILED|Invalid credentials|LOGIN failed|authentication failed/i.test(text)) {

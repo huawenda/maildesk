@@ -178,6 +178,50 @@ export function setFolderEnabled(id: string, enabled: boolean): void {
   run("UPDATE folder SET enabled = ? WHERE id = ?", enabled ? 1 : 0, id)
 }
 
+/**
+ * 把「保存前发现」的文件夹清单落库（添加账户时用）：
+ * 侧栏在首次连接前就能建树，也让向导里勾掉的文件夹不会被随后的同步重新打开。
+ * `enabledPaths` 缺省时启用系统文件夹；收件箱始终启用。
+ */
+export function seedDiscoveredFolders(
+  accountId: string,
+  folders: {
+    path: string
+    name: string
+    role: FolderRole
+    delimiter: string | null
+    messages: number
+    unseen: number
+    selectable: boolean
+  }[],
+  enabledPaths?: string[]
+): void {
+  const selected = enabledPaths ? new Set(enabledPaths) : null
+  folders.forEach((item, index) => {
+    const role = item.role
+    const enabled =
+      item.selectable &&
+      (role === "inbox" || (selected ? selected.has(item.path) : role !== null))
+    upsertFolder({
+      id: randomUUID(),
+      accountId,
+      path: item.path,
+      name: item.name,
+      delimiter: item.delimiter,
+      role,
+      uidValidity: null,
+      uidNext: null,
+      lastSyncedUid: 0,
+      totalCount: item.messages,
+      unreadCount: item.unseen,
+      sortOrder: role ? (ROLE_ORDER[role] ?? 10) : 100 + index,
+      backfillUid: null,
+      enabled,
+      local: false
+    })
+  })
+}
+
 /** 供 M3 同步写入；role 为 null 的普通文件夹排在系统文件夹之后。 */
 export function upsertFolder(folder: Folder): void {
   // 自建文件夹保留库里已有的 sort_order（拖拽排序写进去的值），不要再叠加偏移——

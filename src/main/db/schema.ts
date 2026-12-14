@@ -370,5 +370,10 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX idx_pending_move_target ON pending_move(to_folder_id, rfc_message_id);
   CREATE INDEX idx_pending_move_source ON pending_move(from_folder_id, rfc_message_id);
+  `,
+  // v21：账户级历史回溯边界。添加账户向导第三步选择「最近 30/90/365 天」，
+  // 只限制回溯（backfill）不再往前翻，已下载的邮件与收件箱首屏不受影响。
+  `
+  ALTER TABLE account ADD COLUMN sync_days INTEGER;
   `
 ]

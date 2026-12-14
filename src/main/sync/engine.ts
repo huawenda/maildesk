@@ -96,7 +96,8 @@ import { refreshAttachmentFlags as runRefreshAttachmentFlags, refreshRecipientNa
 import {
   refreshFolders as runRefreshFolders,
   refreshInboxStatus as runRefreshInboxStatus,
-  type FolderRefreshContext
+  type FolderRefreshContext,
+  type FolderRefreshChange
 } from "./folder-refresh"
 import {
   toIncoming,
@@ -1422,11 +1423,14 @@ export class SyncEngine {
       setServerCount: (folderId, count) => this.serverCounts.set(folderId, count),
       markRefreshed: () => {
         this.lastFolderRefreshAt = Date.now()
+      },
+      onFoldersChanged: ({ added, removed }) => {
+        this.hooks.emit({ type: "folders", accountId: this.account.id, added, removed })
       }
     }
   }
 
-  private refreshFolders(): Promise<number> {
+  private refreshFolders(): Promise<FolderRefreshChange> {
     return runRefreshFolders(this.folderContext())
   }
 
@@ -1458,6 +1462,16 @@ export class SyncEngine {
   }
 
   /**
+   * 历史回溯的时间边界（毫秒时间戳）；null = 全部。来自账户向导第三步的 `syncDays`，
+   * 只作用于回溯，收件箱首屏与增量同步不受影响。
+   */
+  private syncCutoff(): number | null {
+    const days = this.account.syncDays
+    if (!days || days <= 0) return null
+    return Date.now() - days * 24 * 60 * 60 * 1000
+  }
+
+  /**
    * 后台把历史邮件补齐（PRD FR-05.2）。只取头部，一批 500 封一个 IMAP 往返；
    * 不占同步队列——每批单独拿 mailbox lock，用户点同步时能插进来。
    *
@@ -1466,7 +1480,7 @@ export class SyncEngine {
    */
   private startBackfill(): void {
     if (this.backfilling || this.stopped) return
-    // 连上账户就无条件把邮箱里的邮件全部下载到本地（不做策略截断、不做渐进式）
+    // 连上账户就把邮箱里的邮件下载到本地；账户设了回溯边界时只翻到该边界（不做渐进式）
     logger.info("[sync] backfill start", this.account.email)
     this.backfilling = true
     // 顺序：修历史数据 → 先把已有的缺正文补齐（最近优先）→ 再往前翻历史头部。
@@ -1604,20 +1618,30 @@ export class SyncEngine {
         saveIncomingWithCarry(folder.id, batch)
         batch = []
       }
+      // 账户级回溯边界（向导第三步）：只决定「还要不要往前翻」，不影响已下载的邮件
+      const cutoff = this.syncCutoff()
+      let hitCutoff = false
       for await (const message of client.fetch(from + ":" + to, HEADER_QUERY, { uid: true })) {
         if (this.stopped) break
-        batch.push(toIncoming(message))
+        const incoming = toIncoming(message)
+        if (cutoff !== null && incoming.sentAt !== null && incoming.sentAt < cutoff) {
+          // UID 大致按到达时间递增：一批里出现超出范围的就意味着更早的 UID 也不用了
+          hitCutoff = true
+          continue
+        }
+        batch.push(incoming)
         if (batch.length >= BATCH_SIZE) flush()
       }
       flush()
       // 历史批次的正文交给后台正文链（多连接并行 + 最近优先），这里只把头部铺满：
       // 一个批次几百封正文串行下载，会把「翻完历史」拖成几十分钟。
       this.kickBodyBackfill()
-      // 不管这批有没有命中（UID 空洞），游标都要往前推，否则会卡在同一段死循环
-      updateBackfillUid(folder.id, from - 1)
+      // 不管这批有没有命中（UID 空洞），游标都要往前推，否则会卡在同一段死循环；
+      // 到了账户的同步范围边界就直接标成翻完，不再扫更早的 UID
+      updateBackfillUid(folder.id, hitCutoff ? 0 : from - 1)
       const done = countFolder(folder.id)
       updateFolderCounts(folder.id, done)
-      const finished = from <= 1 || (serverTotal > 0 && done.total >= serverTotal)
+      const finished = hitCutoff || from <= 1 || (serverTotal > 0 && done.total >= serverTotal)
       if (finished) clearFolderCarry(folder.id)
       this.backfillProgress = finished
         ? null
@@ -1779,7 +1803,7 @@ export class SyncEngine {
       if (highest >= from && exists > 0) {
         if (!quiet) this.setState("fetching", { folder: folder.path })
         this.progress = { folder: folder.path, fetched: 0, total: expected }
-        this.hooks.emit({ type: "progress", folder: folder.path, fetched: 0, total: expected })
+        this.hooks.emit({ type: "progress", accountId: this.account.id, folder: folder.path, fetched: 0, total: expected })
         let batch: IncomingMessage[] = []
         const flush = () => {
           if (batch.length === 0) return
@@ -1792,7 +1816,7 @@ export class SyncEngine {
             lastSyncedUid: Math.max(maxUid, lastSyncedUid)
           })
           this.progress = { folder: folder.path, fetched, total: expected }
-          this.hooks.emit({ type: "progress", folder: folder.path, fetched, total: expected })
+          this.hooks.emit({ type: "progress", accountId: this.account.id, folder: folder.path, fetched, total: expected })
           batch = []
         }
         for await (const message of client.fetch(from + ":*", FETCH_QUERY, { uid: true })) {
@@ -1810,7 +1834,7 @@ export class SyncEngine {
         // 一封都没取到（全是空洞）就不再发 0 / 0 这种没有信息量的进度。
         if (fetched > 0) {
           this.progress = { folder: folder.path, fetched, total: fetched }
-          this.hooks.emit({ type: "progress", folder: folder.path, fetched, total: fetched })
+          this.hooks.emit({ type: "progress", accountId: this.account.id, folder: folder.path, fetched, total: fetched })
         }
       }
 
@@ -2282,7 +2306,8 @@ export class SyncEngine {
         reason === "manual" ||
         this.lastFolderRefreshAt === 0 ||
         Date.now() - this.lastFolderRefreshAt >= FOLDER_REFRESH_INTERVAL
-      const foldersRemoved = treeDue ? await this.refreshFolders() : 0
+      const folderChange = treeDue ? await this.refreshFolders() : null
+      const foldersRemoved = folderChange?.removed ?? 0
       if (!treeDue) await this.refreshInboxStatus()
       const deep = this.reconcileRounds % DEEP_RECONCILE_EVERY === 0
       this.reconcileRounds += 1

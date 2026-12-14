@@ -11,7 +11,14 @@ export const accountInputSchema = z.object({
   security: securitySchema,
   username: z.string().trim().min(1).max(255),
   password: z.string().min(1).max(1024),
-  accent: z.string().trim().max(24).optional()
+  accent: z.string().trim().max(24).optional(),
+  /** 历史回溯边界（天）；null / 0 = 全部 */
+  syncDays: z.number().int().min(0).max(3650).nullable().optional()
+})
+
+export const accountCreateSchema = accountInputSchema.extend({
+  /** 保存前在向导第二步勾选的文件夹路径；缺省时系统文件夹默认启用 */
+  enabledPaths: z.array(z.string().min(1).max(1024)).max(2000).optional()
 })
 
 export const accountPatchSchema = accountInputSchema.partial().extend({

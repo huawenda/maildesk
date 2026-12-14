@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import type { SyncEvent, SyncState } from "@shared/types"
 import { clearSyncLog, pushSyncLog } from "@/lib/sync-log"
+import { syncEventAccountId } from "@/lib/sync-events"
 import { mail } from "@/lib/ipc"
 
 export interface SyncFeedHandlers {
@@ -15,52 +16,108 @@ export interface SyncFeedHandlers {
 }
 
 /**
+ * 单个账户的同步展示状态。多账户各自一份，界面只投影当前账户，
+ * 避免第二个账户的进度/错误覆盖第一个（2026-12-14）。
+ */
+export interface AccountSyncFeed {
+  state: SyncState
+  error?: string
+  lastSyncAt?: number
+  startedAt: number | null
+  progress: { folder: string; fetched: number; total: number } | null
+  bodies: { done: number; total: number } | null
+  backfill: { done: number; total: number } | null
+}
+
+export const EMPTY_SYNC_FEED: AccountSyncFeed = {
+  state: "disconnected",
+  startedAt: null,
+  progress: null,
+  bodies: null,
+  backfill: null
+}
+
+function sameProgress<T extends object>(a: T | null, b: T | null): boolean {
+  if (a === b) return true
+  if (!a || !b) return false
+  const keys = Object.keys(a) as (keyof T)[]
+  return keys.length === Object.keys(b).length && keys.every((key) => a[key] === b[key])
+}
+
+function sameFeed(a: AccountSyncFeed, b: AccountSyncFeed): boolean {
+  return (
+    a.state === b.state &&
+    a.error === b.error &&
+    a.lastSyncAt === b.lastSyncAt &&
+    a.startedAt === b.startedAt &&
+    sameProgress(a.progress, b.progress) &&
+    sameProgress(a.bodies, b.bodies) &&
+    sameProgress(a.backfill, b.backfill)
+  )
+}
+
+/**
  * 同步事件订阅与展示状态：连接状态、进度、耗时、事件时间线、历史回溯。
  *
- * 数据重拉不在这里做——通过 handlers 交回 App，避免 hook 直接摸列表/搜索状态。
+ * 状态按 `accountId` 分桶；返回值 `feed` 是当前账户（`activeAccountId`）的投影，
+ * `feeds` 供需要汇总其他账户的界面使用。数据重拉不在这里做——通过 handlers 交回 App。
  * 仅在 live（有账户）时订阅；dev 演示模式不会触发。
  */
-export function useSyncFeed({ live, ...handlers }: SyncFeedHandlers & { live: boolean }) {
-  const [state, setState] = useState<SyncState>("disconnected")
-  const [error, setError] = useState<string | undefined>()
-  const [lastSyncAt, setLastSyncAt] = useState<number | undefined>()
-  const [startedAt, setStartedAt] = useState<number | null>(null)
-  const [progress, setProgress] = useState<{ folder: string; fetched: number; total: number } | null>(null)
-  const [bodies, setBodies] = useState<{ done: number; total: number } | null>(null)
-  const [backfill, setBackfill] = useState<{ done: number; total: number } | null>(null)
-
+export function useSyncFeed({
+  live,
+  activeAccountId,
+  ...handlers
+}: SyncFeedHandlers & { live: boolean; activeAccountId?: string | null }) {
+  const [feeds, setFeeds] = useState<Record<string, AccountSyncFeed>>({})
+  // 事件回调里要读最新值做「快照会不会覆盖新状态」的判断，不能依赖闭包里的 state
+  const feedsRef = useRef<Record<string, AccountSyncFeed>>({})
   const handlersRef = useRef(handlers)
   handlersRef.current = handlers
+
+  const apply = useCallback((accountId: string, patch: Partial<AccountSyncFeed>) => {
+    const current = feedsRef.current[accountId] ?? EMPTY_SYNC_FEED
+    const next = { ...current, ...patch }
+    if (sameFeed(current, next)) return
+    feedsRef.current = { ...feedsRef.current, [accountId]: next }
+    setFeeds(feedsRef.current)
+  }, [])
 
   useEffect(() => {
     if (!live) {
       // 账户被删光 / 首次启动还没有账户：把上一轮留下的「已同步 · 刚刚」清干净，
       // 否则侧栏会显示一个不存在的同步状态（2026-11-29 用户反馈）
-      setState("disconnected")
-      setError(undefined)
-      setLastSyncAt(undefined)
-      setStartedAt(null)
-      setProgress(null)
-      setBodies(null)
-      setBackfill(null)
+      feedsRef.current = {}
+      setFeeds({})
       clearSyncLog()
       return
     }
     const off = mail.sync.onEvent((event) => {
-      // 时间线走模块级 store：只有同步状态弹窗订阅，不再拖累 App 重渲染
+      // 时间线走模块级 store：只有同步状态页订阅，不再拖累 App 重渲染
       pushSyncLog(event)
+      const accountId = syncEventAccountId(event)
       if (event.type === "state") {
-        setState(event.status.state)
-        setError(event.status.error)
-        if (event.status.lastSyncAt) setLastSyncAt(event.status.lastSyncAt)
-        // 状态里带完整快照：事件订阅晚于同步启动时也能立刻显示出进度
-        setStartedAt(event.status.startedAt ?? null)
-        setProgress(event.status.progress ?? null)
-        setBodies(event.status.bodies ?? null)
+        const status = event.status
+        if (accountId) {
+          apply(accountId, {
+            state: status.state,
+            error: status.error,
+            // 状态里带完整快照：事件订阅晚于同步启动时也能立刻显示出进度
+            startedAt: status.startedAt ?? null,
+            progress: status.progress ?? null,
+            bodies: status.bodies ?? null,
+            ...(status.lastSyncAt ? { lastSyncAt: status.lastSyncAt } : {})
+          })
+        }
       } else if (event.type === "progress") {
-        setProgress({ folder: event.folder, fetched: event.fetched, total: event.total ?? 0 })
+        if (accountId) {
+          apply(accountId, {
+            progress: { folder: event.folder, fetched: event.fetched, total: event.total ?? 0 }
+          })
+        }
       } else if (event.type === "bodies") {
-        setBodies(event.finished ? null : { done: event.done, total: event.total })
+        if (accountId) {
+          apply(accountId, { bodies: event.finished ? null : { done: event.done, total: event.total } })
+        }
       } else if (event.type === "messages") {
         handlersRef.current.onFolderTick()
         // 主进程的本地变更回执（移动/删除/已读）added 恒为 0，界面已经改好了，
@@ -74,6 +131,10 @@ export function useSyncFeed({ live, ...handlers }: SyncFeedHandlers & { live: bo
           handlersRef.current.onRefresh()
           handlersRef.current.onUnread()
         }
+      } else if (event.type === "folders") {
+        // 首轮 LIST 只有增删、没有邮件事件（空邮箱）：侧栏必须立刻建树
+        handlersRef.current.onFolderTick()
+        if (event.removed > 0) handlersRef.current.onRefresh()
       } else if (event.type === "archive") {
         // 自动归档改了本地行的 archived_at：重拉列表（徽标）与未读/文件夹计数
         if (event.archived > 0) {
@@ -87,32 +148,42 @@ export function useSyncFeed({ live, ...handlers }: SyncFeedHandlers & { live: bo
       } else if (event.type === "guard") {
         handlersRef.current.onGuard?.(event)
       } else if (event.type === "backfill") {
-        setBackfill(event.finished ? null : { done: event.done, total: event.total })
+        if (accountId) {
+          apply(accountId, {
+            backfill: event.finished ? null : { done: event.done, total: event.total }
+          })
+        }
       }
     })
+    return off
+  }, [live, apply])
+
+  // 启动/切换账户时补一次快照：只补还没有事件流、或者仍是「未连接」的账户，
+  // 避免一个迟到的主进程快照把已经推进的进度倒回去
+  useEffect(() => {
+    if (!live || !activeAccountId) return
+    let cancelled = false
     mail.sync
-      .status()
+      .status(activeAccountId)
       .then((snapshot) => {
-        setState(snapshot.state)
-        setError(snapshot.error)
-        if (snapshot.lastSyncAt) setLastSyncAt(snapshot.lastSyncAt)
-        setStartedAt(snapshot.startedAt ?? null)
-        setProgress(snapshot.progress ?? null)
-        setBodies(snapshot.bodies ?? null)
+        if (cancelled) return
+        const existing = feedsRef.current[activeAccountId]
+        if (existing && existing.state !== "disconnected") return
+        apply(activeAccountId, {
+          state: snapshot.state,
+          error: snapshot.error,
+          startedAt: snapshot.startedAt ?? null,
+          progress: snapshot.progress ?? null,
+          bodies: snapshot.bodies ?? null,
+          ...(snapshot.lastSyncAt ? { lastSyncAt: snapshot.lastSyncAt } : {})
+        })
       })
       .catch(() => undefined)
-    return off
-  }, [live])
+    return () => {
+      cancelled = true
+    }
+  }, [live, activeAccountId, apply])
 
-  return {
-    state,
-    error,
-    lastSyncAt,
-    startedAt,
-    progress,
-    bodies,
-    backfill,
-    setState,
-    setLastSyncAt
-  }
+  const feed = (activeAccountId && feeds[activeAccountId]) || EMPTY_SYNC_FEED
+  return { feed, feeds }
 }

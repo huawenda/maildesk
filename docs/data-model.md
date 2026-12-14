@@ -19,7 +19,7 @@
 
 | 表 | 职责 | 关键约束 |
 | --- | --- | --- |
-| `account` | 账户与 IMAP 参数 | 密码不在此表，见 `credential` |
+| `account` | 账户与 IMAP 参数 | 密码不在此表，见 `credential`；`sync_days`（迁移 v21）是历史回溯边界，`NULL` = 全部 |
 | `folder` | 服务器文件夹 + 同步游标 | `UNIQUE(account_id, path)`；`uid_validity` / `uid_next` / `last_synced_uid` / `backfill_uid` / `enabled` |
 | `message` | 邮件头 + 正文 | `UNIQUE(folder_id, uid)`；`body_text`（搜索 / 纯文本降级）、`body_html`（原始 HTML） |
 | `message_fts` | FTS5 全文索引 | external content，`content='message'`，随 `message` 增删改由触发器同步 |
@@ -137,3 +137,4 @@
 | v20 | 无 UIDPLUS 的移动保护：新表 `pending_move`（`message_id` 主键、源/目标文件夹、RFC Message-ID、旧 UID、attempts）。MOVE 无 COPYUID 时本地行先搬到目标（负数合成 UID）并记 pending；目标对账看到同一 Message-ID 回填真实 UID，源箱还能看到则搬回。正文/附件/已读态保留 |
 | — | 2026-11-29 | 无 schema 变更：`listMessages` / `searchMessages` 改用 `SUMMARY_COLUMNS` 只取摘要列，不再 `SELECT *` 读整段 `body_html`（切文件夹提速） |
 | — | 2026-12-04 | 无 schema 变更：`folderUsage`（邮箱管理）体积口径改为「邮件本体 + 附件」——`LEFT JOIN` 聚合每封邮件的 `attachment.size`（`size IS NOT NULL`）后与本体字节相加；本体口径不变（有缓存正文取 `body_html` / `body_text` 的 UTF-8 字节，无缓存按 `RFC822.SIZE − 附件` 估算） |
+| v21 | 账户级历史回溯边界：`account.sync_days INTEGER`（`NULL` = 全部）。添加账户向导第三步写入，只限制 backfill 继续往前翻的边界，收件箱首屏与增量同步不受影响；不回删已下载邮件。 |

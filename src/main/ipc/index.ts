@@ -3,6 +3,7 @@ import { z, type ZodType } from "zod"
 import { CH } from "@shared/channels"
 import { ipcError } from "@shared/errors"
 import {
+  accountCreateSchema,
   accountInputSchema,
   accountPatchSchema,
   archivePreviewSchema,
@@ -34,6 +35,7 @@ import {
   listLocalFolders,
   renameLocalFolder,
   reorderCustomFolders,
+  seedDiscoveredFolders,
   setFolderSelection
 } from "../db/folders"
 import {
@@ -53,6 +55,7 @@ import {
 } from "../db/messages"
 import { getSettings, setSettings } from "../db/settings"
 import { probeImap } from "../net/probe"
+import { discoverImap, takeDiscovery } from "../net/discovery"
 import {
   cancelAttachmentDownload,
   clearAttachmentDownloads,
@@ -164,8 +167,21 @@ export function registerIpc(): void {
     return probeImap(input.data)
   })
 
+  // 向导第一步之后的「保存前发现」：真实登录 + LIST/STATUS，不 SELECT、不拉邮件、不落库
+  ipcMain.handle(CH.accountsDiscover, async (_event, raw: unknown) => {
+    const input = accountInputSchema.safeParse(raw)
+    if (!input.success) {
+      return { ok: false, code: "bad-request", message: "请检查邮箱地址、主机与端口" }
+    }
+    return discoverImap(input.data)
+  })
+
   ipcMain.handle(CH.accountsCreate, async (_event, raw: unknown) => {
-    const account = await createAccount(parse(accountInputSchema, raw))
+    const input = parse(accountCreateSchema, raw)
+    const account = await createAccount(input)
+    // 向导里刚发现过文件夹：先把清单落库，侧栏立刻建树，勾选也直接生效
+    const discovered = takeDiscovery(input)
+    if (discovered) seedDiscoveredFolders(account.id, discovered, input.enabledPaths)
     // 新账户立刻开始首轮同步，UI 不用手动点
     startAccountSync(account.id)
     return account
@@ -373,7 +389,7 @@ export function registerIpc(): void {
   ipcMain.handle(CH.syncNow, async (_event, raw: unknown) => {
     await syncNow(parse(idSchema.optional(), raw))
   })
-  ipcMain.handle(CH.syncStatus, () => syncStatus())
+  ipcMain.handle(CH.syncStatus, (_event, raw: unknown) => syncStatus(parse(idSchema.optional(), raw)))
   ipcMain.handle(CH.syncOverview, () => syncOverview())
   ipcMain.handle(CH.syncReconnect, (_event, raw: unknown) => reconnectAccount(parse(idSchema, raw)))
 

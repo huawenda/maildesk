@@ -23,6 +23,7 @@ const DOC_FILES = [
   "docs/PRD.md",
   "docs/sync.md",
   "docs/sync-engine-rework.md",
+  "docs/first-connect-experience.md",
   "docs/design-rules.md",
   "docs/pitfalls.md",
   "docs/rendering.md",

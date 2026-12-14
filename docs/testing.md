@@ -11,7 +11,7 @@ npx vitest run src/main/db/search.test.ts  # 只跑一个文件
 npm run typecheck                          # node + web 两侧
 ```
 
-## 2. 覆盖范围（24 个文件 / 161 例）
+## 2. 覆盖范围（26 个文件 / 170 例）
 
 | 文件 | 覆盖 |
 | --- | --- |
@@ -26,6 +26,7 @@ npm run typecheck                          # node + web 两侧
 | `src/main/sync/guards.test.ts` | 删除守卫：扫描不完整/空列表/缺失过半拒绝，小文件夹放行，正好一半放行 |
 | `src/main/db/pending.test.ts` | 无 UIDPLUS 移动：pending 写入/去重覆盖、按源/目标查询、attempts、删除邮件级联、按账户统计；目标箱插入前认领、重复行合并、`settlePendingMoves` 对账兜底 |
 | `src/main/db/resume.test.ts` | 故障注入（数据库层）：FETCH 中途断流只保留已 flush 批次、落库后游标前崩溃重放幂等、批量事务失败整批回滚、UIDVALIDITY carry 跨重启与重复重置、pending_move 跨重启及级联 |
+| `src/main/db/first-connect.test.ts` | 添加账户向导落库：v21 给 `account` 补 `sync_days`、按 `enabledPaths` 启用文件夹（未勾选隐藏、`\Noselect` 始终关闭）、发现阶段 STATUS 计数直接进 folder 行、缺省时系统箱默认启用 |
 | `src/main/sync/imapkit.test.ts` | IMAP 协议契约（imapkit 进程内假服务器）：QRESYNC 基线 SELECT 的 flags / VANISHED (EARLIER)、UIDVALIDITY 重置的 BYE 与新 UID 体系、MOVE 有无 UIDPLUS 的 uidMap、服务器断开后的 usable、无 CONDSTORE 能力时的降级 |
 | `src/main/sync/plan.test.ts` | 纯决策：UIDVALIDITY 重置、首屏窗口、空箱、QRESYNC/CONDSTORE/full 选择、无新邮件 noop、只有 modseq 变化、无基线、NOMODSEQ、63 位 modseq 字符串比较；`toStoredMode` 的存储口径与「已重建时必须记 reset」 |
 | `src/main/db/search.test.ts` | LIKE 的 `%` / `_` 按字面量、中文子串命中、收件人含 cc、时间倒序 |
@@ -39,6 +40,7 @@ npm run typecheck                          # node + web 两侧
 | `src/renderer/src/lib/live.test.ts` | 系统文件夹顺序、`\Noselect` 容器、`visibleNavList` 过滤、摘要/详情映射、附件类型 |
 | `src/renderer/src/lib/ipc.test.ts` | 从 Electron 包装错误里拆 code、错误码人话映射 |
 | `src/renderer/src/lib/hotkeys.test.ts` | 快捷键归一化（Ctrl/Meta 统一、Shift/Alt/特殊键）与忽略规则（局部已消费、输入法组词、长按只放行 J/K/↑↓、浮层打开） |
+| `src/renderer/src/lib/sync-log.test.ts` | 同步事件时间线：连续 `selecting` 合并为最新一条（不跨账户）、同账户进度保留最新值、0 封进度不入线、`folders` 事件留痕；`syncEventAccountId` 从 `state.status` 或顶层取账户 |
 
 ## 3. 硬规则
 
@@ -124,3 +126,5 @@ npm run imapkit:ctl -- kill all
 | 2026-12-13 | `plan.test.ts` 补 `toStoredMode`（重建记 reset），`sync-state.test.ts` 补守卫错误清理、悬挂 pass 中断、非 noop 优先，总数 23 个文件 / 153 例。 |
 | 2026-12-13 | 引入 `imapkit` 协议回放：新增 `imapkit.test.ts`（5 例）与 `scripts/imapkit-server.mjs` / `imapkit-ctl.mjs` 手动环境，总数 24 个文件 / 158 例。 |
 | 2026-12-13 | `pending.test.ts` 补目标箱认领（插入前认领、重复行合并、`settlePendingMoves`），总数 24 个文件 / 161 例。 |
+| 2026-12-14 | 新增 `sync-log.test.ts`（事件时间线合并与账户归属），总数 25 个文件 / 167 例。 |
+| 2026-12-14 | 新增 `first-connect.test.ts`（v21 sync_days、发现清单落库与勾选），总数 26 个文件 / 170 例。 |

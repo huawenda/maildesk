@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 import { CopySimple, FolderOpen, ArrowsClockwise, CaretRight } from "@phosphor-icons/react"
-import type { AccountSyncSnapshot, SyncEvent, SyncMode, SyncOverview, SyncState } from "@shared/types"
+import type { AccountSyncSnapshot, SyncMode, SyncOverview, SyncState } from "@shared/types"
 import { OverlayScrollbar } from "@/components/OverlayScrollbar"
 import { Button } from "@/components/ui/button"
 import { ipcErrorMessage, mail } from "@/lib/ipc"
 import { getSyncLog, subscribeSyncLog, type SyncEventLogEntry } from "@/lib/sync-log"
+import { syncEventAccountId } from "@/lib/sync-events"
 import { cn } from "@/lib/utils"
 
 interface SyncStatusPageProps {
@@ -61,12 +62,6 @@ const PASS_KIND_LABEL: Record<string, string> = {
 const passKindLabel = (kind: string): string => PASS_KIND_LABEL[kind] ?? kind
 
 const passErrorLabel = (error: string): string => (error === "interrupted" ? "进程中断" : error)
-
-/** state 事件的 accountId 在 status 里，其它事件的在顶层；统一取出来供账户过滤/前缀使用。 */
-function syncEventAccountId(event: SyncEvent): string | undefined {
-  if (event.type === "state") return event.status.accountId
-  return "accountId" in event ? event.accountId : undefined
-}
 
 const timeAgo = (timestamp: number): string => {
   const minutes = Math.max(0, Math.round((Date.now() - timestamp) / 60_000))
@@ -550,6 +545,10 @@ function EventRow({
     case "backfill":
       text = `补全 ${pathOf(event.folder)} ${event.done} / ${event.total}${event.finished ? " · 完成" : ""}`
       tone = "active"
+      break
+    case "folders":
+      text = `文件夹清单已更新 · 新增 ${event.added} · 删除 ${event.removed}`
+      tone = event.removed > 0 ? "error" : "muted"
       break
   }
   const accountId = syncEventAccountId(event)

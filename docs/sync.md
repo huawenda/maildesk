@@ -75,6 +75,14 @@ Manager (单例)
 `accounts:create` → `createAccount()`（INSERT account 行 → `await savePassword()`）→
 `startAccountSync(id)`（fire-and-forget，**不 await**）→ IPC 立刻返回账户对象。
 弹窗关闭后同步在后台进行，界面靠 `sync:event` 显示进度。
+渲染层拿到新账户对象后**立刻切到该账户**（`AccountDialog.onChanged` 带回 `createdId`），
+否则会停在旧账户上，看不到新账户的首轮同步（2026-12-14）。
+
+添加账户向导先走 `accounts:discover`（真实登录 + LIST/STATUS，不 SELECT、不拉邮件、不落库），
+结果按连接参数在内存缓存 10 分钟；`accounts:create` 收到 `enabledPaths` / `syncDays` 时，
+把缓存的文件夹清单用 `seedDiscoveredFolders()` 写进 `folder` 表：侧栏在首次连接前就建树，
+用户勾掉的文件夹不会被随后的 `refreshFolders()` 重新打开（`upsertFolder` 不覆盖 `enabled`）。
+没有先发现（旧调用方/测试）时退回原逻辑：首次刷新按「系统文件夹默认启用」建树。
 
 `accounts:update` 只有连接参数（email/host/port/security/username/password）变化才
 `stopAccountSync` + `startAccountSync`；只改显示名不重连。
@@ -341,6 +349,9 @@ facts（持久化） + server（本次 SELECT） + caps（连接能力）
 - 每批推 `backfill { done, total, finished }`；`done` 是本地封数，`total` 取
   `max(serverTotal, done)`。
 - 连续两轮没进展（各等 2s）就退出；新邮件让 `totalCount` 变大后，下次 `startBackfill` 会再跑。
+- **账户级回溯边界**（`account.sync_days`，迁移 v21）：取值时算 `cutoff = now - days * 24h`；
+  一批里出现 `internalDate` 早于 cutoff 的邮件就不再入库，并把 `backfill_uid` 置 0 结束这箱
+  （UID 大致按到达时间递增）。只限制回溯，收件箱首屏与增量同步不受影响；改小范围不回删已下载邮件。
 
 ## 10. 对账（`reconcileAccount`）
 
@@ -513,10 +524,11 @@ facts（持久化） + server（本次 SELECT） + caps（连接能力）
 | 事件 | 字段 | 何时发 | 渲染层反应 |
 | --- | --- | --- | --- |
 | `state` | `status` 完整快照 | 状态变化 | 状态灯/耗时/错误/进度 |
-| `progress` | `folder, fetched, total` | 每 50 封落库 | 「正在下载 收件箱 50 / 200」 |
-| `bodies` | `done, total, finished?` | 正文补齐 | 「正在下载正文 N / M」 |
+| `progress` | `accountId, folder, fetched, total` | 每 50 封落库 | 「正在下载 收件箱 50 / 200」 |
+| `bodies` | `accountId, done, total, finished?` | 正文补齐 | 「正在下载正文 N / M」 |
 | `messages` | `folderId, added, bodiesDone?` | 新邮件落库 / 正文写完 | `folderTick`；`added > 0 \|\| bodiesDone` 时 `refreshTick` |
 | `reconcile` | `added, removed, moved, flags, folders?` | 对账有差异 | 计数 + 任一字段 > 0 时重拉列表/文件夹/未读 |
+| `folders` | `accountId, added, removed` | 文件夹树刷新有增删 | `folderTick`（空邮箱首轮也要立刻建树） |
 | `recipients` | `updated` | 姓名修正 | 重拉列表 |
 | `backfill` | `accountId, folderId, folder, done, total, finished` | 每批回溯 | 「补全历史 N / M」 |
 
@@ -526,7 +538,8 @@ facts（持久化） + server（本次 SELECT） + caps（连接能力）
   `folder` 只在 `selecting`/`fetching`/`error` 时表示当前文件夹，`idling` 与 `disconnected` 时清空
   （避免出现「已同步（某个文件夹）」这种误导性状态）；
   多账户时 `manager.syncStatus()` 按 `error > fetching > selecting > connecting > idling > disconnected`
-  取一个代表值。
+  取一个代表值；**界面按账户投影时必须传 `sync:status` 的 `accountId` 参数**，这时只返回该账户的
+  状态（引擎不存在时返回 `disconnected`），避免第二个账户的进度覆盖当前账户（2026-12-14）。
 
 ### 15.1 「同步状态」面板契约
 
@@ -557,10 +570,15 @@ facts（持久化） + server（本次 SELECT） + caps（连接能力）
   `sync_pass`（`finished_at IS NULL`）标成 `error = "interrupted"`、`finished_at = started_at`，
   避免面板永远显示「进行中」或算出几小时的假耗时。
 - `sync:reconnect` = `stopAccountSync + startAccountSync`，只用于 `error`/`disconnected`。
-- 事件时间线用的 `accountId` 已补到 `messages/reconcile/recipients/bodies`（`progress/backfill` 本来就有）。
+- 事件时间线用的 `accountId` 已补到 `messages/reconcile/recipients/bodies/progress/backfill/folders`。
 - 时间线只保留「有信息量」的进度：`fetched === 0` 的 `progress` 直接丢弃；
   同一文件夹的 `progress`、同一账户的 `bodies`、同一文件夹的 `backfill` 连续出现时只更新最后一行，
-  不按每 50 封/每批刷屏。文件夹表里空箱子的回溯显示「无历史」，不显示「未开始」。
+  不按每 50 封/每批刷屏。**同一账户连续的 `selecting` 状态只保留最新一条**（首轮同步逐个文件夹
+  切换会刷出十几条），不同账户之间不合并；同一账户完全相同（状态/文件夹/错误）的 `state` 事件
+  也去重。文件夹表里空箱子的回溯显示「无历史」，不显示「未开始」。
+- 渲染层 `use-sync-feed` 按 `accountId` 分桶（`AccountSyncFeed`），App 只把当前账户投影给侧栏/
+  标题栏/列表空状态；账户切换不重置引擎状态。事件里的账户统一由
+  `lib/sync-events.ts` 的 `syncEventAccountId()` 取出（`state` 在 `status.accountId`，其它在顶层）。
 - 新增快照字段时必须同步更新本节与 `docs/PRD.md` 4.3；时间线只在渲染层缓存，不落库。
 
 ## 16. 数据与游标
@@ -719,3 +737,5 @@ FTS5 的触发器挂在 `message` 的 INSERT/DELETE/UPDATE 上；删文件夹必
 | 2026-12-13 | 修复 pending_move 重复行：增量/回溯可能比对账先看到目标箱副本，`saveIncomingWithCarry` 改为插入前按 RFC Message-ID 认领 pending（复用原行正文/附件/已读），已有重复 UID 行时保留 pending 行删除重复；`reconcileAccount` 在浅对账跳过早退前对所有启用文件夹跑 `settlePendingMoves()` 兜底，命中记 `[sync] pending move settled`。imapkit 回放实测暴露 |
 | 2026-12-13 | 同步状态从对话框改为画布单例页签：`sync:overview` 只在页签激活时每 1s 轮询，切走即停；入口仍是侧栏状态行 / 设置 / 标题栏状态键，但打开的是文档页签（`SYNC_TAB_ID`）。面板数据契约不变，布局改为 880px 版心、多账户分段切换、指标网格与可折叠事件 |
 | 2026-12-13 | `sync:overview` 增加 `eventLoop`（`monitorEventLoopDelay`，10ms 分辨率、5 分钟滚动窗口的 p50/p95/p99/max/samples）：只读指标，供同步状态页底栏与 P4 进程拆分判断；采样在 `app.whenReady` 里启动，定时器 unref，不阻止退出 |
+| 2026-12-14 | 多账户反馈闭环（初次连接体验 F1）：`progress` 事件补 `accountId`（此前只有 `backfill/bodies/messages` 有，进度会串账户）；新增 `folders` 事件，`refreshFolders()` 返回 `{added, removed}` 并在有增删时发事件，空邮箱首轮也能立刻建树；`sync:status` 接受可选 `accountId`，按账户返回状态；渲染层 `use-sync-feed` 改为按账户分桶（`AccountSyncFeed`）并只投影当前账户，新增账户后自动切过去；时间线合并同一账户连续的 `selecting`、`state` 去重按账户比较 |
+| 2026-12-14 | 添加账户向导（初次连接体验 F2）：新增 `accounts:discover`（登录 + LIST/STATUS，不 SELECT/FETCH、不落库，结果内存缓存 10 分钟）；`accounts:create` 接受 `enabledPaths` / `syncDays`，用 `seedDiscoveredFolders()` 预置 folder 行（侧栏首连前建树、勾选不被刷新覆盖）；`account.sync_days`（v21）给 backfill 设时间边界，超出范围的批次不再入库并结束该箱 |

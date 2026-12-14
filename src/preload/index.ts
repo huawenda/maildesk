@@ -12,6 +12,7 @@ const api: MailApi = {
   accounts: {
     list: () => ipcRenderer.invoke(CH.accountsList),
     test: (input) => ipcRenderer.invoke(CH.accountsTest, input),
+    discover: (input) => ipcRenderer.invoke(CH.accountsDiscover, input),
     create: (input) => ipcRenderer.invoke(CH.accountsCreate, input),
     update: (id, patch) => ipcRenderer.invoke(CH.accountsUpdate, { id, patch }),
     remove: (id) => ipcRenderer.invoke(CH.accountsRemove, id)
@@ -97,7 +98,7 @@ const api: MailApi = {
   },
   sync: {
     now: (accountId) => ipcRenderer.invoke(CH.syncNow, accountId),
-    status: () => ipcRenderer.invoke(CH.syncStatus),
+    status: (accountId) => ipcRenderer.invoke(CH.syncStatus, accountId),
     overview: () => ipcRenderer.invoke(CH.syncOverview),
     reconnect: (accountId) => ipcRenderer.invoke(CH.syncReconnect, accountId),
     onEvent: (cb) => {

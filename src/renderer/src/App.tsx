@@ -222,18 +222,10 @@ export default function App() {
     if (attachmentsActive) setAttachmentsPinned(true)
   }, [attachmentsActive])
   const attachmentsMounted = attachmentsPinned || attachmentsActive
-  const {
-    state: syncState,
-    error: syncError,
-    lastSyncAt,
-    startedAt: syncStartedAt,
-    progress: syncProgress,
-    bodies: bodyProgress,
-    backfill,
-    setState: setSyncState,
-    setLastSyncAt
-  } = useSyncFeed({
+  // 同步状态按账户分桶，这里只投影当前账户：第二个账户的后台进度不会覆盖当前账户
+  const { feed: accountFeed } = useSyncFeed({
     live,
+    activeAccountId,
     onFolderTick: () => setFolderTick((tick) => tick + 1),
     onRefresh: () => setRefreshTick((tick) => tick + 1),
     onUnread: () => setUnreadTick((tick) => tick + 1),
@@ -254,6 +246,15 @@ export default function App() {
       )
     }
   })
+  const {
+    state: syncState,
+    error: syncError,
+    lastSyncAt,
+    startedAt: syncStartedAt,
+    progress: syncProgress,
+    bodies: bodyProgress,
+    backfill
+  } = accountFeed
 
   useEffect(() => {
     let cancelled = false
@@ -1150,14 +1151,8 @@ export default function App() {
   )
 
   const runSync = useCallback(() => {
-    if (!live) {
-      setSyncState("fetching")
-      window.setTimeout(() => {
-        setSyncState("idling")
-        setLastSyncAt(Date.now())
-      }, 1200)
-      return
-    }
+    // 演示数据没有账户，也没有可达的引擎，点「同步」不做假状态动画
+    if (!live) return
     void mail.sync.now(activeAccountId ?? undefined).catch(() => undefined)
   }, [live, activeAccountId])
 
@@ -1927,9 +1922,15 @@ export default function App() {
         onOpenChange={closeChildDialog(setAccountsOpen)}
         accounts={accounts}
         editingId={accountEditingId}
-        onChanged={(next) => {
+        onChanged={(next, createdId) => {
           setAccounts(next)
           setOnboarding(false)
+          if (createdId) {
+            // 新账户保存后立刻切过去：停在旧账户上会看不到首轮同步，像「没连上」
+            switchAccount(createdId)
+            showNotice("账户已添加，正在后台同步", "neutral")
+            return
+          }
           setActiveAccountId((current) =>
             current && next.some((item) => item.id === current) ? current : next[0]?.id ?? null
           )

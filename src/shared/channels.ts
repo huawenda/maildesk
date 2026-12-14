@@ -14,6 +14,7 @@ export const CH = {
 
   accountsList: "accounts:list",
   accountsTest: "accounts:test",
+  accountsDiscover: "accounts:discover",
   accountsCreate: "accounts:create",
   accountsUpdate: "accounts:update",
   accountsRemove: "accounts:remove",

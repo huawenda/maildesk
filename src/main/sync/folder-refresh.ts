@@ -5,6 +5,7 @@ import { logger } from "../log"
  */
 import type { ImapFlow } from "imapflow"
 import type { Folder, FolderRole } from "@shared/types"
+import { folderRoleOf } from "@shared/folder-role"
 import { dropMessageCaches } from "../attachments"
 import { findFolderByPath, deleteFolder, listFolders, setFolderEnabled, upsertFolder } from "../db/folders"
 import { messageIdsInFolder } from "../db/messages"
@@ -21,35 +22,28 @@ export interface FolderRefreshContext {
   setServerCount(folderId: string, count: number): void
   /** 记录 lastFolderRefreshAt。 */
   markRefreshed(): void
+  /** 清单有增删：发事件让侧栏立刻重拉（空邮箱首次连接不会再有 messages 事件）。 */
+  onFoldersChanged?(change: FolderRefreshChange): void
 }
 
-const roleOf = (specialUse?: string): FolderRole => {
-  switch (specialUse) {
-    case "\\Inbox":
-      return "inbox"
-    case "\\Sent":
-      return "sent"
-    case "\\Drafts":
-      return "drafts"
-    case "\\Trash":
-      return "trash"
-    case "\\Junk":
-      return "junk"
-    // \Archive / \All 不映射成系统「归档」：用户的存档目录要留在自建目录树里
-    default:
-      return null
-  }
+export interface FolderRefreshChange {
+  added: number
+  removed: number
 }
+
+const roleOf = (specialUse?: string): FolderRole => folderRoleOf(specialUse)
 
 /** 拉文件夹清单与计数。UIDVALIDITY / 游标保留本地值，等同步时再核对。 */
-export async function refreshFolders(ctx: FolderRefreshContext): Promise<number> {
+export async function refreshFolders(ctx: FolderRefreshContext): Promise<FolderRefreshChange> {
   const client = ctx.client()
-  if (!client) return 0
+  if (!client) return { added: 0, removed: 0 }
   // UIDNEXT 一起要：对账先用它判断这箱有没有变化，避免每 3 分钟全量扫一遍 UID+FLAGS
   const listed = await client.list({ statusQuery: { messages: true, unseen: true, uidNext: true } })
   ctx.resetStatus()
+  let added = 0
   for (const item of listed) {
     const existing = findFolderByPath(ctx.accountId, item.path)
+    if (!existing) added += 1
     const role = roleOf(item.specialUse) ?? existing?.role ?? null
     // \Noselect 容器没有自己的邮件：SELECT 拿不到 uidValidity/uidNext，
     // 旧版本会把它当普通箱子同步，往游标里写 NaN。
@@ -93,7 +87,8 @@ export async function refreshFolders(ctx: FolderRefreshContext): Promise<number>
     logger.info("[sync] folder removed", ctx.accountEmail, folder.path)
   }
   ctx.markRefreshed()
-  return removed
+  if (added > 0 || removed > 0) ctx.onFoldersChanged?.({ added, removed })
+  return { added, removed }
 }
 
 /**

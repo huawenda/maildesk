@@ -406,7 +406,12 @@ export async function cacheAttachment(
 }
 
 const PRECEDENCE: SyncState[] = ["error", "fetching", "selecting", "connecting", "idling", "disconnected"]
-export function syncStatus(): SyncStatus {
+export function syncStatus(accountId?: string): SyncStatus {
+  // 界面按账户投影：指定账户时只回这一家的状态，避免多账户时进度串台
+  if (accountId) {
+    const engine = engines.get(accountId)
+    return engine ? engine.status() : { state: "disconnected", accountId }
+  }
   const all = [...engines.values()].map((engine) => engine.status())
   if (all.length === 0) return { state: "disconnected" }
   for (const state of PRECEDENCE) {

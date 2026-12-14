@@ -29,6 +29,8 @@ export interface Account {
   username: string
   accent: string | null
   createdAt: number
+  /** 历史回溯边界（天）；null / 0 = 全部。只影响回溯，不影响收件箱首屏。 */
+  syncDays: number | null
 }
 
 /** 密码只进不出：`create`/`test` 收它，任何返回值都不含它。 */
@@ -41,7 +43,32 @@ export interface AccountInput {
   username: string
   password: string
   accent?: string
+  /** 首次同步范围（天）；null / 0 = 全部 */
+  syncDays?: number | null
 }
+
+/** 保存账户时可以带回向导里确认过的文件夹选择（保存前发现的结果由主进程缓存）。 */
+export interface AccountCreateInput extends AccountInput {
+  /** 首次启用的文件夹 path；缺省时系统文件夹（带 role）默认启用 */
+  enabledPaths?: string[]
+}
+
+/** 「保存前发现」返回的一个服务器文件夹（不落库，只用于向导展示）。 */
+export interface DiscoveredFolder {
+  path: string
+  name: string
+  role: FolderRole
+  specialUse?: string
+  delimiter: string | null
+  /** 服务器 STATUS 的邮件数；拿不到为 0 */
+  messages: number
+  unseen: number
+  selectable: boolean
+}
+
+export type DiscoveryResult =
+  | { ok: true; folders: DiscoveredFolder[]; totalMessages: number }
+  | { ok: false; code: ErrCode; message: string }
 
 export interface Folder {
   id: string
@@ -436,6 +463,8 @@ export type SyncEvent =
   | { type: "archive"; accountId?: string; archived: number; skipped: number; failed: number }
   /** 历史邮件的收件人/抄送姓名按原始头修正过（界面据此重拉列表，不弹新邮件提示）。 */
   | { type: "recipients"; accountId?: string; updated: number }
+  /** 服务器文件夹树刷新后有增删：空邮箱/首次连接也要立刻让侧栏重拉清单。 */
+  | { type: "folders"; accountId?: string; added: number; removed: number }
 
 /** 本地归档规则（每账户一条，存 setting 表，JSON） */
 export interface ArchiveRule {
@@ -484,7 +513,9 @@ export interface MailApi {
   accounts: {
     list(): Promise<Account[]>
     test(input: AccountInput): Promise<TestResult>
-    create(input: AccountInput): Promise<Account>
+    /** 保存前发现：真实登录 + LIST/STATUS，不拉邮件、不落库 */
+    discover(input: AccountInput): Promise<DiscoveryResult>
+    create(input: AccountCreateInput): Promise<Account>
     update(id: string, patch: Partial<AccountInput>): Promise<Account>
     remove(id: string): Promise<void>
   }
@@ -585,7 +616,8 @@ export interface MailApi {
   }
   sync: {
     now(accountId?: string): Promise<void>
-    status(): Promise<SyncStatus>
+    /** 不传 accountId 时返回全局最活跃的账户（旧行为）；按账户投影时传入当前账户。 */
+    status(accountId?: string): Promise<SyncStatus>
     /** 全量只读快照：账户 + 文件夹 + 定时器，供「同步状态」面板使用 */
     overview(): Promise<SyncOverview>
     /** 重连某个账户（error / disconnected 时用） */

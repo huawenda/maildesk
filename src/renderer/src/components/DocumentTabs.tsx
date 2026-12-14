@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState } from "react"
+import { Fragment, useContext, useEffect, useRef, useState } from "react"
 import { CaretDown, Check, EnvelopeSimple, Folder, Paperclip, Pulse, X, XSquare } from "@phosphor-icons/react"
 import { cn } from "@/lib/utils"
 import { Tip } from "@/components/ui/tooltip"
@@ -208,19 +208,24 @@ export function DocumentTabs({
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" sideOffset={6} className="max-h-[min(420px,calc(100vh-120px))] w-64">
-          {tabs.map((tab) => {
+          {tabs.map((tab, index) => {
             const Icon = tabIcon(tab.kind)
             const isActive = tab.id === active
+            // 系统页签（文件夹 / 附件管理 / 同步状态）与邮件页签之间加一道分隔线
+            const dividerBefore =
+              index > 0 && tab.kind === "mail" && tabs[index - 1]?.kind !== "mail"
             return (
-              <DropdownMenuItem
-                key={tab.id}
-                onSelect={() => onActivate(tab.id)}
-                className={cn("gap-2", isActive && "text-mac-label")}
-              >
-                <Icon className="size-3.5 shrink-0" />
-                <span className="min-w-0 flex-1 truncate">{tab.label}</span>
-                {isActive ? <Check className="size-3 shrink-0 text-mac-accent" /> : null}
-              </DropdownMenuItem>
+              <Fragment key={tab.id}>
+                {dividerBefore ? <DropdownMenuSeparator /> : null}
+                <DropdownMenuItem
+                  onSelect={() => onActivate(tab.id)}
+                  className={cn("gap-2", isActive && "text-mac-label")}
+                >
+                  <Icon className="size-3.5 shrink-0" />
+                  <span className="min-w-0 flex-1 truncate">{tab.label}</span>
+                  {isActive ? <Check className="size-3 shrink-0 text-mac-accent" /> : null}
+                </DropdownMenuItem>
+              </Fragment>
             )
           })}
           {/* 只剩文件夹页签时整行隐藏（含分隔线） */}

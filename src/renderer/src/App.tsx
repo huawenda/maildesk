@@ -1623,6 +1623,16 @@ export default function App() {
           两层叠在一起会让侧栏比标题栏更深（2026-12-07 用户反馈色差）。
           画布左上圆角的缺口现在透出 `.app-backdrop`，与标题栏同源。 */}
       <div className="relative flex min-h-0 flex-1">
+        {/* 画布左上圆角的缺口：不要直接透出 `.app-backdrop`——它是未叠材质的原色，
+            和紧邻的侧栏 / 标题栏（都叠了一层 `mac-material-sidebar`）会有可见色差。
+            这里只在圆角处补一块同材质的小方块，让缺口与侧栏同色（2026-12-14 用户反馈）。 */}
+        {collapsed ? null : (
+          <div
+            aria-hidden
+            className="pointer-events-none absolute top-0 z-0 size-3 mac-material-sidebar"
+            style={{ left: SIDEBAR_WIDTH }}
+          />
+        )}
         {/* 侧栏 = gap（只占位）+ 绝对定位面板（2026-11-27，对齐 shadcn Peek & Pin / OpenCode）：
             · peek 时 gap 保持 0、面板用 transform 滑入 → 画布一帧都不动；
             · 停靠/收起时动的是 gap 的宽度 → 画布右移/左移；
@@ -1749,7 +1759,7 @@ export default function App() {
             不再画上 / 左框线（2026-12-07 用户要求），只保留侧栏展开时的左上圆角。 */}
         <div
           className={cn(
-            "flex min-w-0 flex-1 flex-col overflow-hidden bg-card",
+            "relative z-10 flex min-w-0 flex-1 flex-col overflow-hidden bg-card",
             collapsed ? "rounded-none" : "rounded-tl-lg"
           )}
         >

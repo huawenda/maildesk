@@ -319,6 +319,34 @@ export interface SyncStatus {
   progress?: { folder: string; fetched: number; total: number }
   /** 正文预下载进度快照 */
   bodies?: { done: number; total: number }
+  /** 首次同步进度；没有记录或已 ready 时为空 */
+  firstSync?: FirstSyncSnapshot | null
+}
+
+/** 首次同步的阶段（持久化在 `first_sync.phase`）。 */
+export type FirstSyncPhase =
+  | "connecting"
+  | "discovering"
+  | "inbox"
+  | "folders"
+  | "backfill"
+  | "ready"
+  | "error"
+
+/** 首次同步的持久化进度（迁移 v22）。`ready` 后保留一行作为历史。 */
+export interface FirstSyncSnapshot {
+  accountId: string
+  phase: FirstSyncPhase
+  foldersTotal: number
+  foldersDone: number
+  messagesFetched: number
+  /** 向导第三步的范围（天）；null = 全部 */
+  scopeDays: number | null
+  startedAt: number
+  updatedAt: number
+  completedAt: number | null
+  /** 最近一次失败原因（可重试时保留，便于卡片显示下一步） */
+  error: string | null
 }
 
 /** 一次文件夹扫描走的增量模式（`sync_pass.mode` 的取值）。 */
@@ -401,6 +429,8 @@ export interface AccountSyncSnapshot {
   pendingMoves: number
   /** 最近几轮扫描（持久化，重启后仍在；新的在前） */
   recentPasses: SyncPassSummary[]
+  /** 首次同步进度；没跑过或已清空为 null */
+  firstSync: FirstSyncSnapshot | null
   nextPollAt?: number
   nextReconcileAt?: number
   nextRetryAt?: number
@@ -465,6 +495,20 @@ export type SyncEvent =
   | { type: "recipients"; accountId?: string; updated: number }
   /** 服务器文件夹树刷新后有增删：空邮箱/首次连接也要立刻让侧栏重拉清单。 */
   | { type: "folders"; accountId?: string; added: number; removed: number }
+  /** 首次同步阶段推进（持久化在 `first_sync`；ready 后不再发）。 */
+  | {
+      type: "first-sync"
+      accountId: string
+      phase: FirstSyncPhase
+      foldersTotal: number
+      foldersDone: number
+      messagesFetched: number
+      /** 当前正在同步的文件夹 path */
+      folder?: string
+      /** 首次同步完成（phase=ready） */
+      done?: boolean
+      error?: string
+    }
 
 /** 本地归档规则（每账户一条，存 setting 表，JSON） */
 export interface ArchiveRule {

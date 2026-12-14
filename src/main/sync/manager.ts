@@ -119,6 +119,14 @@ export function stopAccountSync(accountId: string): void {
   engines.delete(accountId)
 }
 
+/** 删除账户前用：先移出引擎表，再等队列/回溯收尾，避免删库后还在写。 */
+export async function stopAccountSyncAndWait(accountId: string): Promise<void> {
+  const engine = engines.get(accountId)
+  if (!engine) return
+  engines.delete(accountId)
+  await engine.stopAndDrain()
+}
+
 /** 「同步状态」面板：重连某个账户（error / disconnected 时用）。 */
 export function reconnectAccount(accountId: string): boolean {
   stopAccountSync(accountId)

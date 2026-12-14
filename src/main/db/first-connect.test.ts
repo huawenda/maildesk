@@ -4,6 +4,12 @@ import { join } from "node:path"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { all, closeDb, openDb, run } from "./index"
 import { listFolders, seedDiscoveredFolders } from "./folders"
+import {
+  addFirstSyncMessages,
+  getFirstSync,
+  initFirstSync,
+  updateFirstSync
+} from "./first-sync"
 
 const dir = mkdtempSync(join(tmpdir(), "maildesk-first-connect-"))
 
@@ -66,5 +72,45 @@ describe("添加账户向导的文件夹落库", () => {
     expect(byPath.get("INBOX")?.enabled).toBe(true)
     expect(byPath.get("Sent")?.enabled).toBe(true)
     expect(byPath.get("Others/测试1")?.enabled).toBe(false)
+  })
+})
+
+describe("first_sync 阶段进度（v22）", () => {
+  it("初始化后是 connecting，范围按账户写入", () => {
+    initFirstSync("acc-2", 30)
+    const first = getFirstSync("acc-2")
+    expect(first?.phase).toBe("connecting")
+    expect(first?.scopeDays).toBe(30)
+    expect(first?.foldersDone).toBe(0)
+    expect(first?.completedAt).toBeNull()
+  })
+
+  it("阶段推进、文件夹计数与累计封数都可续跑", () => {
+    updateFirstSync("acc-2", { phase: "folders", foldersTotal: 5, foldersDone: 2 })
+    addFirstSyncMessages("acc-2", 120)
+    addFirstSyncMessages("acc-2", 0)
+    const first = getFirstSync("acc-2")
+    expect(first?.phase).toBe("folders")
+    expect(first?.foldersTotal).toBe(5)
+    expect(first?.foldersDone).toBe(2)
+    expect(first?.messagesFetched).toBe(120)
+  })
+
+  it("重复初始化不覆盖已有进度；ready 写入完成时刻与错误清理", () => {
+    initFirstSync("acc-2", 365)
+    expect(getFirstSync("acc-2")?.phase).toBe("folders")
+    expect(getFirstSync("acc-2")?.scopeDays).toBe(30)
+    updateFirstSync("acc-2", { error: "网络中断" })
+    expect(getFirstSync("acc-2")?.error).toBe("网络中断")
+    updateFirstSync("acc-2", { phase: "ready", completedAt: 1234, error: null })
+    const done = getFirstSync("acc-2")
+    expect(done?.phase).toBe("ready")
+    expect(done?.completedAt).toBe(1234)
+    expect(done?.error).toBeNull()
+  })
+
+  it("删除账户时 first_sync 级联清理", () => {
+    run("DELETE FROM account WHERE id = 'acc-2'")
+    expect(getFirstSync("acc-2")).toBeNull()
   })
 })

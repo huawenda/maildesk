@@ -375,5 +375,22 @@ export const MIGRATIONS: string[] = [
   // 只限制回溯（backfill）不再往前翻，已下载的邮件与收件箱首屏不受影响。
   `
   ALTER TABLE account ADD COLUMN sync_days INTEGER;
+  `,
+  // v22：首次同步的阶段进度。账户创建时写一行（connecting），每完成一个阶段推进；
+  // 中途退出/断网后 `start()` 从该行续跑，ready 后保留作为历史（面板可显示用时）。
+  // 账户删除级联删除。
+  `
+  CREATE TABLE first_sync (
+    account_id TEXT PRIMARY KEY REFERENCES account(id) ON DELETE CASCADE,
+    phase TEXT NOT NULL,
+    folders_total INTEGER NOT NULL DEFAULT 0,
+    folders_done INTEGER NOT NULL DEFAULT 0,
+    messages_fetched INTEGER NOT NULL DEFAULT 0,
+    scope_days INTEGER,
+    started_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    completed_at INTEGER,
+    error TEXT
+  );
   `
 ]

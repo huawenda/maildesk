@@ -12,6 +12,7 @@ import { TransferDialog } from "@/components/TransferDialog"
 import { NewFolderDialog } from "@/components/NewFolderDialog"
 import { LocalFolderDialog, type LocalFolderAction } from "@/components/LocalFolderDialog"
 import { SyncStatusLabel } from "@/components/SyncStatusLabel"
+import { FirstSyncCard } from "@/components/FirstSyncCard"
 import { DocumentTabs } from "@/components/DocumentTabs"
 import { Sidebar } from "@/components/Sidebar"
 import { TitleBar } from "@/components/TitleBar"
@@ -253,7 +254,8 @@ export default function App() {
     startedAt: syncStartedAt,
     progress: syncProgress,
     bodies: bodyProgress,
-    backfill
+    backfill,
+    firstSync: firstSyncProgress
   } = accountFeed
 
   useEffect(() => {
@@ -615,12 +617,28 @@ export default function App() {
       if (!account) return
       setDeletingAccount(true)
       try {
+        // 先拿这个账户的文件夹 id：删完就查不到，邮件页签与列表缓存都要按它清理
+        const folderIds = await mail.folders
+          .list(account.id)
+          .then((list) => new Set(list.map((folder) => folder.id)))
+          .catch(() => new Set<string>())
         await mail.accounts.remove(account.id)
+        // 关掉属于这个账户的邮件页签，否则正文/星标操作会落到已删除的邮件上
+        const tabIds = tabs.tabs.flatMap((tab) =>
+          tab.kind === "mail" && folderIds.has(tab.message.folderId) ? [tab.message.id] : []
+        )
+        tabs.remove(tabIds)
+        for (const folderId of folderIds) folderCacheRef.current.delete(`${account.id}|${folderId}`)
+        // 搜索是跨账户的：删掉任何账户都要清掉当前结果，避免继续列出已删邮件
+        search.clear()
         const next = accounts.filter((item) => item.id !== account.id)
         setAccounts(next)
         if (activeAccountId === account.id) {
           setActiveAccountId(next[0]?.id ?? null)
-          setFolderId("inbox")
+          // 不用假的 "inbox" id：清空列表与选中，文件夹 effect 会给新账户落回收件箱
+          setFolderId("")
+          setItems([])
+          setDetail(null)
           setSelectedId(null)
           setSelectedIds([])
         }
@@ -632,7 +650,7 @@ export default function App() {
         setAccountToDelete(null)
       }
     },
-    [accountToDelete, accounts, activeAccountId, showNotice]
+    [accountToDelete, accounts, activeAccountId, showNotice, tabs.tabs, tabs.remove, search.clear]
   )
 
   // 「快速移动」子菜单：服务端文件夹直接列；MailDesk 本地文件夹用分组标题 + 纯名称，不再拼 “MailDesk / 名称”
@@ -1274,6 +1292,15 @@ export default function App() {
     [live, syncState, syncError, syncStartedAt, syncProgress, bodyProgress, backfill, lastSyncAt, folderLabelOfPath]
   )
 
+  // 首次同步卡片停在当前账户列表顶部；ready 后事件把进度清空，卡片自动消失
+  const firstSyncBanner = useMemo(
+    () =>
+      live && firstSyncProgress ? (
+        <FirstSyncCard progress={firstSyncProgress} onOpenSync={() => tabs.openSync()} />
+      ) : null,
+    [live, firstSyncProgress, tabs.openSync]
+  )
+
   // 侧栏展开/收起是 200ms 的宽度动画（动的是 gap，不是面板），期间正文宽度每帧都在变：先冻结测量，结束后补量一次
   const sidebarTimer = useRef<number | null>(null)
   const toggleSidebar = useCallback(() => {
@@ -1707,6 +1734,7 @@ export default function App() {
                 highlightScope={search.active ? search.scope : undefined}
                 syncing={syncing}
                 syncHint={syncLabel}
+                banner={firstSyncBanner}
                 noAccounts={!live}
                 selectedId={selectedId}
                 selectedIds={selectedIds}

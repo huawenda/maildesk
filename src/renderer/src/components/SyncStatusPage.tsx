@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 import { CopySimple, FolderOpen, ArrowsClockwise, CaretRight } from "@phosphor-icons/react"
-import type { AccountSyncSnapshot, SyncMode, SyncOverview, SyncState } from "@shared/types"
+import type { AccountSyncSnapshot, FirstSyncPhase, SyncMode, SyncOverview, SyncState } from "@shared/types"
 import { OverlayScrollbar } from "@/components/OverlayScrollbar"
 import { Button } from "@/components/ui/button"
 import { ipcErrorMessage, mail } from "@/lib/ipc"
@@ -33,6 +33,16 @@ const STATE_LABEL: Record<SyncState, string> = {
 }
 
 const ACTIVE_STATES: SyncState[] = ["connecting", "selecting", "fetching"]
+
+const FIRST_SYNC_PHASE_LABEL: Record<FirstSyncPhase, string> = {
+  connecting: "正在连接",
+  discovering: "正在发现文件夹",
+  inbox: "正在下载收件箱",
+  folders: "正在下载其他文件夹",
+  backfill: "补全历史",
+  ready: "已完成",
+  error: "失败"
+}
 
 /** 最近一次扫描走的增量模式：确认 QRESYNC/CONDSTORE 是否真的生效就看这里。 */
 const MODE_LABEL: Record<SyncMode, string> = {
@@ -550,6 +560,12 @@ function EventRow({
       text = `文件夹清单已更新 · 新增 ${event.added} · 删除 ${event.removed}`
       tone = event.removed > 0 ? "error" : "muted"
       break
+    case "first-sync": {
+      const folder = event.folder ? `（${pathOf(event.folder)}）` : ""
+      text = `首次同步 → ${FIRST_SYNC_PHASE_LABEL[event.phase]}${folder} · ${event.foldersDone} / ${event.foldersTotal} · 已落库 ${event.messagesFetched} 封`
+      tone = event.done ? "success" : event.error ? "error" : "active"
+      break
+    }
   }
   const accountId = syncEventAccountId(event)
   const account = accountOf(accountId)
@@ -644,14 +660,15 @@ export function SyncStatusPage({ active, folderLabel }: SyncStatusPageProps) {
     }
   }, [selectedAccountId])
 
-  // 多账户时事件只显示当前账户；单账户没有可过滤的
+  // 只显示当前账户的事件：单账户时也要过滤——本次会话里删除过的账户会留下事件，
+  // 不过滤的话它们会混进剩下账户的时间线（2026-12-14）
   const scopedEvents = useMemo(() => {
-    if (!switcher || !activeAccount) return events
+    if (!activeAccount) return events
     return events.filter(({ event }) => {
       const accountId = syncEventAccountId(event)
       return !accountId || accountId === activeAccount.accountId
     })
-  }, [events, switcher, activeAccount?.accountId])
+  }, [events, activeAccount?.accountId])
 
   const folderIndex = useMemo(() => {
     const byId = new Map<string, string>()

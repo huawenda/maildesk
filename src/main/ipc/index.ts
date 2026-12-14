@@ -56,6 +56,7 @@ import {
 import { getSettings, setSettings } from "../db/settings"
 import { probeImap } from "../net/probe"
 import { discoverImap, takeDiscovery } from "../net/discovery"
+import { refreshTrayTooltip } from "../tray"
 import {
   cancelAttachmentDownload,
   clearAttachmentDownloads,
@@ -72,6 +73,7 @@ import {
   scanFolders,
   startAccountSync,
   stopAccountSync,
+  stopAccountSyncAndWait,
   reconnectAccount,
   syncNow,
   cacheAttachment,
@@ -211,11 +213,20 @@ export function registerIpc(): void {
 
   ipcMain.handle(CH.accountsRemove, async (_event, raw: unknown) => {
     const id = parse(idSchema, raw)
-    stopAccountSync(id)
+    // 先停同步并等当前队列/回溯收尾，避免删库后引擎还在写（只留外键报错日志）
+    await stopAccountSyncAndWait(id)
     // 账户删除靠外键级联清库，不会经过引擎的删除路径：先记下 id，删完再清附件缓存
     const cached = messageIdsInAccount(id)
-    await removeAccount(id)
+    try {
+      await removeAccount(id)
+    } catch (error) {
+      // 删除失败（例如本地账户不允许删）：账户还在，把同步恢复回来，别留下「僵尸账户」
+      startAccountSync(id)
+      throw error
+    }
     dropMessageCaches(cached)
+    // 删除后没有新的 sync 事件，托盘未读数要靠这里立刻刷新
+    refreshTrayTooltip()
   })
 
   ipcMain.handle(CH.foldersList, (_event, raw: unknown) => listFolders(parse(idSchema.optional(), raw)))

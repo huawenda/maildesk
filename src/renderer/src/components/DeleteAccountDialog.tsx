@@ -34,7 +34,8 @@ export function DeleteAccountDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>删除账户</AlertDialogTitle>
           <AlertDialogDescription className="leading-relaxed">
-            将删除「{email ?? ""}」在本机的全部邮件、附件缓存与登录凭据；服务器上的邮件不会被删除。此操作不可恢复。
+            将删除「{email ?? ""}」在本机的邮件、附件缓存与登录凭据；服务器上的邮件不会被删除，
+            MailDesk 本地归档里的副本会保留。此操作不可恢复。
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

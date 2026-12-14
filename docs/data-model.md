@@ -31,6 +31,7 @@
 | `message_carry` | UIDVALIDITY 重建的临时状态（迁移 v19） | 按 `(folder_id, rfc_message_id)` 唯一；存正文/已读/星标，认领后删除，30 天兜底清理 |
 | `attachment_carry` | 重建期间的附件元数据（迁移 v19） | 主键 `id` 与 `attachment` 一致；`old_message_id` 级联到 `message_carry` |
 | `pending_move` | 无 UIDPLUS 的移动保护（迁移 v20） | 主键 `message_id`，级联删除；记录源/目标文件夹与 RFC Message-ID，对账认领/回滚后删除 |
+| `first_sync` | 首次同步的阶段进度（迁移 v22） | 主键 `account_id`，级联删除；`phase` / `folders_total` / `folders_done` / `messages_fetched` / `scope_days` / `completed_at` / `error`；ready 后保留作历史 |
 
 `message.raw_path` 是早期 `.eml` 落盘的预留列，当前没有读写方；保留是为了避免为删列重建表，
 新代码不要依赖它。
@@ -101,9 +102,13 @@
 
 ## 7. 删除与级联
 
-- `account` 删除依赖外键级联清 `folder` / `message` / `attachment` / `credential`；
-  `message` 的 `AFTER DELETE` 触发器会同步清 FTS。库外的附件缓存不归外键管，
-  IPC 层删除账户时另外调 `dropMessageCaches()`。
+- `account` 删除（`removeAccount`，单独在 `db/account-remove.ts`，不 import electron 以便单测）：
+  只允许 `kind = 'imap'`；**先按 800 封一批显式删 `message` 并让出事件循环**（大账户一次级联 +
+  FTS 触发器会把主进程卡住），再删 `folder`（级联 pending_flag / carry）与 `account`
+  （级联 credential / first_sync）；`message` 的 `AFTER DELETE` 触发器同步清 FTS。
+  没有外键的残留由它一并清：`sync_pass`、`setting` 的 `archive:<accountId>` 与
+  `folderCountModes` 里属于该账户的文件夹。库外的附件缓存由 IPC 层删完后 `dropMessageCaches()`。
+  **`maildesk-local` 本地账户不允许删**（归档副本不在服务器上）。
 - `folder` 删除走 `deleteFolder`：**先显式 `DELETE FROM message`，再删 folder**，
   保证每封邮件都触发 FTS 清理；不要改成只靠外键级联。
 - `deleteMessages` 只删 `message`，附件行由外键级联清掉；附件**磁盘缓存**不归数据库管，
@@ -138,3 +143,5 @@
 | — | 2026-11-29 | 无 schema 变更：`listMessages` / `searchMessages` 改用 `SUMMARY_COLUMNS` 只取摘要列，不再 `SELECT *` 读整段 `body_html`（切文件夹提速） |
 | — | 2026-12-04 | 无 schema 变更：`folderUsage`（邮箱管理）体积口径改为「邮件本体 + 附件」——`LEFT JOIN` 聚合每封邮件的 `attachment.size`（`size IS NOT NULL`）后与本体字节相加；本体口径不变（有缓存正文取 `body_html` / `body_text` 的 UTF-8 字节，无缓存按 `RFC822.SIZE − 附件` 估算） |
 | v21 | 账户级历史回溯边界：`account.sync_days INTEGER`（`NULL` = 全部）。添加账户向导第三步写入，只限制 backfill 继续往前翻的边界，收件箱首屏与增量同步不受影响；不回删已下载邮件。 |
+| v22 | 首次同步阶段进度：新表 `first_sync`（`account_id` 主键、`phase`、`folders_total/done`、`messages_fetched`、`scope_days`、`started_at/updated_at/completed_at`、`error`）。账户创建时写一行 `connecting`，每完成一个阶段推进；中途退出/断网后 `engine.start()` 从该行续跑。`ready` 后保留作历史，普通增量不再读；账户删除级联清理。 |
+| — | 2026-12-14 | 无 schema 变更：账户删除改为分批删邮件（每批 800 + 让出事件循环）、只允许删 `kind='imap'`、一并清理 `sync_pass` / `archive:<id>` / `folderCountModes` 残留；逻辑拆到 `db/account-remove.ts` 以便单测 |

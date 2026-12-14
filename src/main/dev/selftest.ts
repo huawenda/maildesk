@@ -429,7 +429,7 @@ export async function runSelfTest(): Promise<void> {
     setSettings({ density: "compact", sidebarCollapsed: true })
     report.settings = getSettings()
 
-    removeAccount(created.id)
+    await removeAccount(created.id)
     report.afterRemove = listAccounts().length
 
     // 可选：用真实邮箱验证 IMAP 登录（凭据只从环境变量读，不落库、不进日志）

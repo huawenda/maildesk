@@ -199,6 +199,8 @@ interface MessageListProps {
   syncing?: boolean
   /** 同步状态文案（SyncStatusLabel 节点，自己走时） */
   syncHint?: ReactNode
+  /** 列表顶部的常驻卡片（首次同步进度），随列表一起滚动区外展示 */
+  banner?: ReactNode
   loading: boolean
   /** 列表宽度（px），由标题栏下方的分隔线拖拽控制，范围 320–520 */
   width: number
@@ -246,6 +248,7 @@ export function MessageList({
   noAccounts = false,
   syncing = false,
   syncHint,
+  banner,
   highlightQuery,
   highlightScope,
   loading,
@@ -745,6 +748,7 @@ export function MessageList({
       {/* 标准视图：列表顶部留 6px，避免第一个组头贴住上方横线（2026-11-27）。
           必须紧挨滚动容器、排在多选条与搜索条之后：否则多选条弹出时组头会直接贴住它的下边框
           （2026-12-07 用户反馈「工具条与组头挤压」）。放在滚动容器外面，不动虚拟滚动的坐标系与吸顶锚点。 */}
+      {banner ? <div className="shrink-0 px-2 pt-2">{banner}</div> : null}
       {compact ? null : <div className="h-1.5 shrink-0" aria-hidden />}
 
       <div

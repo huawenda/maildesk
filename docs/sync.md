@@ -84,6 +84,11 @@ Manager (单例)
 用户勾掉的文件夹不会被随后的 `refreshFolders()` 重新打开（`upsertFolder` 不覆盖 `enabled`）。
 没有先发现（旧调用方/测试）时退回原逻辑：首次刷新按「系统文件夹默认启用」建树。
 
+**删除账户**（`accounts:remove`）：`stopAccountSyncAndWait()` 先把引擎移出表并
+`stopAndDrain()`（等当前同步队列与后台回溯收尾，最多 5s），再删库；删除失败会把同步恢复回来，
+避免出现「账户还在但引擎已没了」的僵尸状态。删除完成后强制刷新托盘未读数（之后不会再有
+该账户的 sync 事件）。渲染层负责关掉该账户的邮件页签、清搜索与列表缓存。
+
 `accounts:update` 只有连接参数（email/host/port/security/username/password）变化才
 `stopAccountSync` + `startAccountSync`；只改显示名不重连。
 
@@ -110,6 +115,9 @@ Manager (单例)
 
 ## 5. 首轮 bootstrap（`engine.bootstrap`）
 
+入口先看 `first_sync`（迁移 v22）：账户创建时写一行 `connecting`，未 ready 时走
+`firstSyncFlow()`（见 5.1）；没有记录（旧账户）或已 ready 走下面的普通流程。
+
 全部串行、`await`：
 
 1. `ensureConnected()`
@@ -130,6 +138,27 @@ Manager (单例)
 5. `lastSyncAt = Date.now()` → `setState("idling")`。
 6. `startPolling()`（60s）、`startReconcileTimer()`（3min）、`startHealthWatch()`（30s）只注册定时器，不立即执行。
 7. `finally`：`startBackfill()` 启动后台维护链（见第 8 节）。
+
+### 5.1 首次同步（`firstSyncFlow`，`first_sync`）
+
+阶段持久化：`connecting → discovering → inbox → folders → backfill → ready`。
+
+1. `connecting`：`ensureConnected()`，成功后进入 `discovering`。
+2. `discovering`：`refreshFolders()`（会发 `folders` 事件，侧栏立刻建树），并用本次
+   STATUS 给每个文件夹 `saveFolderServerSnapshot()` 种入对账基线，`reconcileRounds = 1`。
+   这修掉了「首轮同步后 3 分钟又全量枚举一遍」的浪费。
+3. `inbox`：**只同步收件箱首屏**（`syncLimit`），内联下载正文；完成后阶段推进。
+4. `folders`：其余启用文件夹按侧栏顺序逐箱，**只取头部，正文 seed 给后台正文链**
+   （`firstSyncActive` 期间只有收件箱内联正文）。续跑时跳过已经有 `uidValidity` 的箱子。
+5. `backfill`：先正常收尾（IDLE、`idling`、定时器），再**后台**启动回溯；回溯跑完
+   （到底或到 `sync_days` 边界）才写 `ready` + `completed_at` 并 `first-sync {done:true}`。
+   不 await 回溯，避免大邮箱把「立即同步」和已读推送堵在队列后面。
+6. 任何阶段失败：保留当前 `phase` 与已完成的箱子，`error` 记原因；重连/重启后从该阶段续跑。
+   `ready` 之后 `start()` 走普通 bootstrap，`first_sync` 只留作历史。
+
+- `foldersTotal` = 本次启用的文件夹数；`foldersDone` = 已建立游标（`uidValidity != null`）
+  的启用文件夹数，续跑时按库重算，不会重复累计。
+- `messagesFetched` 累计首轮头部落库封数（`addFirstSyncMessages` 跨进程累加）。
 
 失败处理：外层 try/catch → `recover("bootstrap", error)`：
 - 连接**可用** → 状态置 `error`，保留连接并启动轮询/对账/健康检查，下一轮自愈；
@@ -529,12 +558,14 @@ facts（持久化） + server（本次 SELECT） + caps（连接能力）
 | `messages` | `folderId, added, bodiesDone?` | 新邮件落库 / 正文写完 | `folderTick`；`added > 0 \|\| bodiesDone` 时 `refreshTick` |
 | `reconcile` | `added, removed, moved, flags, folders?` | 对账有差异 | 计数 + 任一字段 > 0 时重拉列表/文件夹/未读 |
 | `folders` | `accountId, added, removed` | 文件夹树刷新有增删 | `folderTick`（空邮箱首轮也要立刻建树） |
+| `first-sync` | `accountId, phase, foldersTotal, foldersDone, messagesFetched, folder?, done?, error?` | 首次同步阶段推进 | 列表顶部卡片；`done` 时收起 |
 | `recipients` | `updated` | 姓名修正 | 重拉列表 |
 | `backfill` | `accountId, folderId, folder, done, total, finished` | 每批回溯 | 「补全历史 N / M」 |
 
 - `messages.added === 0` 是「本地变更回执」或「正文写完」：前者界面已更新，后者带 `bodiesDone`。
 - 托盘只在 `messages.added > 0` 且窗口不在前台时弹 Toast。
-- `SyncStatus` 字段：`state/accountId/folder/lastSyncAt/error/startedAt/progress/bodies`；
+- `SyncStatus` 字段：`state/accountId/folder/lastSyncAt/error/startedAt/progress/bodies/firstSync`；
+  `firstSync` 只在首次同步未 ready 时有值（来自 `first_sync` 的内存缓存），完成后为 null；
   `folder` 只在 `selecting`/`fetching`/`error` 时表示当前文件夹，`idling` 与 `disconnected` 时清空
   （避免出现「已同步（某个文件夹）」这种误导性状态）；
   多账户时 `manager.syncStatus()` 按 `error > fetching > selecting > connecting > idling > disconnected`
@@ -739,3 +770,5 @@ FTS5 的触发器挂在 `message` 的 INSERT/DELETE/UPDATE 上；删文件夹必
 | 2026-12-13 | `sync:overview` 增加 `eventLoop`（`monitorEventLoopDelay`，10ms 分辨率、5 分钟滚动窗口的 p50/p95/p99/max/samples）：只读指标，供同步状态页底栏与 P4 进程拆分判断；采样在 `app.whenReady` 里启动，定时器 unref，不阻止退出 |
 | 2026-12-14 | 多账户反馈闭环（初次连接体验 F1）：`progress` 事件补 `accountId`（此前只有 `backfill/bodies/messages` 有，进度会串账户）；新增 `folders` 事件，`refreshFolders()` 返回 `{added, removed}` 并在有增删时发事件，空邮箱首轮也能立刻建树；`sync:status` 接受可选 `accountId`，按账户返回状态；渲染层 `use-sync-feed` 改为按账户分桶（`AccountSyncFeed`）并只投影当前账户，新增账户后自动切过去；时间线合并同一账户连续的 `selecting`、`state` 去重按账户比较 |
 | 2026-12-14 | 添加账户向导（初次连接体验 F2）：新增 `accounts:discover`（登录 + LIST/STATUS，不 SELECT/FETCH、不落库，结果内存缓存 10 分钟）；`accounts:create` 接受 `enabledPaths` / `syncDays`，用 `seedDiscoveredFolders()` 预置 folder 行（侧栏首连前建树、勾选不被刷新覆盖）；`account.sync_days`（v21）给 backfill 设时间边界，超出范围的批次不再入库并结束该箱 |
+| 2026-12-14 | 首次同步状态机（初次连接体验 F3）：迁移 v22 新表 `first_sync`；`bootstrap()` 按该行门控，`firstSyncFlow()` 分 `connecting → discovering → inbox → folders → backfill → ready`，收件箱优先、其余文件夹只取头部（`firstSyncActive` 时只有收件箱内联正文）、发现阶段种入 STATUS 快照（不再首轮后 3 分钟重复深度枚举）、回溯在后台跑完后才 ready；阶段失败保留进度并从该阶段续跑；`syncFolderOnce()` 返回本轮新增数供 `messages_fetched` 累计；新增 `first-sync` 事件、`SyncStatus.firstSync` 与 `AccountSyncSnapshot.firstSync` |
+| 2026-12-14 | 账户删除链路加固：`engine.stopAndDrain()` + `stopAccountSyncAndWait()` 在删库前等队列/回溯收尾（最多 5s），删除失败恢复同步；删除后 `refreshTrayTooltip()` 立刻刷新未读数；渲染层关掉该账户的邮件页签、清搜索/列表缓存；同步状态页事件始终按当前账户过滤（单账户也不显示已删账户的残留事件） |

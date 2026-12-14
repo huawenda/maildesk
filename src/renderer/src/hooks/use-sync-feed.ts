@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import type { SyncEvent, SyncState } from "@shared/types"
+import type { FirstSyncPhase, FirstSyncSnapshot, SyncEvent, SyncState } from "@shared/types"
 import { clearSyncLog, pushSyncLog } from "@/lib/sync-log"
 import { syncEventAccountId } from "@/lib/sync-events"
 import { mail } from "@/lib/ipc"
@@ -15,6 +15,29 @@ export interface SyncFeedHandlers {
   onGuard?: (event: Extract<SyncEvent, { type: "guard" }>) => void
 }
 
+/** 首次同步卡片用的轻量进度（事件与快照统一成这一份形状）。 */
+export interface FirstSyncProgress {
+  phase: FirstSyncPhase
+  foldersTotal: number
+  foldersDone: number
+  messagesFetched: number
+  /** 当前正在同步的文件夹 path */
+  folder?: string
+  done?: boolean
+  error?: string
+}
+
+function firstProgressOf(snapshot: FirstSyncSnapshot | null | undefined): FirstSyncProgress | null {
+  if (!snapshot || snapshot.phase === "ready") return null
+  return {
+    phase: snapshot.phase,
+    foldersTotal: snapshot.foldersTotal,
+    foldersDone: snapshot.foldersDone,
+    messagesFetched: snapshot.messagesFetched,
+    ...(snapshot.error ? { error: snapshot.error } : {})
+  }
+}
+
 /**
  * 单个账户的同步展示状态。多账户各自一份，界面只投影当前账户，
  * 避免第二个账户的进度/错误覆盖第一个（2026-12-14）。
@@ -27,6 +50,8 @@ export interface AccountSyncFeed {
   progress: { folder: string; fetched: number; total: number } | null
   bodies: { done: number; total: number } | null
   backfill: { done: number; total: number } | null
+  /** 首次同步进度；ready / 没有记录时为空 */
+  firstSync: FirstSyncProgress | null
 }
 
 export const EMPTY_SYNC_FEED: AccountSyncFeed = {
@@ -34,7 +59,8 @@ export const EMPTY_SYNC_FEED: AccountSyncFeed = {
   startedAt: null,
   progress: null,
   bodies: null,
-  backfill: null
+  backfill: null,
+  firstSync: null
 }
 
 function sameProgress<T extends object>(a: T | null, b: T | null): boolean {
@@ -42,6 +68,20 @@ function sameProgress<T extends object>(a: T | null, b: T | null): boolean {
   if (!a || !b) return false
   const keys = Object.keys(a) as (keyof T)[]
   return keys.length === Object.keys(b).length && keys.every((key) => a[key] === b[key])
+}
+
+function sameFirstSync(a: FirstSyncProgress | null, b: FirstSyncProgress | null): boolean {
+  if (a === b) return true
+  if (!a || !b) return false
+  return (
+    a.phase === b.phase &&
+    a.foldersTotal === b.foldersTotal &&
+    a.foldersDone === b.foldersDone &&
+    a.messagesFetched === b.messagesFetched &&
+    a.folder === b.folder &&
+    a.done === b.done &&
+    a.error === b.error
+  )
 }
 
 function sameFeed(a: AccountSyncFeed, b: AccountSyncFeed): boolean {
@@ -52,7 +92,8 @@ function sameFeed(a: AccountSyncFeed, b: AccountSyncFeed): boolean {
     a.startedAt === b.startedAt &&
     sameProgress(a.progress, b.progress) &&
     sameProgress(a.bodies, b.bodies) &&
-    sameProgress(a.backfill, b.backfill)
+    sameProgress(a.backfill, b.backfill) &&
+    sameFirstSync(a.firstSync, b.firstSync)
   )
 }
 
@@ -105,7 +146,24 @@ export function useSyncFeed({
             startedAt: status.startedAt ?? null,
             progress: status.progress ?? null,
             bodies: status.bodies ?? null,
+            firstSync: firstProgressOf(status.firstSync),
             ...(status.lastSyncAt ? { lastSyncAt: status.lastSyncAt } : {})
+          })
+        }
+      } else if (event.type === "first-sync") {
+        if (accountId) {
+          apply(accountId, {
+            firstSync:
+              event.phase === "ready" || event.done
+                ? null
+                : {
+                    phase: event.phase,
+                    foldersTotal: event.foldersTotal,
+                    foldersDone: event.foldersDone,
+                    messagesFetched: event.messagesFetched,
+                    ...(event.folder ? { folder: event.folder } : {}),
+                    ...(event.error ? { error: event.error } : {})
+                  }
           })
         }
       } else if (event.type === "progress") {
@@ -175,6 +233,7 @@ export function useSyncFeed({
           startedAt: snapshot.startedAt ?? null,
           progress: snapshot.progress ?? null,
           bodies: snapshot.bodies ?? null,
+          firstSync: firstProgressOf(snapshot.firstSync),
           ...(snapshot.lastSyncAt ? { lastSyncAt: snapshot.lastSyncAt } : {})
         })
       })

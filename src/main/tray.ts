@@ -43,6 +43,11 @@ function refreshTooltip(): void {
   if (tray && !tray.isDestroyed()) tray.setToolTip(unreadLabel())
 }
 
+/** 本地数据变化（删除账户等）后强制刷新未读数：下一次 sync 事件可能要等很久。 */
+export function refreshTrayTooltip(): void {
+  refreshTooltip()
+}
+
 function notifyNewMail(folderId: string, force = false): void {
   const win = BrowserWindow.getAllWindows()[0]
   // 窗口在前台时不打扰：用户自己就能看见列表刷新

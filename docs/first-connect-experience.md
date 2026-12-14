@@ -1,6 +1,6 @@
 # 初次连接账户体验改造
 
-> 状态：F1、F2 已实施（2026-12-14），F3–F4 待做
+> 状态：F1–F3 已实施（2026-12-14），F4 待做
 > 日期：2026-12-14
 > 适用范围：Electron 分支（`main`）
 > 相关文档：[PRD](PRD.md) · [同步引擎改造](sync-engine-rework.md) · [同步实现](sync.md) · [数据模型](data-model.md)
@@ -311,7 +311,7 @@ type AccountFeed = {
 ## 9. 数据模型（迁移 v21）
 
 > 实施说明（2026-12-14）：F2 先占用了 v21 给 `account.sync_days`（回溯边界属于账户属性）；
-> 下表 `first_sync` 顺延到 F3 的 v22，字段设计不变。
+> 下表 `first_sync` 已按计划在 F3 落到 v22，字段设计不变。
 
 ```sql
 CREATE TABLE first_sync (
@@ -429,7 +429,7 @@ CREATE TABLE first_sync (
 | --- | --- | --- |
 | **F1 反馈闭环（1–2 天）** | ✅ 已实施：`use-sync-feed` 按账户分桶并只投影当前账户；`sync:status` 支持按账户取；`progress` 事件补 `accountId`；`refreshFolders()` 有增删时发 `folders` 事件；新增账户自动切换并提示；时间线合并同一账户连续的 `selecting`。单测 `lib/sync-log.test.ts` | 多账户不串台；空邮箱能看到文件夹 |
 | **F2 向导与发现（3–5 天）** | ✅ 已实施：`accounts:discover`（登录 + LIST/STATUS，不落库，结果缓存 10 分钟）；三步向导（凭据 → 文件夹 → 范围）；`enabledPaths` / `syncDays` 创建参数；发现清单直接落库（侧栏首连前建树）；迁移 v21 `account.sync_days`，backfill 按边界停止 | 保存前能看到文件夹与数量；自建文件夹可勾选 |
-| **F3 首次同步状态机（3–5 天）** | 迁移 v21 `first_sync`；bootstrap 拆分；收件箱优先；其他文件夹不内联正文；快照种入；`first-sync` 事件与卡片 | 阶段进度准确；退出可续跑；无重复深度扫描 |
+| **F3 首次同步状态机（3–5 天）** | ✅ 已实施：迁移 v22 `first_sync`；`bootstrap` 按行门控，`firstSyncFlow` 分 6 阶段；收件箱优先且只有它内联正文；其余文件夹只取头部；发现阶段种入 STATUS 快照；回溯在后台跑完后 ready；`first-sync` 事件 + 列表顶部卡片；失败保留阶段可续跑 | 阶段进度准确；退出可续跑；无重复深度扫描 |
 | **F4 打磨（2–3 天）** | 暂停/恢复；完成 Toast 与总结；错误态与修改账户；同步页阶段徽标；事件/文案打磨 | 验收标准全过 |
 
 ---
@@ -459,3 +459,4 @@ CREATE TABLE first_sync (
 | 2026-12-14 | 初稿：现状问题、成熟产品调研、首次同步状态机、数据/事件契约、向导与可视化规范、实施阶段与验收标准 |
 | 2026-12-14 | F1 实施：按账户同步状态、新增账户自动切换、`folders` 事件、`selecting` 事件合并 |
 | 2026-12-14 | F2 实施：`accounts:discover`、三步向导、`enabledPaths` / `syncDays`、发现清单落库；v21 先加 `account.sync_days`，`first_sync` 顺延 v22 |
+| 2026-12-14 | F3 实施：v22 `first_sync` 状态机、收件箱优先/其余只取头部、STATUS 快照种入、回溯后台完成后 ready、失败续跑、`first-sync` 事件与列表顶部卡片 |

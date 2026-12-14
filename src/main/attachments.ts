@@ -120,9 +120,25 @@ export async function removeAttachmentCache(messageId: string, attachmentId: str
   )
 }
 
-/** 批量版本：调用方在删库前拿到 id 列表，删库后 fire-and-forget 清缓存。 */
+/** 批量版本：调用方在删库前拿到 id 列表，删库后 fire-and-forget 清缓存。
+ *  一次 readdir 求交集，再删命中的目录：删除整账户时可能是几万个 id，
+ *  逐个 rm 会让主进程派生几万个 fs 操作（2026-12-14）。 */
 export function dropMessageCaches(messageIds: Iterable<string>): void {
-  for (const id of messageIds) void dropMessageCache(id)
+  const wanted = new Set(messageIds)
+  if (wanted.size === 0) return
+  void (async () => {
+    let dirs: string[]
+    try {
+      dirs = await readdir(cacheRoot())
+    } catch {
+      return
+    }
+    await Promise.all(
+      dirs
+        .filter((dir) => wanted.has(dir))
+        .map((dir) => rm(join(cacheRoot(), dir), { recursive: true, force: true }).catch(() => undefined))
+    )
+  })()
 }
 
 interface CacheEntry {

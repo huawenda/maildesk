@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto"
 import { ipcError } from "@shared/errors"
 import type { Account, AccountInput } from "@shared/types"
 import { all, get, run } from "./index"
+import { initFirstSync } from "./first-sync"
 import { savePassword } from "../security/credentials"
 
 interface AccountRow {
@@ -57,6 +58,8 @@ export async function createAccount(input: AccountInput): Promise<Account> {
     input.syncDays ?? null
   )
   await savePassword(id, input.password)
+  // 首轮同步从这个阶段开始；ready 后普通增量不再读它
+  initFirstSync(id, input.syncDays ?? null)
   return getAccount(id) as Account
 }
 
@@ -90,6 +93,5 @@ export async function updateAccount(id: string, patch: Partial<AccountInput>): P
   return getAccount(id) as Account
 }
 
-export function removeAccount(id: string): void {
-  run("DELETE FROM account WHERE id = ?", id)
-}
+// 删除逻辑单独成文件：不 import electron，可在 vitest 里直接测
+export { removeAccount } from "./account-remove"

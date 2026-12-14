@@ -222,7 +222,15 @@ export class SyncEngine {
     workerClient: () => this.ensureWorkerClient(0),
     stopped: () => this.stopped,
     emitState: (event) => this.hooks.emitAttachmentState(event),
-    emitProgress: (progress) => this.hooks.emitAttachmentProgress(progress)
+    emitProgress: (progress) => this.hooks.emitAttachmentProgress(progress),
+    messageExists: (messageId) => {
+      try {
+        getMessageLocator(messageId)
+        return true
+      } catch {
+        return false
+      }
+    }
   })
   private state: SyncState = "disconnected"
   private folderPath?: string
@@ -296,6 +304,11 @@ export class SyncEngine {
   private backfillPromise: Promise<void> | null = null
   /** 进行中的归档轮次：手动与定时共用，重复调用返回同一个 Promise。 */
   private archivePromise: Promise<ArchiveRunOutcome> | null = null
+  /** 进行中的清空文件夹操作：同一文件夹重复调用复用；不同文件夹排队。 */
+  private emptyTask: { folderId: string; promise: Promise<{ deleted: number; failed: number; stopped?: boolean }> } | null = null
+  /** 用户在安全点停止归档 / 清空（不停止引擎，只结束当前轮）。 */
+  private archiveHalt = false
+  private emptyHalt = false
   private nextPollAt?: number
   private nextReconcileAt?: number
   private nextRetryAt?: number
@@ -408,6 +421,7 @@ export class SyncEngine {
       pendingFlags: this.pendingFlags.size,
       pendingMoves: countPendingMovesForAccount(this.account.id),
       archiving: this.archivePromise !== null,
+      emptying: this.emptyTask !== null,
       recentPasses: recentSyncPassSummaries(this.account.id),
       firstSync: this.firstSync,
       nextPollAt: this.nextPollAt,
@@ -658,12 +672,27 @@ export class SyncEngine {
     // 同一账户同一时刻只允许一轮归档：手动和定时重叠时复用同一个 Promise，
     // 不再往队列里塞第二轮（否则两轮候选会重叠，纯属浪费）。
     if (this.archivePromise) return this.archivePromise
+    this.archiveHalt = false
     const task = this.schedule(() => this.archivePass())
     this.archivePromise = task
     void task.finally(() => {
       if (this.archivePromise === task) this.archivePromise = null
     })
     return task
+  }
+
+  /** 归档安全点停止：当前一封结束就收尾；已经归档的保留。 */
+  stopArchiveNow(): boolean {
+    if (!this.archivePromise) return false
+    this.archiveHalt = true
+    return true
+  }
+
+  /** 清空安全点停止：当前一批结束就收尾；已删的保留。 */
+  stopEmptyNow(folderId?: string): boolean {
+    if (!this.emptyTask || (folderId && this.emptyTask.folderId !== folderId)) return false
+    this.emptyHalt = true
+    return true
   }
 
   /** 定时器用：规则关着就什么都不做，避免每一轮都去读库之后又空跑 */
@@ -703,6 +732,7 @@ export class SyncEngine {
             return cached !== null
           },
           deleteServerCopy: (folder, uid) => this.deleteServerCopy(folder, uid),
+          shouldStop: () => this.archiveHalt,
           // 归档行已搬到本地账户：源 UID 的待推送已读状态不再有意义
           onArchived: (_messageId, folderId, uid) => {
             this.pendingFlags.delete(folderId + ":" + String(uid))
@@ -730,7 +760,8 @@ export class SyncEngine {
           accountId: this.account.id,
           archived: outcome.archived,
           skipped: outcome.skipped,
-          failed: outcome.failed
+          failed: outcome.failed,
+          ...(outcome.halted ? { stopped: true } : {})
         })
         for (const folder of [...listFolders(this.account.id), ...listLocalFolders()]) {
           updateFolderCounts(folder.id, countFolder(folder.id))
@@ -2317,10 +2348,30 @@ export class SyncEngine {
     })
   }
 
-  /** 清空文件夹：服务端 EXPUNGE 整个 UID 空间，本地一并清库；失败不动本地。 */
-  /** 清空文件夹：服务器 EXPUNGE + 本地删行；按批推进并上报进度，部分失败只删确认消失的行。 */
-  emptyFolder(folderId: string): Promise<{ deleted: number; failed: number }> {
-    return this.schedule(async () => {
+  /** 清空文件夹：按批推进并上报进度；同一文件夹重复点击复用同一个 Promise。 */
+  emptyFolder(folderId: string): Promise<{ deleted: number; failed: number; stopped?: boolean }> {
+    if (this.emptyTask?.folderId === folderId) return this.emptyTask.promise
+    const promise = this.schedule(() => this.emptyPass(folderId))
+    const task = { folderId, promise }
+    this.emptyTask = task
+    void promise.finally(() => {
+      if (this.emptyTask === task) this.emptyTask = null
+    })
+    return promise
+  }
+
+  private async emptyPass(folderId: string): Promise<{ deleted: number; failed: number; stopped?: boolean }> {
+    this.emptyHalt = false
+    const passId = startSyncPass({
+      accountId: this.account.id,
+      folderId: "",
+      kind: "empty",
+      mode: "full"
+    })
+    let passResult: { deleted: number; failed: number; stopped?: boolean } | null = null
+    let passError: string | undefined
+    try {
+      const result = await (async () => {
       const folder = getFolder(folderId)
       if (!folder) throw ipcError("not-found", "folder")
       await this.ensureConnected()
@@ -2346,8 +2397,10 @@ export class SyncEngine {
           deleted: 0,
           failed: 0
         })
-        for (let offset = 0; offset < uids.length; offset += EMPTY_BATCH) {
+        let offset = 0
+        for (; offset < uids.length; offset += EMPTY_BATCH) {
           if (this.stopped) break
+          if (this.emptyHalt) break
           const chunk = uids.slice(offset, offset + EMPTY_BATCH)
           await this.withoutServerEvents(async () => {
             // imapflow 的 messageDelete 失败返回 false 不抛异常
@@ -2375,6 +2428,10 @@ export class SyncEngine {
             failed: left.size
           })
         }
+        if (this.emptyHalt) {
+          // 还没处理的 UID 仍然留在服务器上，算进剩余，本地行保留
+          for (let index = offset; index < uids.length; index += 1) left.add(uids[index])
+        }
         remaining = [...left]
         if (remaining.length === 0) {
           const uidNext = Math.max(Number(mailbox.uidNext), folder.uidNext ?? 0)
@@ -2385,6 +2442,7 @@ export class SyncEngine {
           })
         }
       } catch (error) {
+        setFolderLastError(folder.id, `清空失败：${error instanceof Error ? error.message : String(error)}`)
         logger.error("[sync] empty folder failed", folder.path, String(error))
         // 失败时尽量再核一次服务器；核不出来就不动本地，避免误删
         try {
@@ -2402,6 +2460,7 @@ export class SyncEngine {
         remaining.length > 0
           ? locators.filter((item) => item.uid < 1 || !remainingSet.has(item.uid)).map((item) => item.id)
           : ids
+      dropMessageCaches(targetIds)
       // 本地删行分批，批间让出事件循环（每行都触发 FTS 删除触发器）
       let done = 0
       this.hooks.emitEmptyProgress({
@@ -2413,6 +2472,7 @@ export class SyncEngine {
         failed: remaining.length
       })
       for (let offset = 0; offset < targetIds.length; offset += 800) {
+        if (this.emptyHalt) break
         const slice = targetIds.slice(offset, offset + 800)
         deleteMessageRows(slice)
         done += slice.length
@@ -2434,8 +2494,12 @@ export class SyncEngine {
             .filter((item) => item.uid >= 1 && !remainingSet.has(item.uid))
             .map((item) => item.uid)
         )
-        logger.error("[sync] empty folder left", remaining.length, "on server", folder.path)
+        if (!this.emptyHalt) {
+          setFolderLastError(folder.id, `清空未完成：服务器上仍有 ${remaining.length} 封`)
+          logger.error("[sync] empty folder left", remaining.length, "on server", folder.path)
+        }
       } else {
+        clearFolderSyncError(folder.id)
         clearFolderCarry(folder.id)
         this.forgetPendingFlags(folder.id)
         resetBackfillUid(folder.id)
@@ -2448,7 +2512,16 @@ export class SyncEngine {
       updateFolderCounts(folder.id, countFolder(folder.id))
       this.hooks.emit({ type: "messages", accountId: this.account.id, folderId: folder.id, added: 0 })
       return result
-    })
+
+      })()
+      passResult = result
+      return this.emptyHalt ? { ...result, stopped: true } : result
+    } catch (error) {
+      passError = error instanceof Error ? error.message : String(error)
+      throw error
+    } finally {
+      finishSyncPass(passId, passResult ?? { reason: "empty" }, passError)
+    }
   }
 
   /** 逐封 UID 拉取（清空文件夹的复查用）。 */

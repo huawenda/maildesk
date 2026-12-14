@@ -7,6 +7,7 @@ import { logger } from "../log"
  */
 import type { ImapFlow } from "imapflow"
 import { PassThrough } from "node:stream"
+import { rm } from "node:fs/promises"
 import type { Attachment, AttachmentProgress, AttachmentStateEvent } from "@shared/types"
 import { getAttachment, getMessageAttachments, getMessageLocator } from "../db/messages"
 import { getFolder } from "../db/folders"
@@ -59,6 +60,8 @@ export interface AttachmentDownloadContext {
   emitState(event: AttachmentStateEvent): void
   /** 预取进度（带 source: "prefetch"），复用 attachments:progress 通道。 */
   emitProgress(progress: AttachmentProgress): void
+  /** 消息行是否还在：清空/删除账户期间下载可能刚好完成，不能再把缓存写回来。 */
+  messageExists(messageId: string): boolean
 }
 
 export class AttachmentDownloader {
@@ -159,6 +162,11 @@ export class AttachmentDownloader {
     const target = attachmentCachePath(messageId, attachmentId, name)
     if (await cachedFile(target)) {
       await touchCacheFile(target)
+      // 下载期间邮件可能已被清空/删除：落盘完成后再核一次，避免把缓存目录重新建回来
+      if (!this.ctx.messageExists(messageId)) {
+        await rm(target, { force: true }).catch(() => undefined)
+        return null
+      }
       setAttachmentCached(attachmentId, Date.now())
       this.ctx.emitState({ attachmentId, messageId, status: "cached", source, path: target })
       const size = Number(attachment.size ?? 0)
@@ -367,6 +375,11 @@ export class AttachmentDownloader {
         clearInterval(watchdog)
         // 正常结束时也要解绑：source 已经 end，destroy 不会影响已完成的 output
         download.content?.unpipe(output)
+      }
+      // 下载期间邮件可能已被清空/删除：落盘完成后再核一次，避免把缓存目录重新建回来
+      if (!this.ctx.messageExists(messageId)) {
+        await rm(target, { force: true }).catch(() => undefined)
+        return null
       }
       setAttachmentCached(attachmentId, Date.now())
       this.ctx.emitState({ attachmentId, messageId, status: "cached", source, path: target })

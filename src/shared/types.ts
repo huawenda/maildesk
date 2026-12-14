@@ -431,6 +431,8 @@ export interface AccountSyncSnapshot {
   pendingMoves: number
   /** 正在跑「立即归档 / 自动归档」 */
   archiving: boolean
+  /** 正在清空文件夹 */
+  emptying: boolean
   /** 最近几轮扫描（持久化，重启后仍在；新的在前） */
   recentPasses: SyncPassSummary[]
   /** 首次同步进度；没跑过或已清空为 null */
@@ -494,7 +496,7 @@ export type SyncEvent =
       known: number
       missing: number
     }
-  | { type: "archive"; accountId?: string; archived: number; skipped: number; failed: number }
+  | { type: "archive"; accountId?: string; archived: number; skipped: number; failed: number; stopped?: boolean }
   /** 历史邮件的收件人/抄送姓名按原始头修正过（界面据此重拉列表，不弹新邮件提示）。 */
   | { type: "recipients"; accountId?: string; updated: number }
   /** 服务器文件夹树刷新后有增删：空邮箱/首次连接也要立刻让侧栏重拉清单。 */
@@ -536,6 +538,8 @@ export interface ArchiveResult {
   archived: number
   skipped: number
   failed: number
+  /** 用户在安全点停止了本轮（不是失败） */
+  stopped?: boolean
 }
 
 /** 「清空文件夹」进行中的进度（主进程按批推送）。 */
@@ -611,7 +615,9 @@ export interface MailApi {
     /** 清空文件夹：把其中的邮件全部移到「已删除」（可恢复） */
     trashAll(folderId: string): Promise<{ moved: number; failed: number }>
     /** 清空文件夹（服务器与本地永久删除；邮箱管理页用） */
-    empty(folderId: string): Promise<{ deleted: number; failed: number }>
+    empty(folderId: string): Promise<{ deleted: number; failed: number; stopped?: boolean }>
+    /** 安全点停止清空：当前一批结束后收尾 */
+    stopEmpty(folderId: string): Promise<boolean>
     /** 清空 MailDesk 本地文件夹（只动本地库与附件缓存） */
     emptyLocal(folderId: string): Promise<{ deleted: number; failed: number }>
     /** 邮箱管理：按文件夹统计本地邮件数与正文体积（不含附件） */
@@ -633,6 +639,8 @@ export interface MailApi {
     preview(accountId: string, rule: ArchiveRuleInput): Promise<ArchivePreview>
     /** 手动跑一轮：先缓存正文与附件，再删服务器副本 */
     run(accountId: string): Promise<ArchiveResult>
+    /** 安全点停止：当前一封处理完后收尾 */
+    stop(accountId: string): Promise<boolean>
     /** 归档进度（按封推送）；返回取消订阅函数 */
     onProgress(cb: (progress: ArchiveProgress) => void): () => void
   }

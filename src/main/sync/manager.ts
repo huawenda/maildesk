@@ -647,10 +647,26 @@ export async function emptyLocalFolder(folderId: string): Promise<{ deleted: num
   const ids = messageIdsInFolder(folderId)
   dropMessageCaches(ids)
   let deleted = 0
+  broadcastFolderEmptyProgress({
+    folderId,
+    phase: "local",
+    done: 0,
+    total: ids.length,
+    deleted: 0,
+    failed: 0
+  })
   for (;;) {
     const rows = deleteMessagesInFolderChunk(folderId)
     if (rows === 0) break
     deleted += rows
+    broadcastFolderEmptyProgress({
+      folderId,
+      phase: "local",
+      done: deleted,
+      total: ids.length,
+      deleted,
+      failed: 0
+    })
     await new Promise<void>((resolve) => setImmediate(resolve))
   }
   updateFolderCounts(folderId, countFolder(folderId))
@@ -673,12 +689,30 @@ export function archivePreviewForAccount(
   return queryArchivePreview(accountId, rule.months, rule.scope)
 }
 
+/** 归档安全点停止（当前一封结束就收尾）。 */
+export function stopArchiveNow(accountId: string): boolean {
+  return engines.get(accountId)?.stopArchiveNow() ?? false
+}
+
+/** 清空文件夹安全点停止（当前一批结束就收尾）。 */
+export function stopEmptyFolder(folderId: string): boolean {
+  const folder = getFolder(folderId)
+  if (!folder) return false
+  return engines.get(folder.accountId)?.stopEmptyNow(folderId) ?? false
+}
+
 /** 手动「立即归档」：引擎负责排队、缓存正文与附件、删服务器副本 */
 export async function runArchiveNow(accountId: string): Promise<ArchiveResult> {
   const engine = engines.get(accountId)
   if (!engine) throw ipcError("network", "账户未连接")
   const outcome = await engine.archiveNow()
-  return { at: outcome.at, archived: outcome.archived, skipped: outcome.skipped, failed: outcome.failed }
+  return {
+    at: outcome.at,
+    archived: outcome.archived,
+    skipped: outcome.skipped,
+    failed: outcome.failed,
+    stopped: outcome.halted
+  }
 }
 
 /** 复制邮件的目标文件夹决定账户；跨账户的服务器→服务器复制不支持。 */

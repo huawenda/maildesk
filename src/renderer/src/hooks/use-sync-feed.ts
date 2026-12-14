@@ -16,7 +16,7 @@ export interface SyncFeedHandlers {
   /** 首次同步完成：Toast 总结（文件夹数 / 封数 / 用时）。 */
   onFirstSyncDone?: (summary: { folders: number; messages: number; durationMs?: number }) => void
   /** 一轮归档结束：即使对话框已关闭也要有完成反馈。 */
-  onArchiveDone?: (summary: { archived: number; skipped: number; failed: number }) => void
+  onArchiveDone?: (summary: { archived: number; skipped: number; failed: number; stopped?: boolean }) => void
 }
 
 /** 首次同步卡片用的轻量进度（事件与快照统一成这一份形状）。 */
@@ -218,7 +218,8 @@ export function useSyncFeed({
         handlersRef.current.onArchiveDone?.({
           archived: event.archived,
           skipped: event.skipped,
-          failed: event.failed
+          failed: event.failed,
+          ...(event.stopped ? { stopped: true } : {})
         })
       } else if (event.type === "recipients") {
         // 收件人姓名被原始头修正：列表项里的 to/cc 是旧的，重拉一次即可

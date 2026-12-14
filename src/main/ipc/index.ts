@@ -67,6 +67,7 @@ import {
   markFolderRead,
   emptyFolder,
   emptyLocalFolder,
+  stopEmptyFolder,
   trashAllFolder,
   moveMessages,
   copyMessages,
@@ -86,7 +87,8 @@ import {
   archiveRule,
   saveArchiveRuleForAccount,
   archivePreviewForAccount,
-  runArchiveNow
+  runArchiveNow,
+  stopArchiveNow
 } from "../sync/manager"
 import { logger } from "../log"
 
@@ -258,6 +260,7 @@ export function registerIpc(): void {
   ipcMain.handle(CH.foldersEmpty, (_event, raw: unknown) => emptyFolder(parse(idSchema, raw)))
   ipcMain.handle(CH.foldersTrashAll, (_event, raw: unknown) => trashAllFolder(parse(idSchema, raw)))
   ipcMain.handle(CH.foldersEmptyLocal, (_event, raw: unknown) => emptyLocalFolder(parse(idSchema, raw)))
+  ipcMain.handle(CH.foldersEmptyStop, (_event, raw: unknown) => stopEmptyFolder(parse(idSchema, raw)))
   // 邮箱管理：按文件夹统计邮件数 / 正文体积（只读，纯本地 SQL）
   ipcMain.handle(CH.foldersUsage, (_event, raw: unknown) => folderUsage(parse(idSchema, raw)))
   ipcMain.handle(CH.foldersLocal, () => listLocalFolders())
@@ -289,6 +292,7 @@ export function registerIpc(): void {
     return archivePreviewForAccount(accountId, rule)
   })
   ipcMain.handle(CH.archiveRun, (_event, raw: unknown) => runArchiveNow(parse(idSchema, raw)))
+  ipcMain.handle(CH.archiveStop, (_event, raw: unknown) => stopArchiveNow(parse(idSchema, raw)))
 
   ipcMain.handle(CH.messagesList, (_event, raw: unknown) => {
     const query = parse(listQuerySchema, raw)

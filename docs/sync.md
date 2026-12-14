@@ -548,7 +548,10 @@ facts（持久化） + server（本次 SELECT） + caps（连接能力）
 - 服务器删除按 **500 UID 一批**：先 `fetch 1:*` 拿本次要处理的 UID，逐批 `messageDelete` → 复查该批剩余 → 补删 → 再复查。每批结束推一次 `folders:empty-progress`（`phase=server`）。没有 UIDPLUS 时普通 EXPUNGE 会清掉本箱所有 `\Deleted`，这是“整箱清空”本身要的结果。
 - 本地删行每 **800 行**一批（每条触发 FTS 触发器），批间 `setImmediate` 让出事件循环，并推 `phase=local` 进度。只有服务器确认消失的 UID 才删本地行；服务器复核失败时不删本地，避免守卫事后把本地锁死。
 - 清空成功后清 `pending_flag` 与 UIDVALIDITY carry，游标推到 `uidNext - 1`；部分成功只清对应 UID 的待推送记录，返回 `failed` 并在日志写明剩余。
-- 本地账户文件夹走 `folders:empty-local`（主进程分批删行 + 一次 `readdir` 清附件缓存），渲染层不再先取全量 id。
+- 本地账户文件夹走 `folders:empty-local`（主进程分批删行 + 一次 `readdir` 清附件缓存，同样推 `folders:empty-progress`），渲染层不再先取全量 id。
+- 安全点停止：`folders:empty-stop` 只结束当前清空轮次（当前一批之后），已删除的行保留，结果 `stopped=true`，不会写成失败；归档对应 `archive:stop`。
+- 同一文件夹 `emptyTask` 复用；每轮写 `sync_pass(kind='empty')`，失败/部分成功写 `folder.last_error`，成功清普通错误；同步状态页显示「清空中」。
+- 附件下载完成后再核一次消息行是否还在：清空/删除账户期间完成的下载会删掉刚落盘的文件，不再把缓存目录建回来。
 - 附件缓存清理沿用 `dropMessageCaches()` 的一次 `readdir` 交集。
 
 ## 13. 附件
@@ -810,3 +813,5 @@ FTS5 的触发器挂在 `message` 的 INSERT/DELETE/UPDATE 上；删文件夹必
 | 2026-12-14 | 归档引擎化修复：候选加 `folder.enabled=1`；`deleteServerCopy` 检查 `messageDelete` 返回值（false 时确认服务器确实已不存在，否则整封失败）；归档后清 `pending_flag`、写 `sync_pass(kind='archive')`、`openInboxForIdle()`；手动/定时共用 `archiving` 互斥；bootstrap/syncNow/重连后补跑归档检查 |
 | 2026-12-14 | 无 UIDPLUS 的归档删除加预检（方案 D）：`deleteServerCopy` 先 `SEARCH DELETED`，存在其它待删除邮件或查询失败时跳过该封，确认干净后才 `EXPUNGE` |
 | 2026-12-14 | 批量清空文件夹：服务器按 500 UID 分批删除/复查并推 `folders:empty-progress`；本地按 800 行分批删行；失败以服务器复核结果为准；清空后清 `pending_flag` 与 carry；新增 `folders:empty-local`；占用统计改用 `message.body_bytes`（v24），不再扫正文 BLOB |
+| 2026-12-14 | 清空文件夹收尾：`emptyPromise` 互斥、`sync_pass(kind='empty')`、`folder.last_error`、本地清空进度、面板「清空中」；附件下载完成复查消息存在性，避免清空后缓存复活 |
+| 2026-12-14 | 归档 / 清空支持安全点停止（`archive:stop` / `folders:empty-stop`）：当前一封/一批结束后收尾，未处理部分保留，结果带 `stopped` 而不计入失败 |

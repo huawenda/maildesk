@@ -663,8 +663,8 @@ else: 删除 missing
 #### 实施状态（2026-12-14）
 
 - 已实施：`emptyFolder` / `purgeByFolder` 检查 `messageDelete` 返回值；`emptyFolder` 失败后按服务器复核结果只删确认消失的本地行；清空后清 `pending_flag` 与 carry；`purgeByFolder` 逐 UID 补删不再把失败当成功。
-- 已实施（性能）：迁移 v24 `message.body_bytes`（写正文维护、后台分批回填），`folderUsage` 不再逐封读正文；本地删行每 800 行一批并让出事件循环；服务器按 500 UID 一批删除 + 每批复查 + `folders:empty-progress`；新增 `folders:empty-local` 主进程接口（本地文件夹不再由渲染层取全量 id）。
-- 未实施：`sync_pass(kind='empty')` 诊断记录、`folder.last_error` 写入、部分失败时列表与缓存的二次校正（当前靠完成事件刷新）、清空/归档期间附件 worker 的缓存竞态。
+- 已实施（性能）：迁移 v24 `message.body_bytes`（写正文维护、后台分批回填），`folderUsage` 不再逐封读正文；本地删行每 800 行一批并让出事件循环；服务器按 500 UID 一批删除 + 每批复查 + `folders:empty-progress`；新增 `folders:empty-local` 主进程接口（本地文件夹不再由渲染层取全量 id，并推本地阶段进度）。
+- 已实施（收尾）：同一账户 `emptyPromise` 互斥；`sync_pass(kind='empty')`；失败/部分成功写 `folder.last_error`、成功清普通错误；部分失败不再先清列表（交给刷新读回剩余行）；附件下载完成后再核一次 `messageExists`，不会把已清空邮件的缓存目录重新建回来。
 
 #### 测试要求
 
@@ -694,7 +694,8 @@ else: 删除 missing
 
 - 归档：运行中允许关闭/Esc/点外部，任务在引擎继续；完成统一走 `archive` 事件的 Toast 与列表刷新；对话框保留进度条。
 - 邮箱管理：运行中允许关闭，确认层显示服务器/本地两阶段进度；完成后由 App 的 Promise 收尾 Toast 与刷新。
-- 未实施：同步状态页显示「清空中」计数（只有归档有「归档中」胶囊）；破坏性任务的“安全点停止”。
+- 已实施：同步状态页账户卡显示「清空中」胶囊（与「归档中」并列）。
+- 已实施：破坏性任务的「安全点停止」——归档（`archive:stop`）当前一封后收尾、清空（`folders:empty-stop`）当前一批后收尾；已处理的数据保留，结果带 `stopped`，不会写成失败。
 
 **验收**
 
@@ -894,3 +895,5 @@ else: 删除 missing
 | 2026-12-14 | 补 §10.2「邮箱管理与批量永久删除」与 §10.3「长任务的前台可用性」：区分可恢复的 trashAll 与永久 empty；`messageDelete` 返回值逐 UID 校验、失败以服务器实际剩余为准（避免守卫幽灵）、清 pending_flag/carry、进度/`sync_pass(kind='empty')`；`body_bytes` 聚合替代占用统计扫正文、删行分批 + 让出事件循环、服务器删除按 UID 分批；归档/批量删除确认后转为后台任务、允许关闭对话框。新增 I13/I14 |
 | 2026-12-14 | §10.2 数据安全第一批实施：`emptyFolder` 检查批量删除返回值并按服务器复核结果只删已消失的本地行；`purgeByFolder` 逐 UID 补删不再把 `false` 当成功；清空后清 `pending_flag` 与 carry。性能项与 §10.3 前台可用性仍未实施 |
 | 2026-12-14 | §10.2/§10.3 第二批实施：v24 `message.body_bytes` + 后台回填、占用统计提速；清空文件夹本地分批删行、服务器按 500 UID 分批 + `folders:empty-progress`、`folders:empty-local`；归档与邮箱管理运行中允许关闭对话框，归档完成 Toast 统一在 App 处理 |
+| 2026-12-14 | §10.2/§10.3 收尾：清空文件夹 `emptyPromise` 互斥、`sync_pass(kind='empty')`、`folder.last_error`、部分失败 UI 保留剩余行、本地清空也推进度；附件下载完成复查消息是否仍存在，避免清空后缓存目录被重建；面板新增「清空中」胶囊 |
+| 2026-12-14 | §10.3 安全点停止：新增 `archive:stop` / `folders:empty-stop`，归档当前一封、清空当前一批后收尾；已归档/已删除的数据保留，结果标记 `stopped`（不写失败），UI 的「停止」按钮与完成提示按此区分 |

@@ -70,6 +70,7 @@ export function MailboxManageDialog({
     local: boolean
   } | null>(null)
   const [busy, setBusy] = useState(false)
+  const [stopping, setStopping] = useState(false)
   const [progress, setProgress] = useState<FolderEmptyProgress | null>(null)
 
   const load = (id: string) => {
@@ -87,6 +88,7 @@ export function MailboxManageDialog({
     setPending(null)
     setUsage([])
     setProgress(null)
+    setStopping(false)
     void load(accountId)
   }, [open, accountId])
 
@@ -172,6 +174,7 @@ export function MailboxManageDialog({
   const confirmDelete = async () => {
     if (!pending) return
     setBusy(true)
+    setStopping(false)
     setProgress(null)
     try {
       // 本地文件夹只动本地库；服务端文件夹走「服务器 + 本地」永久删除
@@ -184,6 +187,18 @@ export function MailboxManageDialog({
       }
     } finally {
       setBusy(false)
+      setStopping(false)
+    }
+  }
+
+  const stopNow = async () => {
+    if (!pending || stopping) return
+    setStopping(true)
+    try {
+      await mail.folders.stopEmpty(pending.folder.id)
+      setNote("将在当前批次结束后停止…")
+    } catch {
+      setStopping(false)
     }
   }
 
@@ -367,9 +382,15 @@ export function MailboxManageDialog({
               )}
             </div>
             <div className="flex shrink-0 items-center justify-end gap-2 border-t border-table-line bg-mac-fill-tertiary px-4 py-3">
-              <Button type="button" variant="secondary" disabled={busy} onClick={() => setPending(null)}>
-                取消
-              </Button>
+              {busy ? (
+                <Button type="button" variant="secondary" disabled={stopping} onClick={() => void stopNow()}>
+                  {stopping ? "正在停止…" : "停止删除"}
+                </Button>
+              ) : (
+                <Button type="button" variant="secondary" onClick={() => setPending(null)}>
+                  取消
+                </Button>
+              )}
               <Button
                 type="button"
                 variant="destructive"

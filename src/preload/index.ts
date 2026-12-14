@@ -28,6 +28,7 @@ const api: MailApi = {
     empty: (folderId) => ipcRenderer.invoke(CH.foldersEmpty, folderId),
     trashAll: (folderId) => ipcRenderer.invoke(CH.foldersTrashAll, folderId),
     emptyLocal: (folderId) => ipcRenderer.invoke(CH.foldersEmptyLocal, folderId),
+    stopEmpty: (folderId) => ipcRenderer.invoke(CH.foldersEmptyStop, folderId),
     onEmptyProgress: (cb) => {
       const listener = (_event: unknown, payload: FolderEmptyProgress) => cb(payload)
       ipcRenderer.on(CH.foldersEmptyProgress, listener)
@@ -46,6 +47,7 @@ const api: MailApi = {
     saveRule: (accountId, rule) => ipcRenderer.invoke(CH.archiveSave, accountId, rule),
     preview: (accountId, rule) => ipcRenderer.invoke(CH.archivePreview, accountId, rule),
     run: (accountId) => ipcRenderer.invoke(CH.archiveRun, accountId),
+    stop: (accountId) => ipcRenderer.invoke(CH.archiveStop, accountId),
     onProgress: (cb) => {
       const listener = (_event: unknown, payload: ArchiveProgress) => cb(payload)
       ipcRenderer.on(CH.archiveProgress, listener)

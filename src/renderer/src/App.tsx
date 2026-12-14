@@ -243,10 +243,10 @@ export default function App() {
       if (durationMs !== undefined) parts.push(`用时 ${formatDuration(durationMs)}`)
       showNotice(parts.join(" · "), "neutral")
     },
-    onArchiveDone: ({ archived, skipped, failed }) => {
+    onArchiveDone: ({ archived, skipped, failed, stopped }) => {
       // 对话框可能已经关闭（后台继续），完成反馈统一放在这里
-      if (archived === 0 && skipped === 0 && failed === 0) return
-      const parts = [`归档完成 · ${archived} 封`]
+      if (archived === 0 && skipped === 0 && failed === 0 && !stopped) return
+      const parts = [stopped ? `归档已停止 · 已归档 ${archived} 封` : `归档完成 · ${archived} 封`]
       if (skipped > 0) parts.push(`跳过 ${skipped}`)
       if (failed > 0) parts.push(`失败 ${failed}`)
       showNotice(parts.join(" · "), failed > 0 ? "error" : "neutral")
@@ -1018,20 +1018,25 @@ export default function App() {
           tab.kind === "mail" && tab.message.folderId === id ? [tab.message.id] : []
         )
         tabs.remove(openIds)
-        folderCacheRef.current.delete(`${activeAccountId ?? ""}|${id}`)
-        if (folderId === id) {
-          setItems([])
-          setSelectedId(null)
-          setSelectedIds([])
+        // 部分失败时保留列表，交给刷新从库里读回剩余行，避免「先空一下又回来」
+        if (result.failed === 0) {
+          folderCacheRef.current.delete(`${activeAccountId ?? ""}|${id}`)
+          if (folderId === id) {
+            setItems([])
+            setSelectedId(null)
+            setSelectedIds([])
+          }
         }
         setRefreshTick((tick) => tick + 1)
         setFolderTick((tick) => tick + 1)
         setUnreadTick((tick) => tick + 1)
         showNotice(
-          result.failed > 0
-            ? `已删除 ${result.deleted} 封，${result.failed} 封被服务器拒绝`
-            : `已清空「${label}」（${result.deleted} 封）`,
-          result.failed > 0 ? "error" : "neutral"
+          result.stopped
+            ? `已停止 · 已删除 ${result.deleted} 封，其余保留`
+            : result.failed > 0
+              ? `已删除 ${result.deleted} 封，${result.failed} 封被服务器拒绝`
+              : `已清空「${label}」（${result.deleted} 封）`,
+          result.stopped ? "neutral" : result.failed > 0 ? "error" : "neutral"
         )
         return result
       } catch (error) {

@@ -21,7 +21,7 @@ export interface PendingFlagRow {
 export interface SyncPassStart {
   accountId: string
   folderId: string
-  kind: "bootstrap" | "delta" | "reconcile" | "backfill" | "archive"
+  kind: "bootstrap" | "delta" | "reconcile" | "backfill" | "archive" | "empty"
   mode: SyncMode
 }
 

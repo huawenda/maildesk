@@ -43,6 +43,7 @@ export function ArchiveDialog({
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [running, setRunning] = useState(false)
+  const [stopping, setStopping] = useState(false)
   const [progress, setProgress] = useState<ArchiveProgress | null>(null)
   const [confirming, setConfirming] = useState(false)
   const [note, setNote] = useState<string | null>(null)
@@ -80,6 +81,7 @@ export function ArchiveDialog({
     setPreview(null)
     setDirty(false)
     setProgress(null)
+    setStopping(false)
     mail.archive
       .rule(accountId)
       .then((next) => {
@@ -133,6 +135,7 @@ export function ArchiveDialog({
   const runNow = async () => {
     if (!accountId) return
     setRunning(true)
+    setStopping(false)
     setNote(null)
     setProgress({ accountId, done: 0, total: Math.min(candidateCount, rule.batchSize), archived: 0, skipped: 0, failed: 0 })
     try {
@@ -149,7 +152,9 @@ export function ArchiveDialog({
       }
       setConfirming(false)
       setNote(
-        result.archived > 0
+        result.stopped
+          ? `已停止 · 本轮已归档 ${result.archived} 封`
+          : result.archived > 0
           ? `本轮归档 ${result.archived} 封` +
               (result.skipped > 0 ? `，跳过 ${result.skipped} 封（正文或附件未取全）` : "") +
               (result.failed > 0 ? `，失败 ${result.failed} 封` : "")
@@ -161,6 +166,18 @@ export function ArchiveDialog({
       setNote("归档失败 · " + describeIpcError(error))
     } finally {
       setRunning(false)
+      setStopping(false)
+    }
+  }
+
+  const stopNow = async () => {
+    if (!accountId || stopping) return
+    setStopping(true)
+    try {
+      await mail.archive.stop(accountId)
+      setNote("将在当前邮件处理完后停止…")
+    } catch {
+      setStopping(false)
     }
   }
 
@@ -339,9 +356,15 @@ export function ArchiveDialog({
                 )}
               </div>
               <div className="flex shrink-0 items-center justify-end gap-2 border-t border-table-line bg-mac-fill-tertiary px-4 py-3">
-                <Button type="button" variant="secondary" disabled={running} onClick={() => setConfirming(false)}>
-                  取消
-                </Button>
+                {running ? (
+                  <Button type="button" variant="secondary" disabled={stopping} onClick={() => void stopNow()}>
+                    {stopping ? "正在停止…" : "停止归档"}
+                  </Button>
+                ) : (
+                  <Button type="button" variant="secondary" onClick={() => setConfirming(false)}>
+                    取消
+                  </Button>
+                )}
                 <Button
                   type="button"
                   variant="destructive"

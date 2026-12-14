@@ -19,6 +19,8 @@ export interface ArchiveContext {
   stopped(): boolean
   /** 正文缺失时补一次（调用方已经持有同步队列，不能再排一次队） */
   ensureBody(messageId: string): Promise<boolean>
+  /** 用户请求在安全点停止（当前一封处理完就停）；与引擎整体停止不同 */
+  shouldStop?(): boolean
   /** 确保附件已在本地缓存；失败返回 false */
   cacheAttachment(messageId: string, attachmentId: string): Promise<boolean>
   /** 删除服务器副本；服务器上已不存在视为成功 */
@@ -46,6 +48,8 @@ export interface ArchiveRunOptions {
 export interface ArchiveRunOutcome extends ArchiveResult {
   /** 删除失败且本地已缓存：不影响已归档的，但要让日志能查 */
   errors: string[]
+  /** 用户在安全点停止了本轮 */
+  halted: boolean
 }
 
 const ARCHIVE_MISSING = /not found|no such|nonexistent|does not exist|unknown message/i
@@ -61,10 +65,11 @@ export async function runArchive(
   let archived = 0
   let skipped = 0
   let failed = 0
+  let halted = false
   const errors: string[] = []
 
   if (candidates.length === 0) {
-    return { at: startedAt, archived, skipped, failed, errors }
+    return { at: startedAt, archived, skipped, failed, halted, errors }
   }
 
   await ctx.ensureConnected()
@@ -84,6 +89,10 @@ export async function runArchive(
 
   for (const candidate of candidates) {
     if (ctx.stopped()) break
+    if (ctx.shouldStop?.()) {
+      halted = true
+      break
+    }
     report(candidate.subject ?? undefined)
     const folder = getFolder(candidate.folderId)
     if (!folder) {
@@ -153,5 +162,5 @@ export async function runArchive(
     )
   }
 
-  return { at: startedAt, archived, skipped, failed, errors }
+  return { at: startedAt, archived, skipped, failed, halted, errors }
 }

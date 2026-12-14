@@ -100,7 +100,8 @@ const PASS_KIND_LABEL: Record<string, string> = {
   delta: "增量",
   reconcile: "对账",
   backfill: "回溯",
-  archive: "归档"
+  archive: "归档",
+  empty: "清空"
 }
 
 const passKindLabel = (kind: string): string => PASS_KIND_LABEL[kind] ?? kind
@@ -419,6 +420,11 @@ function AccountCard({ account }: { account: AccountSyncSnapshot }) {
             {account.archiving ? (
               <span className="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-mac-subheadline font-medium text-primary">
                 归档中
+              </span>
+            ) : null}
+            {account.emptying ? (
+              <span className="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-mac-subheadline font-medium text-primary">
+                清空中
               </span>
             ) : null}
             {account.nextRetryAt !== undefined ? (

@@ -397,5 +397,11 @@ export const MIGRATIONS: string[] = [
   // 从当前阶段继续（游标与已下载数据都保留）。
   `
   ALTER TABLE first_sync ADD COLUMN paused INTEGER NOT NULL DEFAULT 0;
+  `,
+  // v24：正文实际字节数（HTML 优先，其次纯文本）。邮箱管理的占用统计原来对每封邮件
+  // 读 body_html/body_text 的 BLOB 长度，几万封时是数百 MB 的同步读；改成写正文时维护这一列，
+  // 统计只扫轻量列。历史行留 NULL，由后台维护链分批回填（统计暂按「整封 − 附件」估算）。
+  `
+  ALTER TABLE message ADD COLUMN body_bytes INTEGER;
   `
 ]

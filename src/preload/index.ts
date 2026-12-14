@@ -1,6 +1,8 @@
 import { contextBridge, ipcRenderer } from "electron"
 import { CH } from "@shared/channels"
 import type {
+  ArchiveProgress,
+  FolderEmptyProgress,
   AttachmentProgress,
   AttachmentStateEvent,
   DownloadTask,
@@ -25,6 +27,14 @@ const api: MailApi = {
     markRead: (folderId) => ipcRenderer.invoke(CH.foldersMarkRead, folderId),
     empty: (folderId) => ipcRenderer.invoke(CH.foldersEmpty, folderId),
     trashAll: (folderId) => ipcRenderer.invoke(CH.foldersTrashAll, folderId),
+    emptyLocal: (folderId) => ipcRenderer.invoke(CH.foldersEmptyLocal, folderId),
+    onEmptyProgress: (cb) => {
+      const listener = (_event: unknown, payload: FolderEmptyProgress) => cb(payload)
+      ipcRenderer.on(CH.foldersEmptyProgress, listener)
+      return () => {
+        ipcRenderer.removeListener(CH.foldersEmptyProgress, listener)
+      }
+    },
     usage: (accountId) => ipcRenderer.invoke(CH.foldersUsage, accountId),
     local: () => ipcRenderer.invoke(CH.foldersLocal),
     createLocal: (name) => ipcRenderer.invoke(CH.foldersCreateLocal, name),
@@ -35,7 +45,14 @@ const api: MailApi = {
     rule: (accountId) => ipcRenderer.invoke(CH.archiveRule, accountId),
     saveRule: (accountId, rule) => ipcRenderer.invoke(CH.archiveSave, accountId, rule),
     preview: (accountId, rule) => ipcRenderer.invoke(CH.archivePreview, accountId, rule),
-    run: (accountId) => ipcRenderer.invoke(CH.archiveRun, accountId)
+    run: (accountId) => ipcRenderer.invoke(CH.archiveRun, accountId),
+    onProgress: (cb) => {
+      const listener = (_event: unknown, payload: ArchiveProgress) => cb(payload)
+      ipcRenderer.on(CH.archiveProgress, listener)
+      return () => {
+        ipcRenderer.removeListener(CH.archiveProgress, listener)
+      }
+    }
   },
   messages: {
     list: (folderId) => ipcRenderer.invoke(CH.messagesList, { folderId }),

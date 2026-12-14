@@ -497,18 +497,37 @@ facts（持久化） + server（本次 SELECT） + caps（连接能力）
 
 ## 12.1 自动存档（本地归档）
 
+> 引擎侧契约（触发/重连补跑、删除服务器副本的返回值与 UIDPLUS 语义、队列与 IDLE 收尾、
+> pending_flag 清理、`sync_pass` 诊断）以 [sync-engine-rework.md](sync-engine-rework.md) §10.1 为准；
+> 本节描述当前实现细节。
+
 - 规则存 `setting` 表（`archive:<accountId>`），默认关闭；启用后 `startArchiveTimer` 每 6 小时检查一次，
   两次运行至少隔 1 小时，且要求账户已同步过（`autoPrefetchReady`）与连接可用。
 - 候选查询完全走本地库（`archiveCandidates`）：`archived_at IS NULL`、`is_read=1`、`is_flagged=0`、
-  `sent_at` 早于 N×30 天，文件夹范围限定 `role='inbox'`（或再加 `role IS NULL`）；系统箱与垃圾箱天然排除。
+  `sent_at` 早于 N×30 天，**`folder.enabled = 1`**，文件夹范围限定 `role='inbox'`（或再加 `role IS NULL`）；
+  系统箱与垃圾箱天然排除，用户隐藏的文件夹不会被归档。
   每轮按 `batchSize`（默认 100）截断，最旧的先处理。
 - 逐封执行（`sync/archive.ts`）：确保正文（缺则 `fetchBodyNow`）→ 逐个缓存附件（走 `AttachmentDownloader`，
   缓存优先、2MB 分窗重试）→ 删除服务器副本 → **搬进 MailDesk 本地账户的「收件箱」**（`archiveIntoLocalFolder`：
   写 `archived_at` + 改 `folder_id` + 合成负数 UID，一次事务）。任何一步失败就跳过，服务器副本保持不动。
+  `deleteServerCopy` 在无 UIDPLUS 时会先 `SEARCH DELETED` 预检：本箱还有目标之外的待删除邮件就跳过这一封（避免普通 `EXPUNGE` 误删网页端/其它客户端挂起的删除）。
+  `deleteServerCopy` **必须检查 `imapflow.messageDelete` 的返回值**（失败返回 `false` 不抛错）：返回 false 时
+  再用 `fetchOne` 确认服务器上是否真的已不存在，只有确认不存在才算成功，否则抛错让整封失败。
+  归档成功后清掉源 `(folderId, uid)` 的内存 `pendingFlags` 与持久化 `pending_flag`。
+- 手动与定时共用 `archiving` 互斥：运行中重复调用返回同一个 Promise；定时器跳过。bootstrap / `syncNow` /
+  重连成功后会补调一次 `maybeArchiveOnTimer()`，断网或睡眠错过 6h tick 时不必再等一轮。
+- 每轮写一条 `sync_pass(kind='archive', folder_id='', mode='full')`，`result` 含 archived/skipped/failed/elapsedMs；
+  结束后 `openInboxForIdle()` 切回收件箱（否则 IDLE 会挂在最后处理的自建箱上）。`moveToLocalFolder` 同样收尾。
 - 删除成功后该行在服务器上已无 UID：`reconcile` 跳过 `archivedAt !== null` 的 vanished 判定；
   `markRead` 不再推送已读；`moveByFolder` 用合成负数 UID 只改本地 `folder_id`；`deleteMessages` 直接清本地行。
 - 附件缓存 LRU（`pruneAttachmentCache`）通过 `archivedMessageIdSet` 排除归档邮件的附件：它们是唯一副本。
 - 每轮结束写回 `lastRunAt` / `lastResult` 并发 `archive` 事件（界面据此重拉列表徽标与角标）。
+- 归档进度（2026-12-14）：`runArchive` 每封开始前与整轮结束通过 `onProgress` 回调上报
+  `{ done, total, archived, skipped, failed, subject }`；引擎 hooks 转发到 `sync/manager.ts` 的
+  `broadcastArchiveProgress()`，经 `archive:progress` 只发给窗口（不进同步事件时间线）。
+  归档在账户同步队列里串行执行，但每封之间都有 await（正文、附件、IMAP 删除），主进程事件循环
+  不会被占住；队列被占用期间该账户的新信同步与对账会等待，界面不受影响。
+- 候选查询多取一列 `subject`，仅用于进度文案。
 - 归档**不导出 `.eml`**：正文在库里、附件在缓存目录，删服务器副本后不再需要联网；换机/清库不可恢复。
 - MailDesk 本地账户（迁移 v13）：`account.kind='local'` 的隐藏账户 `maildesk-local` 持有 `folder.local=1` 的
   收件箱 / 已发送 / 自建文件夹；`listAccounts` 只返回 `kind='imap'`，同步引擎永远拿不到它，
@@ -522,6 +541,15 @@ facts（持久化） + server（本次 SELECT） + caps（连接能力）
 - **复制**（2026-12-02）：`messages:copy` 走 `manager.copyMessages`，同四路——本地→本地复制行 + 复制附件缓存；
   服务端→本地先缓存正文/附件再 `duplicateMessage`；本地→服务端 APPEND 后用返回 UID 在本地建镜像；
   服务端→服务端 IMAP `COPY`，按 COPYUID 建本地镜像（没有 COPYUID 就交给对账）。源邮件与服务器副本都不动。
+
+## 12.2 批量清空文件夹
+
+- `folders:empty` → `manager.emptyFolder` → `engine.emptyFolder()`，在账户串行队列里执行；`folders:trash-all` 仍是可恢复的“移到已删除”，两者语义不同。
+- 服务器删除按 **500 UID 一批**：先 `fetch 1:*` 拿本次要处理的 UID，逐批 `messageDelete` → 复查该批剩余 → 补删 → 再复查。每批结束推一次 `folders:empty-progress`（`phase=server`）。没有 UIDPLUS 时普通 EXPUNGE 会清掉本箱所有 `\Deleted`，这是“整箱清空”本身要的结果。
+- 本地删行每 **800 行**一批（每条触发 FTS 触发器），批间 `setImmediate` 让出事件循环，并推 `phase=local` 进度。只有服务器确认消失的 UID 才删本地行；服务器复核失败时不删本地，避免守卫事后把本地锁死。
+- 清空成功后清 `pending_flag` 与 UIDVALIDITY carry，游标推到 `uidNext - 1`；部分成功只清对应 UID 的待推送记录，返回 `failed` 并在日志写明剩余。
+- 本地账户文件夹走 `folders:empty-local`（主进程分批删行 + 一次 `readdir` 清附件缓存），渲染层不再先取全量 id。
+- 附件缓存清理沿用 `dropMessageCaches()` 的一次 `readdir` 交集。
 
 ## 13. 附件
 
@@ -778,3 +806,7 @@ FTS5 的触发器挂在 `message` 的 INSERT/DELETE/UPDATE 上；删文件夹必
 | 2026-12-14 | 首次同步状态机（初次连接体验 F3）：迁移 v22 新表 `first_sync`；`bootstrap()` 按该行门控，`firstSyncFlow()` 分 `connecting → discovering → inbox → folders → backfill → ready`，收件箱优先、其余文件夹只取头部（`firstSyncActive` 时只有收件箱内联正文）、发现阶段种入 STATUS 快照（不再首轮后 3 分钟重复深度枚举）、回溯在后台跑完后才 ready；阶段失败保留进度并从该阶段续跑；`syncFolderOnce()` 返回本轮新增数供 `messages_fetched` 累计；新增 `first-sync` 事件、`SyncStatus.firstSync` 与 `AccountSyncSnapshot.firstSync` |
 | 2026-12-14 | 账户删除链路加固：`engine.stopAndDrain()` + `stopAccountSyncAndWait()` 在删库前等队列/回溯收尾（最多 5s），删除失败恢复同步；删除后 `refreshTrayTooltip()` 立刻刷新未读数；渲染层关掉该账户的邮件页签、清搜索/列表缓存；同步状态页事件始终按当前账户过滤（单账户也不显示已删账户的残留事件） |
 | 2026-12-14 | 首次同步打磨（F4）：v23 `first_sync.paused`，新增 `sync:pause-first` / `sync:resume-first`（暂停后 `bootstrap()` 只置 disconnected、不启动回溯；恢复清标记换新引擎从当前阶段续跑）；完成事件带 `durationMs`；失败态卡片可重试/改账户；同步状态页账户切换器与账户卡显示首次同步进度 |
+| 2026-12-14 | 自动存档进度：`runArchive` 增加 `onProgress`（每封 + 结束），引擎 hooks 新增 `emitArchiveProgress`，manager 新增 `broadcastArchiveProgress` → `archive:progress` 只发窗口；`archiveCandidates` 补 `subject` 供进度文案。归档逐封 await，不阻塞主进程事件循环 |
+| 2026-12-14 | 归档引擎化修复：候选加 `folder.enabled=1`；`deleteServerCopy` 检查 `messageDelete` 返回值（false 时确认服务器确实已不存在，否则整封失败）；归档后清 `pending_flag`、写 `sync_pass(kind='archive')`、`openInboxForIdle()`；手动/定时共用 `archiving` 互斥；bootstrap/syncNow/重连后补跑归档检查 |
+| 2026-12-14 | 无 UIDPLUS 的归档删除加预检（方案 D）：`deleteServerCopy` 先 `SEARCH DELETED`，存在其它待删除邮件或查询失败时跳过该封，确认干净后才 `EXPUNGE` |
+| 2026-12-14 | 批量清空文件夹：服务器按 500 UID 分批删除/复查并推 `folders:empty-progress`；本地按 800 行分批删行；失败以服务器复核结果为准；清空后清 `pending_flag` 与 carry；新增 `folders:empty-local`；占用统计改用 `message.body_bytes`（v24），不再扫正文 BLOB |

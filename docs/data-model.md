@@ -21,7 +21,7 @@
 | --- | --- | --- |
 | `account` | 账户与 IMAP 参数 | 密码不在此表，见 `credential`；`sync_days`（迁移 v21）是历史回溯边界，`NULL` = 全部 |
 | `folder` | 服务器文件夹 + 同步游标 | `UNIQUE(account_id, path)`；`uid_validity` / `uid_next` / `last_synced_uid` / `backfill_uid` / `enabled` |
-| `message` | 邮件头 + 正文 | `UNIQUE(folder_id, uid)`；`body_text`（搜索 / 纯文本降级）、`body_html`（原始 HTML） |
+| `message` | 邮件头 + 正文 | `UNIQUE(folder_id, uid)`；`body_text`（搜索 / 纯文本降级）、`body_html`（原始 HTML）、`body_bytes`（迁移 v24，正文实际字节数，邮箱管理占用统计用） |
 | `message_fts` | FTS5 全文索引 | external content，`content='message'`，随 `message` 增删改由触发器同步 |
 | `attachment` | 附件元数据 | 二进制不进库；`part` 记 BODYSTRUCTURE part 号；`local_path` 是用户保存后的副本 |
 | `credential` | 凭据密文 | 优先 `safeStorage`（Windows DPAPI）加密；加密不可用时降级为明文，并在 `scheme` 标 `plain` |
@@ -146,3 +146,4 @@
 | v22 | 首次同步阶段进度：新表 `first_sync`（`account_id` 主键、`phase`、`folders_total/done`、`messages_fetched`、`scope_days`、`started_at/updated_at/completed_at`、`error`）。账户创建时写一行 `connecting`，每完成一个阶段推进；中途退出/断网后 `engine.start()` 从该行续跑。`ready` 后保留作历史，普通增量不再读；账户删除级联清理。 |
 | — | 2026-12-14 | 无 schema 变更：账户删除改为分批删邮件（每批 800 + 让出事件循环）、只允许删 `kind='imap'`、一并清理 `sync_pass` / `archive:<id>` / `folderCountModes` 残留；逻辑拆到 `db/account-remove.ts` 以便单测 |
 | v23 | 首次同步可暂停：`first_sync.paused INTEGER NOT NULL DEFAULT 0`。暂停后引擎停止、不自动续跑；恢复时清标记并重新启动引擎，从 `phase` 继续。 |
+| v24 | 正文字节数缓存：`message.body_bytes INTEGER`（HTML 优先、其次纯文本）。写正文时维护；迁移前的老行留 NULL，由同步引擎的后台维护链每次取 50 封分批回填。邮箱管理的 `folderUsage` 改为 `SUM(COALESCE(body_bytes, 整封−附件) + 附件)`，不再逐封读取正文 BLOB。 |

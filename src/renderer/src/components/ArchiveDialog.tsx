@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Archive, CircleNotch } from "@phosphor-icons/react"
-import type { ArchivePreview, ArchiveRule } from "@shared/types"
+import type { ArchivePreview, ArchiveProgress, ArchiveRule } from "@shared/types"
 import { ARCHIVE_DEFAULTS } from "@shared/types"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
@@ -43,6 +43,7 @@ export function ArchiveDialog({
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [running, setRunning] = useState(false)
+  const [progress, setProgress] = useState<ArchiveProgress | null>(null)
   const [confirming, setConfirming] = useState(false)
   const [note, setNote] = useState<string | null>(null)
   /** 规则有未保存修改：关闭时自动保存，避免「开了自动存档但其实没生效」 */
@@ -78,6 +79,7 @@ export function ArchiveDialog({
     setConfirming(false)
     setPreview(null)
     setDirty(false)
+    setProgress(null)
     mail.archive
       .rule(accountId)
       .then((next) => {
@@ -121,10 +123,18 @@ export function ArchiveDialog({
     }
   }
 
+  useEffect(() => {
+    if (!open || !accountId) return
+    return mail.archive.onProgress((next) => {
+      if (next.accountId === accountId) setProgress(next)
+    })
+  }, [open, accountId])
+
   const runNow = async () => {
     if (!accountId) return
     setRunning(true)
     setNote(null)
+    setProgress({ accountId, done: 0, total: Math.min(candidateCount, rule.batchSize), archived: 0, skipped: 0, failed: 0 })
     try {
       // 先保存当前草稿，保证「预览的规则」和「实际执行的规则」是同一份（2026-12-03）
       await mail.archive.saveRule(accountId, draft)
@@ -160,7 +170,8 @@ export function ArchiveDialog({
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (!next && !running) {
+        // 运行中允许关闭：归档在引擎里继续，关闭只收起对话框（2026-12-14）
+        if (!next) {
           if (!dirty || !accountId) {
             onClose()
             return
@@ -176,9 +187,9 @@ export function ArchiveDialog({
       <DialogContent
         className="w-[min(560px,calc(100vw-48px))]"
         showCloseButton
-        blockOutsideClose={running || confirming}
+        blockOutsideClose={confirming && !running}
         onEscapeKeyDown={(event) => {
-          if (running || confirming) event.preventDefault()
+          if (confirming && !running) event.preventDefault()
         }}
       >
         <div className="flex h-12 shrink-0 flex-col justify-center border-b border-table-line px-4 pr-10">
@@ -291,15 +302,41 @@ export function ArchiveDialog({
 
           {confirming ? (
             <div ref={confirmRef} role="alertdialog" aria-modal="true" aria-label="开始归档" className="absolute inset-0 z-10 flex flex-col bg-mac-window">
-              <div className="flex h-12 shrink-0 items-center border-b border-table-line px-4">
-                <DialogTitle>开始归档</DialogTitle>
-              </div>
               <div className="flex-1 px-4 py-4">
-                <DialogDescription className="text-mac-callout leading-relaxed">
-                  将归档 {Math.min(candidateCount, rule.batchSize)} 封邮件：先下载到本机，然后
-                  <span className="font-medium text-mac-label">永久删除服务器副本</span>
-                  （不可恢复），并移到 MailDesk / 收件箱。归档后这些邮件只在当前电脑可读。
-                </DialogDescription>
+                {running ? (
+                  <div className="flex flex-col gap-2" aria-live="polite">
+                    <div className="text-mac-callout font-medium text-mac-label">
+                      正在归档 {progress?.done ?? 0} / {progress?.total ?? Math.min(candidateCount, rule.batchSize)} 封
+                    </div>
+                    <div className="h-1 overflow-hidden rounded-full bg-primary/15">
+                      <div
+                        className="h-full rounded-full bg-primary transition-[width] duration-300"
+                        style={{
+                          width: `${Math.round(
+                            ((progress?.done ?? 0) / Math.max(1, progress?.total ?? candidateCount)) * 100
+                          )}%`
+                        }}
+                      />
+                    </div>
+                    <div className="tabular-nums text-mac-caption text-mac-label-secondary">
+                      已归档 {progress?.archived ?? 0} · 跳过 {progress?.skipped ?? 0} · 失败 {progress?.failed ?? 0}
+                    </div>
+                    {progress?.subject ? (
+                      <div className="truncate text-mac-caption text-mac-label-secondary" title={progress.subject}>
+                        当前：{progress.subject}
+                      </div>
+                    ) : null}
+                    <div className="text-mac-caption leading-relaxed text-mac-label-secondary">
+                      可以关闭此窗口，归档会在后台继续；完成后列表与未读角标会自动刷新。
+                    </div>
+                  </div>
+                ) : (
+                  <DialogDescription className="text-mac-callout leading-relaxed">
+                    将归档 {Math.min(candidateCount, rule.batchSize)} 封邮件：先下载到本机，然后
+                    <span className="font-medium text-mac-label">永久删除服务器副本</span>
+                    （不可恢复），并移到 MailDesk / 收件箱。归档后这些邮件只在当前电脑可读。
+                  </DialogDescription>
+                )}
               </div>
               <div className="flex shrink-0 items-center justify-end gap-2 border-t border-table-line bg-mac-fill-tertiary px-4 py-3">
                 <Button type="button" variant="secondary" disabled={running} onClick={() => setConfirming(false)}>
@@ -312,7 +349,7 @@ export function ArchiveDialog({
                   onClick={() => void runNow()}
                 >
                   {running ? <CircleNotch className="size-3.5 animate-spin" /> : null}
-                  开始归档
+                  {running ? "归档中…" : "开始归档"}
                 </Button>
               </div>
             </div>

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Archive, CircleNotch, Folder, HardDrives, PaperPlaneTilt, Trash, Tray } from "@phosphor-icons/react"
-import type { Folder as FolderRow, FolderUsage } from "@shared/types"
+import type { Folder as FolderRow, FolderEmptyProgress, FolderUsage } from "@shared/types"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { useFocusTrap } from "@/hooks/use-focus-trap"
@@ -70,6 +70,7 @@ export function MailboxManageDialog({
     local: boolean
   } | null>(null)
   const [busy, setBusy] = useState(false)
+  const [progress, setProgress] = useState<FolderEmptyProgress | null>(null)
 
   const load = (id: string) => {
     setLoading(true)
@@ -85,8 +86,16 @@ export function MailboxManageDialog({
     if (!open || !accountId) return
     setPending(null)
     setUsage([])
+    setProgress(null)
     void load(accountId)
   }, [open, accountId])
+
+  useEffect(() => {
+    if (!open || !accountId) return
+    return mail.folders.onEmptyProgress((next) => {
+      if (pending?.folder.id === next.folderId) setProgress(next)
+    })
+  }, [open, accountId, pending?.folder.id])
 
   const usageOf = useMemo(() => new Map(usage.map((item) => [item.folderId, item])), [usage])
 
@@ -163,6 +172,7 @@ export function MailboxManageDialog({
   const confirmDelete = async () => {
     if (!pending) return
     setBusy(true)
+    setProgress(null)
     try {
       // 本地文件夹只动本地库；服务端文件夹走「服务器 + 本地」永久删除
       const result = pending.local
@@ -181,15 +191,16 @@ export function MailboxManageDialog({
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (!next && !busy) onClose()
+        // 运行中允许关闭：删除在引擎里继续，关闭只收起对话框（2026-12-14）
+        if (!next) onClose()
       }}
     >
       <DialogContent
         className="w-[min(600px,calc(100vw-48px))]"
         showCloseButton
-        blockOutsideClose={busy || Boolean(pending)}
+        blockOutsideClose={Boolean(pending) && !busy}
         onEscapeKeyDown={(event) => {
-          if (busy || pending) event.preventDefault()
+          if (pending && !busy) event.preventDefault()
         }}
       >
         <div className="flex h-12 shrink-0 flex-col justify-center border-b border-table-line px-4 pr-10">
@@ -290,7 +301,10 @@ export function MailboxManageDialog({
                       title={`删除「${row.label}」的全部邮件`}
                       aria-label={`删除「${row.label}」的全部邮件`}
                       disabled={count === 0}
-                      onClick={() => setPending({ folder, label: row.label, count, bytes, local: isLocal })}
+                      onClick={() => {
+                        setProgress(null)
+                        setPending({ folder, label: row.label, count, bytes, local: isLocal })
+                      }}
                       className="flex size-6 items-center justify-center justify-self-end rounded text-muted-foreground/70 transition-colors hover:bg-destructive/10 hover:text-destructive disabled:pointer-events-none disabled:opacity-30"
                     >
                       <Trash className="size-3.5" />
@@ -306,7 +320,7 @@ export function MailboxManageDialog({
           <span className="min-w-0 flex-1 text-mac-subheadline leading-relaxed text-muted-foreground">
             {note ?? ""}
           </span>
-          <Button type="button" variant="secondary" onClick={onClose} disabled={busy}>
+          <Button type="button" variant="secondary" onClick={onClose}>
             关闭
           </Button>
         </div>
@@ -317,10 +331,40 @@ export function MailboxManageDialog({
               <DialogTitle>永久删除全部邮件</DialogTitle>
             </div>
             <div className="flex-1 px-4 py-4">
-              <DialogDescription className="text-mac-callout leading-relaxed">
-                将永久删除「{pending.label}」中的 {pending.count} 封邮件（
-                {pending.local ? "仅本地" : "服务器与本地"}，约 {formatSize(pending.bytes)}），此操作不可恢复。
-              </DialogDescription>
+              {busy ? (
+                <div className="flex flex-col gap-2" aria-live="polite">
+                  <div className="text-mac-callout font-medium text-mac-label">
+                    {progress
+                      ? `${progress.phase === "server" ? "正在删除服务器副本" : "正在清理本地"} ${progress.done} / ${progress.total}`
+                      : "正在删除…"}
+                  </div>
+                  <div className="h-1 overflow-hidden rounded-full bg-primary/15">
+                    <div
+                      className="h-full rounded-full bg-primary transition-[width] duration-300"
+                      style={{
+                        width: `${
+                          progress && progress.total > 0
+                            ? Math.round((progress.done / progress.total) * 100)
+                            : 0
+                        }%`
+                      }}
+                    />
+                  </div>
+                  {progress ? (
+                    <div className="tabular-nums text-mac-caption text-mac-label-secondary">
+                      已删除 {progress.deleted} · 失败 {progress.failed}
+                    </div>
+                  ) : null}
+                  <div className="text-mac-caption leading-relaxed text-mac-label-secondary">
+                    可以关闭此窗口，删除会在后台继续；完成后列表与未读角标会自动刷新。
+                  </div>
+                </div>
+              ) : (
+                <DialogDescription className="text-mac-callout leading-relaxed">
+                  将永久删除「{pending.label}」中的 {pending.count} 封邮件（
+                  {pending.local ? "仅本地" : "服务器与本地"}，约 {formatSize(pending.bytes)}），此操作不可恢复。
+                </DialogDescription>
+              )}
             </div>
             <div className="flex shrink-0 items-center justify-end gap-2 border-t border-table-line bg-mac-fill-tertiary px-4 py-3">
               <Button type="button" variant="secondary" disabled={busy} onClick={() => setPending(null)}>

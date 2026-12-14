@@ -5,11 +5,13 @@ import { readFile } from "node:fs/promises"
 import type {
   Account,
   AccountSyncSnapshot,
+  ArchiveProgress,
   AttachmentProgress,
   AttachmentStateEvent,
   FirstSyncPhase,
   FirstSyncSnapshot,
   Folder,
+  FolderEmptyProgress,
   SyncEvent,
   SyncMode,
   SyncState,
@@ -29,7 +31,6 @@ import {
 } from "../db/folders"
 import {
   archiveIntoLocalFolder,
-  clearFolderMessages,
   countFolder,
   countMessagesNeedingBody,
   deleteMessageByUid,
@@ -45,7 +46,9 @@ import {
   resetFolderAfterUidValidity,
   messageLocators,
   updateFlagsByUid,
+  messagesMissingBodyBytes,
   messagesMissingSnippet,
+  setMessageBodyBytes,
   moveMessageRow,
   moveMessageToServerRow,
   nextLocalUid,
@@ -64,6 +67,7 @@ import {
   clearFolderSyncError,
   deletePendingFlag,
   deletePendingFlags,
+  deletePendingFlagsForFolder,
   finishSyncPass,
   folderSyncStates,
   getFolderSyncFacts,
@@ -116,6 +120,8 @@ const BATCH_SIZE = 50
  * 慢链路上一个批次就是一个往返，200 → 500 能把翻完整个邮箱的往返数砍掉六成。
  */
 const BACKFILL_BATCH = 500
+/** 清空文件夹时服务器/本地每批处理的 UID/行数，批间让出事件循环并上报进度。 */
+const EMPTY_BATCH = 500
 /**
  * 正文下载的并发连接数由设置项 `bodyConcurrency` 提供（1–6，默认 5）。
  * 附件预取复用 worker 0：不额外占会话，imapflow 会把同一条连接上的命令串起来。
@@ -190,6 +196,10 @@ export interface EngineHooks {
   emitAttachmentState(event: AttachmentStateEvent): void
   /** 附件进度：预取也推进度，带 source: "prefetch"。 */
   emitAttachmentProgress(progress: AttachmentProgress): void
+  /** 立即归档进行中的进度（归档对话框用）。 */
+  emitArchiveProgress(progress: ArchiveProgress): void
+  /** 清空文件夹进行中的进度（邮箱管理对话框用）。 */
+  emitEmptyProgress(progress: FolderEmptyProgress): void
 }
 
 /**
@@ -284,6 +294,8 @@ export class SyncEngine {
   private backfillDoneHook: (() => void) | null = null
   /** 正在跑的后台回溯（删除账户前要等它收尾，避免删库后还在写）。 */
   private backfillPromise: Promise<void> | null = null
+  /** 进行中的归档轮次：手动与定时共用，重复调用返回同一个 Promise。 */
+  private archivePromise: Promise<ArchiveRunOutcome> | null = null
   private nextPollAt?: number
   private nextReconcileAt?: number
   private nextRetryAt?: number
@@ -395,6 +407,7 @@ export class SyncEngine {
       pendingTasks: this.pendingTasks,
       pendingFlags: this.pendingFlags.size,
       pendingMoves: countPendingMovesForAccount(this.account.id),
+      archiving: this.archivePromise !== null,
       recentPasses: recentSyncPassSummaries(this.account.id),
       firstSync: this.firstSync,
       nextPollAt: this.nextPollAt,
@@ -504,6 +517,8 @@ export class SyncEngine {
       this.startHealthWatch()
       this.startBackfill()
       this.startArchiveTimer()
+      // 重连/启动成功后补一次检查：断网或睡眠正好错过 6h tick 时不必再等一轮
+      this.maybeArchiveOnTimer()
     })
   }
 
@@ -640,12 +655,21 @@ export class SyncEngine {
 
   /** 手动「立即归档」：走同步队列，和收信/对账串行 */
   archiveNow(): Promise<ArchiveRunOutcome> {
-    return this.schedule(() => this.archivePass())
+    // 同一账户同一时刻只允许一轮归档：手动和定时重叠时复用同一个 Promise，
+    // 不再往队列里塞第二轮（否则两轮候选会重叠，纯属浪费）。
+    if (this.archivePromise) return this.archivePromise
+    const task = this.schedule(() => this.archivePass())
+    this.archivePromise = task
+    void task.finally(() => {
+      if (this.archivePromise === task) this.archivePromise = null
+    })
+    return task
   }
 
   /** 定时器用：规则关着就什么都不做，避免每一轮都去读库之后又空跑 */
   private maybeArchiveOnTimer(): void {
-    if (this.stopped || !this.connectionUsable()) return
+    if (this.stopped || this.archivePromise) return
+    if (!this.connectionUsable()) return
     const rule = getArchiveRule(this.account.id)
     if (!rule.enabled || !this.autoPrefetchReady) return
     if (rule.lastRunAt && Date.now() - rule.lastRunAt < ARCHIVE_MIN_GAP) return
@@ -656,44 +680,83 @@ export class SyncEngine {
 
   private async archivePass(): Promise<ArchiveRunOutcome> {
     const rule = getArchiveRule(this.account.id)
-    await this.ensureConnected()
-    const outcome = await runArchive(
-      {
-        accountId: this.account.id,
-        accountEmail: this.account.email,
-        client: () => this.client,
-        ensureConnected: () => this.ensureConnected(),
-        stopped: () => this.stopped,
-        ensureBody: (messageId) => this.fetchBodyNow(messageId),
-        cacheAttachment: async (messageId, attachmentId) => {
-          const cached = await this.attachments.download(messageId, attachmentId, undefined, "prefetch")
-          return cached !== null
-        },
-        deleteServerCopy: (folder, uid) => this.deleteServerCopy(folder, uid)
-      },
-      rule,
-      { limit: rule.batchSize, targetFolderId: LOCAL_INBOX_ID }
-    )
-    recordArchiveRun(this.account.id, {
-      at: outcome.at,
-      archived: outcome.archived,
-      skipped: outcome.skipped,
-      failed: outcome.failed
+    const passId = startSyncPass({
+      accountId: this.account.id,
+      folderId: "",
+      kind: "archive",
+      mode: "full"
     })
-    if (outcome.archived > 0) {
-      // 列表要刷新「仅本地」徽标与未读角标
-      this.hooks.emit({
-        type: "archive",
-        accountId: this.account.id,
+    let outcome: ArchiveRunOutcome | null = null
+    let passError: string | undefined
+    try {
+      await this.ensureConnected()
+      outcome = await runArchive(
+        {
+          accountId: this.account.id,
+          accountEmail: this.account.email,
+          client: () => this.client,
+          ensureConnected: () => this.ensureConnected(),
+          stopped: () => this.stopped,
+          ensureBody: (messageId) => this.fetchBodyNow(messageId),
+          cacheAttachment: async (messageId, attachmentId) => {
+            const cached = await this.attachments.download(messageId, attachmentId, undefined, "prefetch")
+            return cached !== null
+          },
+          deleteServerCopy: (folder, uid) => this.deleteServerCopy(folder, uid),
+          // 归档行已搬到本地账户：源 UID 的待推送已读状态不再有意义
+          onArchived: (_messageId, folderId, uid) => {
+            this.pendingFlags.delete(folderId + ":" + String(uid))
+            deletePendingFlag(folderId, uid)
+          }
+        },
+        rule,
+        {
+          limit: rule.batchSize,
+          targetFolderId: LOCAL_INBOX_ID,
+          onProgress: (progress) =>
+            this.hooks.emitArchiveProgress({ accountId: this.account.id, ...progress })
+        }
+      )
+      recordArchiveRun(this.account.id, {
+        at: outcome.at,
         archived: outcome.archived,
         skipped: outcome.skipped,
         failed: outcome.failed
       })
-      for (const folder of [...listFolders(this.account.id), ...listLocalFolders()]) {
-        updateFolderCounts(folder.id, countFolder(folder.id))
+      if (outcome.archived > 0) {
+        // 列表要刷新「仅本地」徽标与未读角标
+        this.hooks.emit({
+          type: "archive",
+          accountId: this.account.id,
+          archived: outcome.archived,
+          skipped: outcome.skipped,
+          failed: outcome.failed
+        })
+        for (const folder of [...listFolders(this.account.id), ...listLocalFolders()]) {
+          updateFolderCounts(folder.id, countFolder(folder.id))
+        }
       }
+      return outcome
+    } catch (error) {
+      passError = error instanceof Error ? error.message : String(error)
+      throw error
+    } finally {
+      finishSyncPass(
+        passId,
+        outcome
+          ? {
+              archived: outcome.archived,
+              skipped: outcome.skipped,
+              failed: outcome.failed,
+              elapsedMs: Date.now() - outcome.at
+            }
+          : { reason: "archive" },
+        passError
+      )
+      // 归档逐封拿过 mailbox lock，最后选中的可能是自建文件夹：切回 INBOX，
+      // 否则 IDLE 会挂错箱，新邮件要等 60s 轮询（2026-12-14 审计）。
+      await this.openInboxForIdle()
     }
-    return outcome
   }
 
   /** 归档时删除服务器副本：只有本地正文与附件都确认齐全后才会调到这里。 */
@@ -702,8 +765,30 @@ export class SyncEngine {
     if (!client) throw ipcError("network", "未连接")
     const lock = await client.getMailboxLock(folder.path)
     try {
+      // 没有 UIDPLUS 时，imapflow 退化成普通 EXPUNGE：会清掉本箱所有 \Deleted。
+      // 先只读检查有没有「别人挂着的待删除」；有就跳过这一封，绝不为归档误删别的邮件。
+      if (!client.capabilities.has("UIDPLUS")) {
+        const pending = await client.search({ deleted: true }, { uid: true })
+        if (pending === false || pending === undefined) {
+          throw new Error("无法确认服务器上的待删除邮件，跳过本次删除")
+        }
+        const others = pending.map(Number).filter((item) => item !== uid)
+        if (others.length > 0) {
+          throw new Error(
+            `服务器上还有 ${others.length} 封其它待删除邮件，跳过本次删除以免误删（下一轮重试）`
+          )
+        }
+      }
       // 这里是本地发起的删除：EXPUNGE 事件由本地逻辑收尾，不要在事件里再删一次
-      await this.withoutServerEvents(() => client.messageDelete(String(uid), { uid: true }))
+      const ok = await this.withoutServerEvents(() =>
+        client.messageDelete(String(uid), { uid: true })
+      )
+      if (ok) return
+      // imapflow 删除失败返回 false（不抛异常）。先确认是不是「服务器上已经没有了」：
+      // 确实不存在才算成功，否则必须让这封跳过，绝不能把服务器上还在的邮件标成已归档。
+      const stillThere = await client.fetchOne(String(uid), { flags: true }, { uid: true })
+      if (!stillThere) return
+      throw new Error("服务器拒绝删除（STORE \\Deleted / EXPUNGE 失败）")
     } finally {
       lock.release()
     }
@@ -749,6 +834,9 @@ export class SyncEngine {
           }
           await this.deleteServerCopy(folder, locator.uid)
           archiveIntoLocalFolder(id, targetFolderId, Date.now())
+          // 搬走后源 UID 的待推送已读状态不再有意义
+          this.pendingFlags.delete(folder.id + ":" + String(locator.uid))
+          deletePendingFlag(folder.id, locator.uid)
           moved += 1
         } catch (error) {
           failed += 1
@@ -759,6 +847,8 @@ export class SyncEngine {
         updateFolderCounts(folderId, countFolder(folderId))
       }
       this.hooks.emit({ type: "messages", accountId: this.account.id, folderId: "", added: 0 })
+      // 逐封 SELECT 过源文件夹：结束后切回 INBOX，IDLE 才能继续盯收件箱
+      await this.openInboxForIdle()
       return { moved, failed }
     })
   }
@@ -1075,6 +1165,8 @@ export class SyncEngine {
       this.startReconcileTimer()
       this.startHealthWatch()
       this.startArchiveTimer()
+      // 重连/启动成功后补一次检查：断网或睡眠正好错过 6h tick 时不必再等一轮
+      this.maybeArchiveOnTimer()
     } catch (error) {
       if (!this.stopped) {
         // 首次同步失败保留阶段（重启/重连后从这里续跑），只记下原因给卡片与面板
@@ -1238,6 +1330,8 @@ export class SyncEngine {
         this.startReconcileTimer()
         this.startHealthWatch()
         this.startArchiveTimer()
+        // 重连/启动成功后补一次检查：断网或睡眠正好错过 6h tick 时不必再等一轮
+        this.maybeArchiveOnTimer()
         this.startBackfill(() => this.finishFirstSync())
       }
     } finally {
@@ -1614,6 +1708,8 @@ export class SyncEngine {
       this.startReconcileTimer()
       this.startHealthWatch()
       this.startArchiveTimer()
+      // 重连/启动成功后补一次检查：断网或睡眠正好错过 6h tick 时不必再等一轮
+      this.maybeArchiveOnTimer()
     } else {
       this.dropDeadConnection()
       if (!this.retryTimer) this.scheduleReconnect()
@@ -1733,9 +1829,24 @@ export class SyncEngine {
   /** 后台维护链：本地摘要 → 一次性历史修正 → 缺正文补齐。都是串行的，做得慢也不影响收新信。 */
   private async backgroundUpkeep(): Promise<void> {
     this.repairSnippets()
+    await this.repairBodyBytes()
     await this.refreshAttachmentFlags()
     await this.refreshRecipientNames()
     await this.bodyBackfillLoop()
+  }
+
+  /**
+   * 历史邮件还没写 `body_bytes`（迁移 v24 之前落库的）：分批回填，供邮箱管理统计占用。
+   * 每批 50 封、批间让出事件循环，避免一次性读几百 MB 正文。
+   */
+  private async repairBodyBytes(): Promise<void> {
+    for (let round = 0; round < 400; round += 1) {
+      const rows = messagesMissingBodyBytes(this.account.id, 50)
+      if (rows.length === 0) return
+      for (const row of rows) setMessageBodyBytes(row.id, row.bytes)
+      if (rows.length < 50) return
+      await new Promise<void>((resolve) => setImmediate(resolve))
+    }
   }
 
   /** 正文已在库里但摘要为空的记录，本地补一次（老数据无需联网）。 */
@@ -2207,6 +2318,7 @@ export class SyncEngine {
   }
 
   /** 清空文件夹：服务端 EXPUNGE 整个 UID 空间，本地一并清库；失败不动本地。 */
+  /** 清空文件夹：服务器 EXPUNGE + 本地删行；按批推进并上报进度，部分失败只删确认消失的行。 */
   emptyFolder(folderId: string): Promise<{ deleted: number; failed: number }> {
     return this.schedule(async () => {
       const folder = getFolder(folderId)
@@ -2215,35 +2327,56 @@ export class SyncEngine {
       const client = this.client
       if (!client) throw ipcError("network", "未连接")
       const ids = messageIdsInFolder(folder.id)
+      const locators = messageLocators(ids)
       const lock = await client.getMailboxLock(folder.path)
-      let remaining = 0
+      let remaining: number[] | null = null
       let serverBefore = 0
       try {
         const mailbox = client.mailbox
         if (!mailbox) return { deleted: 0, failed: ids.length }
-        const before = Number(mailbox.exists ?? 0)
-        serverBefore = before
-        if (before > 0) {
+        const uids = await this.fetchAllServerUids(client)
+        serverBefore = uids.length
+        const left = new Set<number>()
+        let processed = 0
+        this.hooks.emitEmptyProgress({
+          folderId: folder.id,
+          phase: "server",
+          done: 0,
+          total: serverBefore,
+          deleted: 0,
+          failed: 0
+        })
+        for (let offset = 0; offset < uids.length; offset += EMPTY_BATCH) {
+          if (this.stopped) break
+          const chunk = uids.slice(offset, offset + EMPTY_BATCH)
           await this.withoutServerEvents(async () => {
-            await client.messageDelete("1:*", { uid: false })
-            // QQ/部分服务器对批量 EXPUNGE 不可靠：复查一次，剩下的按 UID 逐批补删。
-            // 服务器已经把 exists 归零时不必再 FETCH（空箱的 1:* 有些服务器会回 BAD）。
-            const current = client.mailbox
-            if (current && Number(current.exists ?? 0) > 0) {
-              const left: number[] = []
-              for await (const message of client.fetch("1:*", { uid: true }, { uid: true })) {
-                if (typeof message.uid === "number") left.push(message.uid)
-              }
-              if (left.length > 0) {
-                await client.messageDelete(left.join(","), { uid: true })
-                for await (const message of client.fetch("1:*", { uid: true }, { uid: true })) {
-                  if (typeof message.uid === "number") remaining += 1
-                }
+            // imapflow 的 messageDelete 失败返回 false 不抛异常
+            const ok = await client.messageDelete(chunk.join(","), { uid: true })
+            if (!ok) logger.warn("[sync] empty batch delete returned false", folder.path)
+            let pending = await this.fetchSomeServerUids(client, chunk)
+            for (const uid of pending) {
+              const one = await client.messageDelete(String(uid), { uid: true })
+              if (!one) {
+                const still = await client.fetchOne(String(uid), { flags: true }, { uid: true })
+                if (still) logger.error("[sync] empty retry left", folder.path, uid)
               }
             }
+            // 以复查结果为准，仍存在的留给最后统计
+            pending = await this.fetchSomeServerUids(client, chunk)
+            for (const uid of pending) left.add(uid)
+          })
+          processed += chunk.length
+          this.hooks.emitEmptyProgress({
+            folderId: folder.id,
+            phase: "server",
+            done: processed,
+            total: serverBefore,
+            deleted: serverBefore - left.size,
+            failed: left.size
           })
         }
-        if (remaining === 0) {
+        remaining = [...left]
+        if (remaining.length === 0) {
           const uidNext = Math.max(Number(mailbox.uidNext), folder.uidNext ?? 0)
           updateFolderCursor(folder.id, {
             uidValidity: Number(mailbox.uidValidity),
@@ -2253,22 +2386,107 @@ export class SyncEngine {
         }
       } catch (error) {
         logger.error("[sync] empty folder failed", folder.path, String(error))
-        return { deleted: 0, failed: ids.length }
+        // 失败时尽量再核一次服务器；核不出来就不动本地，避免误删
+        try {
+          remaining = await this.fetchAllServerUids(client)
+        } catch {
+          return { deleted: 0, failed: ids.length }
+        }
       } finally {
         lock.release()
       }
-      if (remaining > 0) {
-        logger.error("[sync] empty folder left", remaining, "on server", folder.path)
-        return { deleted: Math.max(0, ids.length - remaining), failed: remaining }
+
+      if (remaining === null) return { deleted: 0, failed: ids.length }
+      const remainingSet = new Set(remaining)
+      const targetIds =
+        remaining.length > 0
+          ? locators.filter((item) => item.uid < 1 || !remainingSet.has(item.uid)).map((item) => item.id)
+          : ids
+      // 本地删行分批，批间让出事件循环（每行都触发 FTS 删除触发器）
+      let done = 0
+      this.hooks.emitEmptyProgress({
+        folderId: folder.id,
+        phase: "local",
+        done: 0,
+        total: targetIds.length,
+        deleted: done,
+        failed: remaining.length
+      })
+      for (let offset = 0; offset < targetIds.length; offset += 800) {
+        const slice = targetIds.slice(offset, offset + 800)
+        deleteMessageRows(slice)
+        done += slice.length
+        this.hooks.emitEmptyProgress({
+          folderId: folder.id,
+          phase: "local",
+          done,
+          total: targetIds.length,
+          deleted: done,
+          failed: remaining.length
+        })
+        await new Promise<void>((resolve) => setImmediate(resolve))
       }
-      dropMessageCaches(ids)
-      clearFolderMessages(folder.id)
-      resetBackfillUid(folder.id)
+
+      if (remaining.length > 0) {
+        this.forgetPendingFlags(
+          folder.id,
+          locators
+            .filter((item) => item.uid >= 1 && !remainingSet.has(item.uid))
+            .map((item) => item.uid)
+        )
+        logger.error("[sync] empty folder left", remaining.length, "on server", folder.path)
+      } else {
+        clearFolderCarry(folder.id)
+        this.forgetPendingFlags(folder.id)
+        resetBackfillUid(folder.id)
+        this.lastFolderSyncAt.set(folder.id, Date.now())
+      }
+      const result = {
+        deleted: remaining.length > 0 ? targetIds.length : Math.max(ids.length, serverBefore),
+        failed: remaining.length
+      }
       updateFolderCounts(folder.id, countFolder(folder.id))
-      this.lastFolderSyncAt.set(folder.id, Date.now())
       this.hooks.emit({ type: "messages", accountId: this.account.id, folderId: folder.id, added: 0 })
-      return { deleted: Math.max(ids.length, serverBefore), failed: 0 }
+      return result
     })
+  }
+
+  /** 逐封 UID 拉取（清空文件夹的复查用）。 */
+  private async fetchAllServerUids(client: ImapFlow): Promise<number[]> {
+    const uids: number[] = []
+    for await (const message of client.fetch("1:*", { uid: true }, { uid: true })) {
+      if (typeof message.uid === "number") uids.push(message.uid)
+    }
+    return uids
+  }
+
+  /** 只拉一组 UID 的复查（清空文件夹按批验证）。 */
+  private async fetchSomeServerUids(client: ImapFlow, uids: number[]): Promise<number[]> {
+    if (uids.length === 0) return []
+    const left: number[] = []
+    for await (const message of client.fetch(uids.join(","), { uid: true }, { uid: true })) {
+      if (typeof message.uid === "number") left.push(message.uid)
+    }
+    return left
+  }
+
+  /** 内存与持久化队列里同时丢弃指定文件夹（或部分 UID）的待推送已读。 */
+  private forgetPendingFlags(folderId: string, uids?: number[]): void {
+    if (uids && uids.length > 0) {
+      const wanted = new Set(uids)
+      for (const key of [...this.pendingFlags.keys()]) {
+        const separator = key.lastIndexOf(":")
+        if (key.slice(0, separator) !== folderId) continue
+        if (wanted.has(Number(key.slice(separator + 1)))) this.pendingFlags.delete(key)
+      }
+      deletePendingFlags(folderId, uids)
+      return
+    }
+    const prefix = folderId + ":"
+    for (const key of [...this.pendingFlags.keys()]) {
+      if (key.startsWith(prefix)) this.pendingFlags.delete(key)
+    }
+    deletePendingFlagsForFolder(folderId)
   }
 
   /** 本地发起的删除：默认进垃圾箱（可恢复），永久删除才 EXPUNGE。 */
@@ -2430,7 +2648,12 @@ export class SyncEngine {
           }
           for (const uid of [...remaining]) {
             try {
-              await client.messageDelete(String(uid), { uid: true })
+              // 失败返回 false 不抛异常：返回 false 时再确认一次服务器上是否还在
+              const ok = await client.messageDelete(String(uid), { uid: true })
+              if (!ok) {
+                const still = await client.fetchOne(String(uid), { flags: true }, { uid: true })
+                if (still) continue
+              }
               remaining.delete(uid)
             } catch (error) {
               logger.error("[sync] delete retry failed", group.folder.path, uid, String(error))
@@ -2442,6 +2665,10 @@ export class SyncEngine {
           const goneIds = gone.map((item) => item.id)
           dropMessageCaches(goneIds)
           deleteMessageRows(goneIds)
+          this.forgetPendingFlags(
+            group.folder.id,
+            gone.map((item) => item.uid).filter((uid) => uid >= 1)
+          )
         }
         deleted += gone.length
         failed += group.items.length - gone.length

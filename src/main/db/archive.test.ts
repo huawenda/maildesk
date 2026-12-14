@@ -37,14 +37,15 @@ const message = (uid: number, sentAt: number, patch: Partial<IncomingMessage> = 
   ...patch
 })
 
-const insertFolder = (id: string, path: string, role: string | null) =>
+const insertFolder = (id: string, path: string, role: string | null, enabled = 1) =>
   run(
-    "INSERT INTO folder (id, account_id, path, name, role, enabled) VALUES (?, ?, ?, ?, ?, 1)",
+    "INSERT INTO folder (id, account_id, path, name, role, enabled) VALUES (?, ?, ?, ?, ?, ?)",
     id,
     ACCOUNT,
     path,
     path,
-    role
+    role,
+    enabled
   )
 
 beforeAll(() => {
@@ -62,6 +63,8 @@ beforeAll(() => {
   insertFolder("inbox", "INBOX", "inbox")
   insertFolder("custom", "Work", null)
   insertFolder("trash", "Trash", "trash")
+  // 用户隐藏（不同步）的文件夹：里面的邮件不应被自动归档
+  insertFolder("off", "Hidden", null, 0)
 
   const now = Date.now()
   const old = now - 200 * DAY
@@ -74,6 +77,7 @@ beforeAll(() => {
   ])
   saveIncoming("custom", [message(6, old)])
   saveIncoming("trash", [message(7, old)])
+  saveIncoming("off", [message(8, old)])
 
   // 附件：message 5 有一个未缓存附件，用来验证预览的「待下载」
   run(
@@ -95,6 +99,11 @@ describe("archiveCandidates", () => {
   it("scope=inbox 时不含自建文件夹", () => {
     const ids = archiveCandidates(ACCOUNT, 6, "inbox", 100).map((item) => item.uid)
     expect(ids.sort()).toEqual([1, 5])
+  })
+
+  it("未启用的文件夹不进入候选（即使符合年龄与已读条件）", () => {
+    const ids = archiveCandidates(ACCOUNT, 6, "all", 100).map((item) => item.uid)
+    expect(ids).not.toContain(8)
   })
 
   it("已归档的行不再作为候选，并搬进本地收件箱", () => {

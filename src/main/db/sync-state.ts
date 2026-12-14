@@ -21,7 +21,7 @@ export interface PendingFlagRow {
 export interface SyncPassStart {
   accountId: string
   folderId: string
-  kind: "bootstrap" | "delta" | "reconcile" | "backfill"
+  kind: "bootstrap" | "delta" | "reconcile" | "backfill" | "archive"
   mode: SyncMode
 }
 
@@ -216,6 +216,11 @@ export function deletePendingFlags(folderId: string, uids: number[]): void {
   if (uids.length === 0) return
   const placeholders = uids.map(() => "?").join(",")
   run(`DELETE FROM pending_flag WHERE folder_id = ? AND uid IN (${placeholders})`, folderId, ...uids)
+}
+
+/** 清空文件夹后整箱丢弃待推送：UID 已经不存在，逐条补推没有意义。 */
+export function deletePendingFlagsForFolder(folderId: string): void {
+  run("DELETE FROM pending_flag WHERE folder_id = ?", folderId)
 }
 
 export function countPendingFlags(accountId: string): number {

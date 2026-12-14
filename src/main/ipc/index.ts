@@ -66,6 +66,7 @@ import {
   markReadRemote,
   markFolderRead,
   emptyFolder,
+  emptyLocalFolder,
   trashAllFolder,
   moveMessages,
   copyMessages,
@@ -256,6 +257,7 @@ export function registerIpc(): void {
   ipcMain.handle(CH.foldersMarkRead, (_event, raw: unknown) => markFolderRead(parse(idSchema, raw)))
   ipcMain.handle(CH.foldersEmpty, (_event, raw: unknown) => emptyFolder(parse(idSchema, raw)))
   ipcMain.handle(CH.foldersTrashAll, (_event, raw: unknown) => trashAllFolder(parse(idSchema, raw)))
+  ipcMain.handle(CH.foldersEmptyLocal, (_event, raw: unknown) => emptyLocalFolder(parse(idSchema, raw)))
   // 邮箱管理：按文件夹统计邮件数 / 正文体积（只读，纯本地 SQL）
   ipcMain.handle(CH.foldersUsage, (_event, raw: unknown) => folderUsage(parse(idSchema, raw)))
   ipcMain.handle(CH.foldersLocal, () => listLocalFolders())

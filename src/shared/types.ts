@@ -429,6 +429,8 @@ export interface AccountSyncSnapshot {
   pendingFlags: number
   /** 已本地搬走、等待对账回填真实 UID 的移动条数（无 UIDPLUS 服务器） */
   pendingMoves: number
+  /** 正在跑「立即归档 / 自动归档」 */
+  archiving: boolean
   /** 最近几轮扫描（持久化，重启后仍在；新的在前） */
   recentPasses: SyncPassSummary[]
   /** 首次同步进度；没跑过或已清空为 null */
@@ -536,6 +538,31 @@ export interface ArchiveResult {
   failed: number
 }
 
+/** 「清空文件夹」进行中的进度（主进程按批推送）。 */
+export interface FolderEmptyProgress {
+  folderId: string
+  /** server = 正在删服务器副本；local = 正在清本地行 */
+  phase: "server" | "local"
+  done: number
+  total: number
+  /** 已确认删除 / 仍失败的数量（服务器阶段按 UID，本地阶段按行） */
+  deleted: number
+  failed: number
+}
+
+/** 「立即归档」进行中的进度（主进程按封推送）。 */
+export interface ArchiveProgress {
+  accountId: string
+  /** 已处理封数 / 本轮候选总数 */
+  done: number
+  total: number
+  archived: number
+  skipped: number
+  failed: number
+  /** 当前正在处理的邮件主题（可选，用于进度文案） */
+  subject?: string
+}
+
 /** UI 可写的规则字段；lastRun* 由主进程回写 */
 export type ArchiveRuleInput = Pick<ArchiveRule, "enabled" | "months" | "scope" | "batchSize">
 
@@ -577,12 +604,16 @@ export interface MailApi {
     setEnabled(accountId: string, paths: string[]): Promise<Folder[]>
     /** 侧栏自建文件夹拖拽排序：按给定 id 顺序重写 sort_order */
     reorder(ids: string[]): Promise<void>
+    /** 清空文件夹的进度；返回取消订阅函数 */
+    onEmptyProgress(cb: (progress: FolderEmptyProgress) => void): () => void
     /** 整箱标为已读（本地 + 服务器一次 STORE） */
     markRead(folderId: string): Promise<{ updated: number }>
     /** 清空文件夹：把其中的邮件全部移到「已删除」（可恢复） */
     trashAll(folderId: string): Promise<{ moved: number; failed: number }>
     /** 清空文件夹（服务器与本地永久删除；邮箱管理页用） */
     empty(folderId: string): Promise<{ deleted: number; failed: number }>
+    /** 清空 MailDesk 本地文件夹（只动本地库与附件缓存） */
+    emptyLocal(folderId: string): Promise<{ deleted: number; failed: number }>
     /** 邮箱管理：按文件夹统计本地邮件数与正文体积（不含附件） */
     usage(accountId: string): Promise<FolderUsage[]>
     /** MailDesk 本地文件夹（收件箱 / 已发送 / 用户自建） */
@@ -602,6 +633,8 @@ export interface MailApi {
     preview(accountId: string, rule: ArchiveRuleInput): Promise<ArchivePreview>
     /** 手动跑一轮：先缓存正文与附件，再删服务器副本 */
     run(accountId: string): Promise<ArchiveResult>
+    /** 归档进度（按封推送）；返回取消订阅函数 */
+    onProgress(cb: (progress: ArchiveProgress) => void): () => void
   }
   messages: {
     /** 一次返回该文件夹全部邮件：连接上账户就全量下载，不做渐进式分页。 */

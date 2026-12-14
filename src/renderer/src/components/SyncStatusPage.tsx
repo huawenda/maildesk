@@ -4,6 +4,7 @@ import type {
   AccountSyncSnapshot,
   FirstSyncPhase,
   FirstSyncSnapshot,
+  FolderSyncSnapshot,
   SyncMode,
   SyncOverview,
   SyncState
@@ -11,15 +12,24 @@ import type {
 import { OverlayScrollbar } from "@/components/OverlayScrollbar"
 import { Button } from "@/components/ui/button"
 import { ipcErrorMessage, mail } from "@/lib/ipc"
+import { folderRoleLabel } from "@/lib/live"
 import { getSyncLog, subscribeSyncLog, type SyncEventLogEntry } from "@/lib/sync-log"
 import { syncEventAccountId } from "@/lib/sync-events"
 import { cn } from "@/lib/utils"
 
+/** IMAP 路径的最后一段（自建文件夹在侧栏也是按这一段显示）。 */
+const pathLeaf = (path: string): string => path.split(/[\\/]/).filter(Boolean).pop() ?? path
+
+/**
+ * 文件夹展示名按「侧栏口径」：系统文件夹用中文角色名，自建文件夹只取路径最后一段。
+ * 必须只看这个账户自己的文件夹——同步页可以查看非当前侧栏账户，不能借用侧栏映射。
+ */
+const folderSnapshotLabel = (folder: Pick<FolderSyncSnapshot, "path" | "name" | "role">): string =>
+  folderRoleLabel(folder.role) ?? (pathLeaf(folder.path) || folder.name)
+
 interface SyncStatusPageProps {
   /** 页签是否处于激活状态：只有激活时才轮询 overview，切走就停 */
   active: boolean
-  /** 文件夹路径 → 侧栏展示名（沿用侧栏的分组/命名口径） */
-  folderLabel: (path: string) => string
 }
 
 const SECURITY_LABEL: Record<string, string> = {
@@ -89,7 +99,8 @@ const PASS_KIND_LABEL: Record<string, string> = {
   bootstrap: "首屏",
   delta: "增量",
   reconcile: "对账",
-  backfill: "回溯"
+  backfill: "回溯",
+  archive: "归档"
 }
 
 const passKindLabel = (kind: string): string => PASS_KIND_LABEL[kind] ?? kind
@@ -178,36 +189,34 @@ const folderErrorTitle = (error: string): string => {
   return error
 }
 
-function FolderTable({
-  account,
-  folderLabel
-}: {
-  account: AccountSyncSnapshot
-  folderLabel: (path: string) => string
-}) {
+function FolderTable({ account }: { account: AccountSyncSnapshot }) {
   const folders = account.folders.filter((folder) => folder.enabled)
 
   if (folders.length === 0) {
-    return <div className="mt-2 rounded-md bg-muted/50 px-3 py-2 text-mac-subheadline text-muted-foreground">没有启用的文件夹</div>
+    return (
+      <section className="rounded-lg border border-table-line bg-card px-4 py-3 text-mac-subheadline text-muted-foreground">
+        没有启用的文件夹
+      </section>
+    )
   }
   return (
-    <div className="mt-2 rounded-md border border-table-line">
+    <section className="overflow-hidden rounded-lg border border-table-line bg-card">
       <table className="w-full table-fixed border-separate border-spacing-0 text-mac-subheadline">
         {/* 表头用不透明底色，和卡片白底区分开 */}
         <thead className="bg-background text-muted-foreground">
         <tr>
           <th className="h-7 px-2 text-left align-middle font-medium leading-7">文件夹</th>
-          <th className="h-7 w-14 px-2 text-right align-middle font-medium leading-7">本地</th>
+          <th className="h-7 w-14 px-2 text-center align-middle font-medium leading-7">本地</th>
           <th
-            className="h-7 w-14 px-2 text-right align-middle font-medium leading-7"
+            className="h-7 w-14 px-2 text-center align-middle font-medium leading-7"
             title="本次会话最近一次 SELECT / STATUS 看到的服务端封数；重启后第一次扫描前为空"
           >
             服务端
           </th>
-          <th className="h-7 w-12 px-2 text-right align-middle font-medium leading-7">未读</th>
-          <th className="h-7 w-16 px-2 text-left align-middle font-medium leading-7">回溯</th>
-          <th className="h-7 w-[88px] px-2 text-left align-middle font-medium leading-7">模式</th>
-          <th className="h-7 w-[72px] px-2 text-left align-middle font-medium leading-7">状态</th>
+          <th className="h-7 w-12 px-2 text-center align-middle font-medium leading-7">未读</th>
+          <th className="h-7 w-16 px-2 text-center align-middle font-medium leading-7">回溯</th>
+          <th className="h-7 w-[88px] px-2 text-center align-middle font-medium leading-7">模式</th>
+          <th className="h-7 w-[72px] px-2 text-center align-middle font-medium leading-7">状态</th>
         </tr>
       </thead>
       <tbody>
@@ -216,11 +225,11 @@ function FolderTable({
           return (
           <tr key={folder.id} className="[&>td]:border-t [&>td]:border-table-line">
             <td className="h-7 truncate px-2 align-middle leading-7" title={folder.path}>
-              {folderLabel(folder.path) || folder.name}
+              {folderSnapshotLabel(folder)}
             </td>
             <td
               className={cn(
-                "h-7 px-2 text-right align-middle tabular-nums leading-7",
+                "h-7 px-2 text-center align-middle tabular-nums leading-7",
                 folderDiff !== null && folderDiff < 0 && "text-muted-foreground"
               )}
               title={
@@ -231,18 +240,18 @@ function FolderTable({
             </td>
             <td
               className={cn(
-                "h-7 px-2 text-right align-middle tabular-nums leading-7",
+                "h-7 px-2 text-center align-middle tabular-nums leading-7",
                 folderDiff !== null && folderDiff > 0 ? "font-medium text-primary" : "text-muted-foreground"
               )}
               title={folderDiff !== null && folderDiff > 0 ? `服务端比本地多 ${folderDiff} 封，等待拉取` : undefined}
             >
               {folder.serverCount ?? "—"}
             </td>
-            <td className="h-7 px-2 text-right align-middle tabular-nums leading-7 text-muted-foreground">{folder.unreadCount}</td>
-            <td className="h-7 px-2 align-middle tabular-nums leading-7 text-muted-foreground">{folderBackfillLabel(folder)}</td>
+            <td className="h-7 px-2 text-center align-middle tabular-nums leading-7 text-muted-foreground">{folder.unreadCount}</td>
+            <td className="h-7 px-2 text-center align-middle tabular-nums leading-7 text-muted-foreground">{folderBackfillLabel(folder)}</td>
             <td
               className={cn(
-                "h-7 truncate px-2 align-middle leading-7",
+                "h-7 truncate px-2 text-center align-middle leading-7",
                 folder.syncMode === "qresync" || folder.syncMode === "condstore"
                   ? "text-primary"
                   : "text-muted-foreground"
@@ -266,7 +275,7 @@ function FolderTable({
             </td>
             <td
               className={cn(
-                "h-7 truncate px-2 align-middle leading-7",
+                "h-7 truncate px-2 text-center align-middle leading-7",
                 folder.busy
                   ? "text-primary"
                   : folder.lastError
@@ -294,7 +303,7 @@ function FolderTable({
         })}
         </tbody>
       </table>
-    </div>
+    </section>
   )
 }
 
@@ -317,15 +326,15 @@ function Stat({
   )
 }
 
-function AccountCard({
-  account,
-  folderLabel
-}: {
-  account: AccountSyncSnapshot
-  folderLabel: (path: string) => string
-}) {
+function AccountCard({ account }: { account: AccountSyncSnapshot }) {
   const progress = account.progress
   const bodies = account.bodies
+  const progressFolder = progress ? account.folders.find((folder) => folder.path === progress.folder) : undefined
+  const progressLabel = progress
+    ? progressFolder
+      ? folderSnapshotLabel(progressFolder)
+      : pathLeaf(progress.folder)
+    : ""
   // 本地 / 服务端汇总：服务端比本地多 = 还有没拉下来的邮件，用主色标出来
   const localTotal = account.folders.reduce((sum, folder) => sum + (folder.enabled ? folder.localCount : 0), 0)
   const serverKnown = account.folders.filter((folder) => folder.enabled && folder.serverCount !== null).length
@@ -340,7 +349,7 @@ function AccountCard({
   const lastPassFolder = lastPass ? account.folders.find((folder) => folder.id === lastPass.folderId) : undefined
   const lastPassMode = lastPass ? (lastPass.mode ? MODE_LABEL[lastPass.mode] : "未知") : ""
   const lastPassTitle = lastPass
-    ? `${lastPassFolder ? folderLabel(lastPassFolder.path) || lastPassFolder.name : lastPass.folderId} · ${lastPassMode} · ${clock(
+    ? `${lastPassFolder ? folderSnapshotLabel(lastPassFolder) : lastPass.folderId} · ${lastPassMode} · ${clock(
         lastPass.startedAt
       )}${lastPass.durationMs === null ? " · 进行中" : ` · ${lastPass.durationMs} ms`}${
         lastPass.added !== null ? ` · 新增 ${lastPass.added}` : ""
@@ -405,6 +414,11 @@ function AccountCard({
             {account.backfilling || account.reconciling ? (
               <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-mac-subheadline text-muted-foreground">
                 {account.backfilling ? "后台补全" : "后台对账"}
+              </span>
+            ) : null}
+            {account.archiving ? (
+              <span className="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-mac-subheadline font-medium text-primary">
+                归档中
               </span>
             ) : null}
             {account.nextRetryAt !== undefined ? (
@@ -503,7 +517,7 @@ function AccountCard({
       {progress ? (
         <div className="mt-2">
           <div className="flex items-center justify-between text-mac-subheadline text-muted-foreground">
-            <span className="min-w-0 truncate">{folderLabel(progress.folder) || progress.folder}</span>
+            <span className="min-w-0 truncate">{progressLabel}</span>
             <span className="shrink-0 tabular-nums">
               {progress.fetched} / {progress.total || "?"}
             </span>
@@ -543,8 +557,6 @@ function AccountCard({
           <span className="tabular-nums">排队中 · 缺 {account.totals.missingBody} 封</span>
         </div>
       ) : null}
-
-      <FolderTable account={account} folderLabel={folderLabel} />
     </section>
   )
 }
@@ -631,6 +643,10 @@ function EventRow({
       tone = event.done ? "success" : event.error ? "error" : "active"
       break
     }
+    case "archive":
+      text = `归档：成功 ${event.archived} 封 · 跳过 ${event.skipped} 封 · 失败 ${event.failed} 封`
+      tone = event.failed > 0 ? "error" : event.archived > 0 ? "success" : "muted"
+      break
   }
   const accountId = syncEventAccountId(event)
   const account = accountOf(accountId)
@@ -657,7 +673,7 @@ function EventRow({
   )
 }
 
-export function SyncStatusPage({ active, folderLabel }: SyncStatusPageProps) {
+export function SyncStatusPage({ active }: SyncStatusPageProps) {
   // 时间线来自模块级 store：订阅只发生在同步页签内部，App 不再因每条同步事件重渲染
   const events = useSyncExternalStore(subscribeSyncLog, getSyncLog)
   const [overview, setOverview] = useState<SyncOverview | null>(null)
@@ -740,12 +756,12 @@ export function SyncStatusPage({ active, folderLabel }: SyncStatusPageProps) {
     const byPath = new Map<string, string>()
     for (const account of accounts) {
       for (const folder of account.folders) {
-        byId.set(folder.id, folderLabel(folder.path) || folder.name)
-        byPath.set(folder.path, folderLabel(folder.path) || folder.name)
+        byId.set(folder.id, folderSnapshotLabel(folder))
+        byPath.set(folder.path, folderSnapshotLabel(folder))
       }
     }
     return { byId, byPath }
-  }, [accounts, folderLabel])
+  }, [accounts])
 
   const accountIndex = useMemo(() => {
     const map = new Map<string, string>()
@@ -900,11 +916,11 @@ export function SyncStatusPage({ active, folderLabel }: SyncStatusPageProps) {
                 </div>
               ) : null}
               {activeAccount ? (
-                <AccountCard
-                  key={activeAccount.accountId}
-                  account={activeAccount}
-                  folderLabel={folderLabel}
-                />
+                <>
+                  <AccountCard key={activeAccount.accountId} account={activeAccount} />
+                  {/* 文件夹表与同步信息是同级卡片：表格不再嵌在账户卡里（2026-12-14） */}
+                  <FolderTable account={activeAccount} />
+                </>
               ) : null}
             </>
           )}

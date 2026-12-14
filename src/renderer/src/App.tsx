@@ -243,6 +243,14 @@ export default function App() {
       if (durationMs !== undefined) parts.push(`用时 ${formatDuration(durationMs)}`)
       showNotice(parts.join(" · "), "neutral")
     },
+    onArchiveDone: ({ archived, skipped, failed }) => {
+      // 对话框可能已经关闭（后台继续），完成反馈统一放在这里
+      if (archived === 0 && skipped === 0 && failed === 0) return
+      const parts = [`归档完成 · ${archived} 封`]
+      if (skipped > 0) parts.push(`跳过 ${skipped}`)
+      if (failed > 0) parts.push(`失败 ${failed}`)
+      showNotice(parts.join(" · "), failed > 0 ? "error" : "neutral")
+    },
     onGuard: (event) => {
       const now = Date.now()
       const lastAt = guardNoticeAt.current.get(event.folder) ?? 0
@@ -459,14 +467,15 @@ export default function App() {
   }, [items, folderId, activeLabel, live])
 
   // 附件管理页的文件夹下拉：要覆盖所有账户（页面本来就是全账户汇总），
-  // 不能直接复用只装当前账户的 liveFolders（2026-12-04）
+  // 不能直接复用只装当前账户的 liveFolders（2026-12-04）。
+  // 按邮箱账户分组：每个账户一个小标题，组内只写文件夹名（2026-12-14 用户要求）
   const [attachmentFolders, setAttachmentFolders] = useState<{
-    server: { id: string; label: string }[]
+    serverGroups: { accountId: string; label: string; folders: { id: string; label: string }[] }[]
     local: { id: string; label: string }[]
-  }>({ server: [], local: [] })
+  }>({ serverGroups: [], local: [] })
   useEffect(() => {
     if (!live) {
-      setAttachmentFolders({ server: [], local: [] })
+      setAttachmentFolders({ serverGroups: [], local: [] })
       return
     }
     let cancelled = false
@@ -474,21 +483,20 @@ export default function App() {
       .list()
       .then((list) => {
         if (cancelled) return
-        const enabled = list.filter((folder) => folder.enabled)
-        const toOption = (folder: Folder) => ({
-          id: folder.id,
-          // 多账户时服务端文件夹带上邮箱，避免两个「收件箱」分不清
-          label:
-            accounts.length > 1
-              ? `${folderDisplayLabel(folder)} · ${accounts.find((account) => account.id === folder.accountId)?.email ?? ""}`
-              : folderDisplayLabel(folder)
-        })
+        const enabled = list.filter((folder) => folder.enabled && !folder.local)
         setAttachmentFolders({
-          server: enabled.filter((folder) => !folder.local).map(toOption),
-          local: enabled.filter((folder) => folder.local).map((folder) => ({
-            id: folder.id,
-            label: folderDisplayLabel(folder)
-          }))
+          serverGroups: accounts
+            .map((account) => ({
+              accountId: account.id,
+              label: account.email,
+              folders: enabled
+                .filter((folder) => folder.accountId === account.id)
+                .map((folder) => ({ id: folder.id, label: folderDisplayLabel(folder) }))
+            }))
+            .filter((group) => group.folders.length > 0),
+          local: list
+            .filter((folder) => folder.enabled && folder.local)
+            .map((folder) => ({ id: folder.id, label: folderDisplayLabel(folder) }))
         })
       })
       .catch((error) => {
@@ -1034,15 +1042,15 @@ export default function App() {
     [tabs, activeAccountId, folderId, showNotice]
   )
 
-  /** 邮箱管理里的本地文件夹删除：只动本地库（永久删行 + 清附件缓存），不碰任何服务器 */
+  /** 邮箱管理里的本地文件夹删除：主进程分批清库 + 清缓存，不再由渲染层取全量 id */
   const emptyLocalFolderFromManager = useCallback(
     async (id: string, label: string) => {
       try {
-        const list = await mail.messages.list(id)
-        if (list.length === 0) return { deleted: 0, failed: 0 }
-        const ids = list.map((item) => item.id)
-        const result = await mail.messages.remove(ids, true)
-        tabs.remove(new Set(ids))
+        const result = await mail.folders.emptyLocal(id)
+        const openIds = tabs.tabs.flatMap((tab) =>
+          tab.kind === "mail" && tab.message.folderId === id ? [tab.message.id] : []
+        )
+        tabs.remove(openIds)
         folderCacheRef.current.delete(`${activeAccountId ?? ""}|${id}`)
         if (folderId === id) {
           setItems([])
@@ -1733,7 +1741,7 @@ export default function App() {
           {tabs.syncOpen ? (
             <div className={cn("flex min-h-0 flex-1 flex-col", !syncActive && "hidden")}>
               <Suspense fallback={null}>
-                <SyncStatusPage active={syncActive} folderLabel={folderLabelOfPath} />
+                <SyncStatusPage active={syncActive} />
               </Suspense>
             </div>
           ) : null}

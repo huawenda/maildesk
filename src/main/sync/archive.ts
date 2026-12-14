@@ -23,6 +23,8 @@ export interface ArchiveContext {
   cacheAttachment(messageId: string, attachmentId: string): Promise<boolean>
   /** 删除服务器副本；服务器上已不存在视为成功 */
   deleteServerCopy(folder: Folder, uid: number): Promise<void>
+  /** 归档成功（本地行已搬走）：清掉该源 UID 的待推送状态 */
+  onArchived?(messageId: string, folderId: string, uid: number): void
 }
 
 export interface ArchiveRunOptions {
@@ -30,6 +32,15 @@ export interface ArchiveRunOptions {
   limit: number
   /** 归档后的本地目标文件夹（默认 MailDesk / 收件箱） */
   targetFolderId: string
+  /** 进度回调：每封开始前与整轮结束时各一次（不带 UI 依赖，主进程自己广播） */
+  onProgress?: (progress: {
+    done: number
+    total: number
+    archived: number
+    skipped: number
+    failed: number
+    subject?: string
+  }) => void
 }
 
 export interface ArchiveRunOutcome extends ArchiveResult {
@@ -59,11 +70,25 @@ export async function runArchive(
   await ctx.ensureConnected()
   if (!ctx.client()) throw new Error("未连接")
 
+  let processed = 0
+  const report = (subject?: string): void => {
+    options.onProgress?.({
+      done: processed,
+      total: candidates.length,
+      archived,
+      skipped,
+      failed,
+      ...(subject ? { subject } : {})
+    })
+  }
+
   for (const candidate of candidates) {
     if (ctx.stopped()) break
+    report(candidate.subject ?? undefined)
     const folder = getFolder(candidate.folderId)
     if (!folder) {
       skipped += 1
+      processed += 1
       continue
     }
 
@@ -101,14 +126,20 @@ export async function runArchive(
       }
 
       archiveIntoLocalFolder(candidate.id, options.targetFolderId, Date.now())
+      ctx.onArchived?.(candidate.id, folder.id, candidate.uid)
       archived += 1
     } catch (error) {
       failed += 1
       const text = `${folder.path}#${candidate.uid}: ${String(error)}`
       if (errors.length < 20) errors.push(text)
       logger.error("[archive] failed", ctx.accountEmail, text)
+    } finally {
+      processed += 1
     }
   }
+
+  // 结束态也推一次：UI 用它把进度条补满并显示最终计数
+  report()
 
   if (archived > 0 || failed > 0 || skipped > 0) {
     logger.info(

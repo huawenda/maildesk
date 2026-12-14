@@ -26,6 +26,8 @@ export const CH = {
   foldersMarkRead: "folders:mark-read",
   foldersEmpty: "folders:empty",
   foldersTrashAll: "folders:trash-all",
+  foldersEmptyProgress: "folders:empty-progress",
+  foldersEmptyLocal: "folders:empty-local",
   foldersUsage: "folders:usage",
   foldersLocal: "folders:local",
   foldersCreateLocal: "folders:create-local",
@@ -36,6 +38,7 @@ export const CH = {
   archiveSave: "archive:save",
   archivePreview: "archive:preview",
   archiveRun: "archive:run",
+  archiveProgress: "archive:progress",
 
   messagesList: "messages:list",
   messagesGet: "messages:get",

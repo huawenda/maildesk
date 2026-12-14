@@ -171,9 +171,9 @@ export function AttachmentsPage({
   /** 页签当前是否可见：隐藏时暂停记录滚动位置，重新可见时还原 */
   active: boolean
   accounts: Account[]
-  /** 文件夹筛选选项：服务端账户与 MailDesk 本地账户分开，避免「收件箱 / 已发送」重名 */
+  /** 文件夹筛选选项：按邮箱账户分组，MailDesk 本地账户单独一组，避免「收件箱 / 已发送」重名 */
   folders: {
-    server: { id: string; label: string }[]
+    serverGroups: { accountId: string; label: string; folders: { id: string; label: string }[] }[]
     local: { id: string; label: string }[]
   }
   /** 关键词由 App 持有（标题栏搜索框），附件页只负责展示结果 */
@@ -183,7 +183,6 @@ export function AttachmentsPage({
 }) {
   const {
     status,
-    accountId,
     folderId,
     sort,
     direction,
@@ -400,15 +399,13 @@ export function AttachmentsPage({
   )
 
   const empty = items.length === 0
-  const filtered = status !== "all" || accountId !== "" || folderId !== "" || query.trim() !== ""
+  const filtered = status !== "all" || folderId !== "" || query.trim() !== ""
   const folderItems = [
     { value: "all", label: "全部文件夹" },
-    ...folders.server.map((folder) => ({ value: folder.id, label: folder.label })),
+    ...folders.serverGroups.flatMap((group) =>
+      group.folders.map((folder) => ({ value: folder.id, label: folder.label }))
+    ),
     ...folders.local.map((folder) => ({ value: folder.id, label: folder.label }))
-  ]
-  const accountItems = [
-    { value: "all", label: "全部账户" },
-    ...accounts.map((account) => ({ value: account.id, label: account.email }))
   ]
 
   return (
@@ -424,19 +421,20 @@ export function AttachmentsPage({
           </SelectTrigger>
           <SelectContent style={{ maxHeight: "min(360px, calc(100vh - 120px))" }}>
             <SelectItem value="all">全部文件夹</SelectItem>
-            {folders.server.length > 0 ? (
+            {folders.serverGroups.length > 0 ? (
               <>
                 <SelectSeparator />
-                <SelectGroup>
-                  <SelectLabel>
-                    {accounts.length === 1 ? accounts[0].email : "服务端账户"}
-                  </SelectLabel>
-                  {folders.server.map((folder) => (
-                    <SelectItem key={folder.id} value={folder.id}>
-                      {folder.label}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
+                {folders.serverGroups.map((group, index) => (
+                  <SelectGroup key={group.accountId}>
+                    {index > 0 ? <SelectSeparator /> : null}
+                    <SelectLabel>{group.label}</SelectLabel>
+                    {group.folders.map((folder) => (
+                      <SelectItem key={folder.id} value={folder.id}>
+                        {folder.label}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                ))}
               </>
             ) : null}
             {folders.local.length > 0 ? (
@@ -467,21 +465,6 @@ export function AttachmentsPage({
             ))}
           </TabsList>
         </Tabs>
-        {accounts.length > 1 ? (
-          <Select value={accountId || "all"} items={accountItems} onValueChange={(value) => setFilter({ accountId: value && value !== "all" ? value : "" })}>
-            <SelectTrigger size="sm" className="h-8 w-[180px] text-mac-callout" aria-label="按账户筛选">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">全部账户</SelectItem>
-              {accounts.map((account) => (
-                <SelectItem key={account.id} value={account.id}>
-                  {account.email}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        ) : null}
       </div>
 
       <div

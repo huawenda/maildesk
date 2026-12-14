@@ -11,6 +11,7 @@ import {
   countPendingFlags,
   deletePendingFlag,
   deletePendingFlags,
+  deletePendingFlagsForFolder,
   finishSyncPass,
   folderSyncStates,
   getFolderSyncFacts,
@@ -82,6 +83,13 @@ describe("pending_flag", () => {
     deletePendingFlags(FOLDER, [21, 22])
 
     expect(loadPendingFlags(ACCOUNT).map((row) => row.uid).sort()).toEqual([10, 11])
+  })
+
+  it("清空文件夹时整箱丢弃待推送已读", () => {
+    expect(countPendingFlags(ACCOUNT)).toBe(2)
+    deletePendingFlagsForFolder(FOLDER)
+    expect(loadPendingFlags(ACCOUNT)).toHaveLength(0)
+    expect(countPendingFlags(ACCOUNT)).toBe(0)
   })
 })
 

@@ -7,6 +7,8 @@ import { existsSync } from "node:fs"
 import { access } from "node:fs/promises"
 import type {
   ArchivePreview,
+  ArchiveProgress,
+  FolderEmptyProgress,
   ArchiveResult,
   ArchiveRule,
   AttachmentListItem,
@@ -25,6 +27,7 @@ import { getFolder, listFolders, LOCAL_ACCOUNT_ID, updateFolderCounts } from "..
 import {
   countFolder,
   deleteMessages as deleteMessageRows,
+  deleteMessagesInFolderChunk,
   duplicateMessage,
   getAttachment,
   getMessageAttachments,
@@ -75,7 +78,9 @@ function engineFor(accountId: string): SyncEngine | null {
   const engine = new SyncEngine(account, {
     emit: emitSync,
     emitAttachmentState: broadcastAttachmentState,
-    emitAttachmentProgress: broadcastAttachmentProgress
+    emitAttachmentProgress: broadcastAttachmentProgress,
+    emitArchiveProgress: broadcastArchiveProgress,
+    emitEmptyProgress: broadcastFolderEmptyProgress
   })
   engines.set(accountId, engine)
   return engine
@@ -87,6 +92,20 @@ export function broadcastAttachmentState(event: AttachmentStateEvent): void {
   emitDownloads()
   for (const win of BrowserWindow.getAllWindows()) {
     if (!win.isDestroyed()) win.webContents.send(CH.attachmentsState, event)
+  }
+}
+
+/** 清空文件夹的进度（邮箱管理对话框用）：只广播给窗口。 */
+export function broadcastFolderEmptyProgress(progress: FolderEmptyProgress): void {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) win.webContents.send(CH.foldersEmptyProgress, progress)
+  }
+}
+
+/** 立即归档的进度（归档对话框用）：只广播给窗口，不进同步事件时间线。 */
+export function broadcastArchiveProgress(progress: ArchiveProgress): void {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) win.webContents.send(CH.archiveProgress, progress)
   }
 }
 
@@ -619,6 +638,23 @@ export async function emptyFolder(folderId: string): Promise<{ deleted: number; 
   const engine = engines.get(folder.accountId)
   if (!engine) throw ipcError("network", "未连接")
   return engine.emptyFolder(folderId)
+}
+
+/** MailDesk 本地文件夹：永久清空只动本地库（行 + 附件缓存），分批让出事件循环。 */
+export async function emptyLocalFolder(folderId: string): Promise<{ deleted: number; failed: number }> {
+  const folder = getFolder(folderId)
+  if (!folder || !folder.local) throw ipcError("not-found", "folder")
+  const ids = messageIdsInFolder(folderId)
+  dropMessageCaches(ids)
+  let deleted = 0
+  for (;;) {
+    const rows = deleteMessagesInFolderChunk(folderId)
+    if (rows === 0) break
+    deleted += rows
+    await new Promise<void>((resolve) => setImmediate(resolve))
+  }
+  updateFolderCounts(folderId, countFolder(folderId))
+  return { deleted, failed: 0 }
 }
 
 /** 自动存档（本地归档）规则：读 / 存 / 预览 / 立即执行。 */

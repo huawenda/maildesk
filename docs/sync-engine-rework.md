@@ -129,6 +129,10 @@
 | I8 | 标志冲突以服务器为准，除非本地操作明确未同步且带 `UNCHANGEDSINCE` 成功。 |
 | I9 | 已归档行（`archived_at` 非空、服务器无 UID）不参与对账、不推送、不被删除守卫波及。 |
 | I10 | 任何“服务端列表为空 / 缺少超过一半”的观察，默认视为可疑，不触发删除。 |
+| I11 | 归档只有在服务器删除明确成功（或明确“已不存在”）后才写 `archived_at` 并搬本地；返回不确定一律按失败处理，服务器副本保留。 |
+| I12 | 归档不推进任何同步事实（`last_synced_uid` / `highest_modseq` / `sync_epoch` / `server_snapshot`）；只改 `message` 的归属与 `archived_at`，再重算计数。 |
+| I13 | 用户发起的批量永久删除（清空文件夹 / 永久删除）必须逐 UID 确认服务器删除结果；只有确认已消失的 UID 才能删本地行，不能把 `messageDelete` 的 `false` 当成功。 |
+| I14 | 长任务（归档、批量删除、占用统计）不得在同步调用里长时间占住主线程：数据库写入分批 + 让出事件循环，单次同步 SQL 控制在几十毫秒级；网络操作逐批 await。 |
 
 ---
 
@@ -535,12 +539,168 @@ else: 删除 missing
 | 功能 | 影响 | 约束 |
 | --- | --- | --- |
 | 本地账户 / 本地文件夹 | 无 | `kind='local'` 不进入引擎 |
-| 本地归档 | 无 | `archived_at` 行不参与对账/删除守卫 |
+| 本地归档 | 无（详见 §10.1） | `archived_at` 行不参与对账/删除守卫；引擎负责排队、定时、失败语义与 IDLE 收尾 |
 | 跨账户移动 / 复制 | 无 | 继续走 `manager` 四路分支 |
 | 附件缓存 | 保留 | UIDVALIDITY 重建时按 RFC Message-ID 保住缓存 |
 | 搜索 / 摘要 / 未读 | 无 | 事实列不改变查询语义 |
 | 托盘 / Toast | 无 | `messages.added > 0` 语义不变 |
 | 同步状态面板 | 扩展 | 已增加模式、modseq、守卫拒绝（`last_error`）、待推送数、待认领移动与最近扫描记录；更细的耗时分解仍看日志 |
+
+---
+
+### 10.1 归档（自动存档）与同步引擎的边界
+
+自动存档不是对话框里的旁路任务，它是引擎的 L4 领域操作：由账户串行队列执行、由引擎定时器触发、受同一条主连接与 mailbox lock 约束，必须和同步状态机共享失败语义与事实。§10 只保证“归档行不被新引擎弄坏”，本节定义生命周期与契约（2026-12-14 审计后补）。
+
+#### 生命周期与触发
+
+| 触发 | 入口 | 约束 |
+| --- | --- | --- |
+| 手动 | `archive:run` → `engine.archiveNow()` → `schedule()` | 与 sync / reconcile / backfill 串行；UI 的 `archive:progress` 只反映执行进度 |
+| 自动 | `startArchiveTimer`（bootstrap 收尾、`syncNow` 收尾、首次同步 ready 时启动）每 6h 检查 | 规则启用、`autoPrefetchReady`、连接可用、`lastRunAt` 距今 ≥ 1h、当前没有归档在跑 |
+| 重连补跑 | `bootstrap` / `syncNow` / 健康重连成功后各调一次 `maybeArchiveOnTimer()` | 只读规则 + 间隔判断，不额外触网；避免断网/睡眠正好错过 6h tick 后要再等 6h |
+
+- 引擎内用 `archiving` 布尔互斥：运行中的 `archiveNow()` 返回**同一个 Promise**，定时器在运行中直接跳过，不允许两轮候选重叠。
+- 首次同步暂停 / 引擎 `stopped` 时，手动归档**直接拒绝**并提示「账户未连接或首次同步已暂停」，不得排进死引擎的队列。
+- 自动归档没有独立连接：复用主连接，逐封拿 `mailbox lock`。
+
+#### 候选与范围
+
+- 候选必须 `f.enabled = 1`（隐藏/不同步的文件夹不归档），范围仍按规则：`role='inbox'` 或 `role IS NULL`（「全部」= 收件箱 + 自建文件夹）。
+- 排除未读、星标、`archived_at` 非空、无 `sent_at`、`uid < 1` 的行。
+- 预览与执行共用同一段 `archiveWhere`，加 `enabled` 后两边一致；每轮按 `batchSize`（10–500）截断，最旧优先。
+
+#### 删除服务器副本的契约
+
+1. `imapflow.messageDelete()` 失败时 **返回 `false`，不抛异常**（`dist/cjs/commands/expunge.js`：STORE 失败直接返回，EXPUNGE 失败 catch 后返回）。执行器必须检查返回值：`false` 视为该封失败 → `failed += 1`，**不写 `archived_at`、不搬本地**，服务器副本保留（I11）。
+2. 服务器明确“已不存在”（`not found` / `no such message` 等）视为成功：本地缓存已齐全，可以直接归档。
+3. **UIDPLUS（方案 D，2026-12-14 定）**：有 `UIDPLUS` 时 imapflow 发 `UID EXPUNGE <uid>`，只删目标。没有时退化为普通 `EXPUNGE`，会清掉该文件夹里**所有** `\Deleted`——所以删除前先 `SEARCH DELETED`（只读）：
+   - 返回失败/拿不到 → 不删，整封失败；
+   - 有待删除 UID 且**不全是目标这一封** → 不删，整封失败（日志说明原因，下一轮重试）；
+   - 只有目标或没有 → 才执行 `messageDelete`，此时 `EXPUNGE` 只会清掉目标。
+   检查与 EXPUNGE 之间仍有极小竞态（别的客户端恰好在这个瞬间标记删除），但没有 UIDPLUS 时无法彻底消除。
+4. 删除失败后不重试同一封：本轮跳过，下一轮重新成为候选（附件/正文已在本地，重试成本主要是网络删除）。
+
+#### 队列、IDLE 与计数
+
+- 归档占账户串行队列：一轮 ≤ `batchSize` 封，逐封 `await`，主进程事件循环不被占住；但该账户的新信同步/对账会排在这一轮之后。可接受，但应在日志中记录轮次耗时。
+- **归档结束必须 `await this.openInboxForIdle()`**：范围选「全部」时最后处理的自建箱会成为当前选中箱，不切回 INBOX 会让 IDLE 挂错文件夹，新信只能等 60s 轮询。`moveToLocalFolder` 同样在结束时恢复 INBOX。
+- 归档成功后清掉该 `(源 folder, uid)` 的内存 `pendingFlags` 与持久化 `pending_flag`，避免后续 `flushFlags` 对已 expunge 的 UID 空推。
+- 归档结束重算受影响文件夹的 `total/unread`（源文件夹 + 本地目标），并发 `archive` 事件；**不**改写 `server_snapshot`、游标或 modseq（I12），让下一轮 STATUS/对账自然收敛。
+- 归档进行中不改 `SyncState`（避免与收信状态打架），面板可增加独立的 `archiving` 指标。
+
+#### 事件与可观测性
+
+- 每封进度经 `onProgress` → `emitArchiveProgress` → `archive:progress` 只发窗口，不进同步事件时间线。
+- 完成发 `archive { accountId, archived, skipped, failed }`；事件时间线必须有对应文案（不能留空白行）。
+- 每轮写一条 `sync_pass(kind='archive', folder_id='', mode='full', result={archived, skipped, failed, durationMs})`：只用于诊断，不参与「最近扫描模式」的文件夹行。
+- 日志前缀保持 `[archive]`，轮次结束记录 candidates / archived / skipped / failed / elapsedMs。
+
+#### 实施状态（2026-12-14）
+
+- 已实施：候选 `enabled` 过滤、`messageDelete` 返回值校验、**无 UIDPLUS 的待删除预检（方案 D）**、`archiving` 互斥、重连补跑、归档结束切回 INBOX、`pending_flag` 清理、`sync_pass(kind='archive')`、事件时间线归档文案、面板「归档中」。
+- 未实施：归档轮次主动让出同步队列（只记录了影响，没有改调度）。
+
+#### 测试要求
+
+- 单测：`messageDelete` 返回 false → `failed` 且不写 `archived_at`；`folder.enabled=0` 的邮件不进候选；`archiving` 互斥（重复调用返回同一 Promise）；归档后 `pending_flag` 清理；`sync_pass` 写入。
+- imapkit：无 UIDPLUS 服务器的 `EXPUNGE` 行为契约；归档结束后重新 SELECT INBOX 的行为（手动/协议测试均可）。
+- 手测：范围「全部」且最后归档的是自建文件夹后，下一封新邮件仍能在 IDLE 下立刻出现。
+
+---
+
+### 10.2 邮箱管理与批量永久删除
+
+邮箱管理（MailboxManageDialog）有两条删除语义，不能混：
+
+| 入口 | 语义 | 可恢复 | 引擎方法 |
+| --- | --- | --- | --- |
+| 侧栏文件夹右键「清空文件夹」 | 把邮件**移到「已删除」** | 是 | `trashAllFolder` → `moveByFolder` |
+| 邮箱管理行的垃圾桶 | **永久删除**（服务器 EXPUNGE + 本地删行） | 否 | `manager.emptyFolder` → `engine.emptyFolder()` |
+
+本节只约束后者（永久删除）及其统计接口。
+
+#### 生命周期与并发
+
+- `folders:usage` 是只读本地 SQL，不发 IMAP；`folders:empty` 进账户同步队列，与 sync / reconcile / archive / backfill 串行。
+- 永久清空与「立即归档」互斥（同一队列），同一账户不会同时改同一批行。
+- 本地账户（MailDesk）文件夹的清空只动本地库：由主进程提供 `folders:empty-local`（见下），不再由渲染层先 `messages.list` 全量取 id 再 `messages.remove`。
+- 引擎 `stopped` / 首次同步暂停时，`folders:empty` 直接拒绝并提示，不排在死引擎里。
+
+#### 数据安全契约（现状问题 → 目标）
+
+1. **逐 UID 校验服务器删除结果**（I13）。`imapflow.messageDelete` 失败返回 `false` 不抛异常：
+   - `emptyFolder` 的两次批量删除都要检查返回值；
+   - `purgeByFolder` 的逐封补删**不能**在 `messageDelete` 返回 false 时执行 `remaining.delete(uid)`（当前实现会把服务器还在的邮件当已删，随后删本地行，下一轮对账又拉回来）；
+   - 删除后用一次完整的 UID 复查得到 `remaining`，以复查结果决定本地删哪些行。
+2. **失败路径以服务器实际剩余为准**。当前 `emptyFolder` 任何异常都整箱保留本地行；如果服务器其实已删空，下一轮对账会触发删除守卫 `empty`，导致「本地永远有、服务器已经没」的幽灵文件夹。目标：
+   - 确认服务器已空 → 清掉本地全部行；
+   - 部分成功 → 只删已确认消失的 UID，未删掉的保留并计入 `failed`；
+   - 未完成的批次不需要用户再点一次，下一轮清空从当前状态继续。
+3. **清 `pending_flag`**：清空/永久删除后，把该文件夹（或对应 UID）的待推送已读从内存与持久化队列里删掉，避免对已 expunge 的 UID 空推。
+4. **清 carry**：`clearFolderMessages` 同时清掉该文件夹的 UIDVALIDITY carry，避免以后重建时把已清空的旧正文重新认领回来。
+5. **游标与事实**：服务器确认已空时按现有逻辑把 `lastSyncedUid` 推到 `uidNext - 1`，并顺手写入新的 `server_snapshot`（空）与计数，减少下一轮无意义深度扫描；不改 `sync_epoch` / `modseq` 的历史含义。
+
+#### 进度、事件与诊断
+
+- 新增 `folders:empty-progress`（或通用 `folders:progress`）：`{ folderId, phase: "server" | "local", done, total, deleted, failed }`，逐批推送；确认层显示进度条与计数。
+- 完成发 `messages` 事件 + 刷新计数；部分失败时事件照发，UI 必须区分「全部成功」与「部分失败」，不能先清空列表再从库里读回来。
+- 每轮写 `sync_pass(kind='empty', folder_id='', mode='full', result={deleted, failed, elapsedMs})`，同归档，供同步状态页诊断。
+- 失败原因写 `folder.last_error`（沿用 `setFolderLastError`），健康完成后自动清除。
+
+#### 性能契约（I14）
+
+公司邮箱 + 弱机上的卡死不是单一原因，至少三处同步操作：
+
+1. **占用统计 `folderUsage`**：现在对每封邮件读取 `body_html` / `body_text` 的 BLOB 长度，几万封时是数百 MB 的同步读，主线程会卡数秒。目标：
+   - 新增 `message.body_bytes`（或等价的持久化字节数），在正文写入时维护，历史数据分批回填；
+   - `folders:usage` 变成 `SUM(body_bytes + 附件 size)`，只扫轻量列；
+   - 统计仍按文件夹分组，打开对话框不再触发全表正文扫描。
+2. **本地删行**：`clearFolderMessages` 一次 `DELETE` 会为每行触发 FTS 删除触发器。改为每 800 行一个事务 + `setImmediate` 让出事件循环（与删除账户同一套），并在这之后统一重算计数。
+3. **服务器批量删除**：不要一次 `messageDelete("1:*")` 后全量 `fetch("1:*")`。按 UID 区间分批（例如 500 封一批）：标记删除 → `EXPUNGE` → 复查该批剩余 → 推一次进度；避免大文件夹一次请求超时和一次分配超大的 UID 数组。
+4. 附件缓存清理沿用 `dropMessageCaches()` 的一次 `readdir` 交集实现，不要按 id 逐个 `rm`。
+
+#### 实施状态（2026-12-14）
+
+- 已实施：`emptyFolder` / `purgeByFolder` 检查 `messageDelete` 返回值；`emptyFolder` 失败后按服务器复核结果只删确认消失的本地行；清空后清 `pending_flag` 与 carry；`purgeByFolder` 逐 UID 补删不再把失败当成功。
+- 已实施（性能）：迁移 v24 `message.body_bytes`（写正文维护、后台分批回填），`folderUsage` 不再逐封读正文；本地删行每 800 行一批并让出事件循环；服务器按 500 UID 一批删除 + 每批复查 + `folders:empty-progress`；新增 `folders:empty-local` 主进程接口（本地文件夹不再由渲染层取全量 id）。
+- 未实施：`sync_pass(kind='empty')` 诊断记录、`folder.last_error` 写入、部分失败时列表与缓存的二次校正（当前靠完成事件刷新）、清空/归档期间附件 worker 的缓存竞态。
+
+#### 测试要求
+
+- 单测：`messageDelete` 返回 false 时本地行保留；部分成功只删确认消失的 UID；清空后 `pending_flag` / carry 清理；`body_bytes` 汇总与回填一致；分批删除的边界（0 / 1 / 800 / 801 行）。
+- 故障注入：服务器批量删除中断后，再执行一次清空能收敛到「服务器空 + 本地空」，不触发删除守卫。
+- 手测：1 万封以上文件夹在弱机上打开邮箱管理、执行清空，事件循环 p95 保持 < 50ms、窗口可拖动。
+
+### 10.3 长任务的前台可用性（归档 / 批量删除）
+
+**现状问题（2026-12-14 审计）**
+
+- 归档：已有 `archive:progress` 与进度条，但确认层是模态；运行中禁止关闭、Esc、点外部，整个窗口仍然不能操作。**「不阻塞主进程」不等于「用户可以继续用」**，这一条尚未解决。
+- 邮箱管理：运行中 `busy` 同样锁住关闭/Esc/点外部，且没有进度；叠加上一节的同步 SQL/整批 DELETE，弱机上会真正卡住主线程。
+
+**目标交互**
+
+1. **确认是模态的，执行不是**：确认框只负责说清「永久删除服务器副本」；用户确认后，操作变成引擎里的后台任务。
+2. **允许关闭对话框继续干活**：运行中关闭（按钮 / Esc / 点外部）不取消任务，只收起 UI；文案提示「已在后台继续，完成后会通知」。可选加一个「后台运行」按钮，语义更明确。
+3. **进度双通道**：
+   - 对话框还开着：显示进度条与 `已处理 / 总数`；
+   - 对话框已关闭：在同步状态页对应的账户卡上显示「归档中 / 清空中 + 计数」，完成时 Toast 总结并刷新列表与角标。
+4. **不允许取消的破坏性任务**只在安全边界停下（例如一批结束），默认不提供「停止」按钮；关闭窗口不等于取消。
+5. **统计不锁界面**：邮箱管理先显示骨架与文件夹列表，占用/数量按文件夹渐进返回（或读缓存聚合），不要求一次性算完才打开。
+6. **性能门槛**：长任务期间主进程事件循环 p95 < 50ms（已有指标）；单次同步 SQL 预期在几十毫秒内，超过就分批。
+
+#### 实施状态（2026-12-14）
+
+- 归档：运行中允许关闭/Esc/点外部，任务在引擎继续；完成统一走 `archive` 事件的 Toast 与列表刷新；对话框保留进度条。
+- 邮箱管理：运行中允许关闭，确认层显示服务器/本地两阶段进度；完成后由 App 的 Promise 收尾 Toast 与刷新。
+- 未实施：同步状态页显示「清空中」计数（只有归档有「归档中」胶囊）；破坏性任务的“安全点停止”。
+
+**验收**
+
+- 归档 / 清空进行中，用户能切换文件夹、读信、搜索；关掉对话框后任务继续，完成有 Toast。
+- 1 万封文件夹清空期间窗口不白屏、不出现「未响应」。
+- 邮箱管理打开 1 秒内出现列表与骨架，统计随后补齐，不在打开时卡住。
 
 ---
 
@@ -675,6 +835,7 @@ else: 删除 missing
 2. **UIDVALIDITY 重建是否搬正文**？当前设计只搬元数据，正文重下；若用户流量敏感，可对 ≤ 1MB 的正文做 carry。
 3. **进程拆分的触发阈值**是否需要更保守（例如只在账户数 ≥ 5 时）。
 4. **Gmail 标签**是否纳入后续版本；本次不做，但事实模型不应阻碍。
+5. ~~无 UIDPLUS 的自动归档策略~~ **已定（2026-12-14）：方案 D**——删除前 `SEARCH DELETED` 预检，存在其它待删除邮件就跳过这一封，确认干净后才 `EXPUNGE`；详见 §10.1。
 
 ---
 
@@ -729,3 +890,7 @@ else: 删除 missing
 | --- | --- |
 | 2026-12-13 | 初稿：决策、事实模型、状态机、实施计划与验收标准 |
 | 2026-12-13 | 补数据库层故障注入测试（断流 / 事务回滚 / 跨重启），更新实施状态与验收勾选 |
+| 2026-12-14 | 补 §10.1「归档（自动存档）与同步引擎的边界」：生命周期/重连补跑、候选必须 enabled、`messageDelete` 返回值契约、无 UIDPLUS 的 EXPUNGE 风险、队列与 IDLE 收尾、pending_flag 清理、`sync_pass` 诊断；新增 I11/I12 与 §17.5 待决问题 |
+| 2026-12-14 | 补 §10.2「邮箱管理与批量永久删除」与 §10.3「长任务的前台可用性」：区分可恢复的 trashAll 与永久 empty；`messageDelete` 返回值逐 UID 校验、失败以服务器实际剩余为准（避免守卫幽灵）、清 pending_flag/carry、进度/`sync_pass(kind='empty')`；`body_bytes` 聚合替代占用统计扫正文、删行分批 + 让出事件循环、服务器删除按 UID 分批；归档/批量删除确认后转为后台任务、允许关闭对话框。新增 I13/I14 |
+| 2026-12-14 | §10.2 数据安全第一批实施：`emptyFolder` 检查批量删除返回值并按服务器复核结果只删已消失的本地行；`purgeByFolder` 逐 UID 补删不再把 `false` 当成功；清空后清 `pending_flag` 与 carry。性能项与 §10.3 前台可用性仍未实施 |
+| 2026-12-14 | §10.2/§10.3 第二批实施：v24 `message.body_bytes` + 后台回填、占用统计提速；清空文件夹本地分批删行、服务器按 500 UID 分批 + `folders:empty-progress`、`folders:empty-local`；归档与邮箱管理运行中允许关闭对话框，归档完成 Toast 统一在 App 处理 |

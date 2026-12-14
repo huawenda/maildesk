@@ -658,11 +658,8 @@ export function folderUsage(accountId: string): FolderUsage[] {
     `SELECT m.folder_id AS folder_id,
             COUNT(*) AS count,
             COALESCE(SUM(
-              (CASE
-                WHEN m.body_html IS NOT NULL THEN length(CAST(m.body_html AS BLOB))
-                WHEN m.body_text IS NOT NULL THEN length(CAST(m.body_text AS BLOB))
-                ELSE MAX(0, COALESCE(m.size, 0) - COALESCE(att.bytes, 0))
-              END) + COALESCE(att.bytes, 0)
+              COALESCE(m.body_bytes, MAX(0, COALESCE(m.size, 0) - COALESCE(att.bytes, 0)))
+              + COALESCE(att.bytes, 0)
             ), 0) AS bytes
      FROM message m
      JOIN folder f ON f.id = m.folder_id
@@ -676,6 +673,37 @@ export function folderUsage(accountId: string): FolderUsage[] {
      GROUP BY m.folder_id`,
     accountId
   ).map((row) => ({ folderId: row.folder_id, count: Number(row.count), bytes: Number(row.bytes) }))
+}
+
+/** 历史行还没算过 body_bytes：后台维护链分批回填，避免打开邮箱管理时全表读正文。 */
+export function messagesMissingBodyBytes(
+  accountId: string,
+  limit: number
+): { id: string; bytes: number }[] {
+  return all<{ id: string; body_text: string | null; body_html: string | null }>(
+    `SELECT m.id, m.body_text, m.body_html FROM message m
+     JOIN folder f ON f.id = m.folder_id
+     WHERE f.account_id = ? AND m.body_bytes IS NULL
+       AND (m.body_html IS NOT NULL OR m.body_text IS NOT NULL)
+     LIMIT ?`,
+    accountId,
+    limit
+  ).map((row) => ({ id: row.id, bytes: bodyBytesOf(row.body_text, row.body_html) }))
+}
+
+export function setMessageBodyBytes(id: string, bytes: number): void {
+  run("UPDATE message SET body_bytes = ? WHERE id = ?", bytes, id)
+}
+
+/** 分批删除一个文件夹的本地行（+ FTS 触发器），调用方在批次之间让出事件循环。 */
+export function deleteMessagesInFolderChunk(folderId: string, limit = 800): number {
+  const rows = all<{ id: string }>("SELECT id FROM message WHERE folder_id = ? LIMIT ?", folderId, limit)
+  if (rows.length === 0) return 0
+  const placeholders = rows.map(() => "?").join(",")
+  transaction(() => {
+    run(`DELETE FROM message WHERE id IN (${placeholders})`, ...rows.map((row) => row.id))
+  })
+  return rows.length
 }
 
 /** 该文件夹已落库的最小 UID，历史回溯从这里往前翻；空文件夹返回 null。 */
@@ -819,6 +847,10 @@ export function messagesNeedingAttachmentFlags(
   ).map((row) => ({ id: row.id, folderId: row.folder_id, uid: row.uid }))
 }
 
+/** 正文实际字节数：HTML 优先，其次纯文本（与邮箱管理占用口径一致）。 */
+const bodyBytesOf = (bodyText: string | null, bodyHtml: string | null): number =>
+  Buffer.byteLength(bodyHtml ?? bodyText ?? "", "utf8")
+
 /** 写入正文与附件元数据；snippet 只在传入时覆盖（选填：同步预下载时顺手补摘要）。 */
 export function setMessageBody(
   id: string,
@@ -830,9 +862,10 @@ export function setMessageBody(
 ): void {
   transaction(() => {
     run(
-      "UPDATE message SET body_text = ?, body_html = ?, has_html = ?, has_attachments = ?, snippet = COALESCE(?, snippet) WHERE id = ?",
+      "UPDATE message SET body_text = ?, body_html = ?, body_bytes = ?, has_html = ?, has_attachments = ?, snippet = COALESCE(?, snippet) WHERE id = ?",
       bodyText,
       bodyHtml,
+      bodyBytesOf(bodyText, bodyHtml),
       boolean(hasHtml),
       boolean(attachments.length > 0),
       snippet?.trim() ? snippet : null,
@@ -863,7 +896,12 @@ export function getMessageBodyHtml(id: string): string | null {
 
 /** 只更新正文 HTML：内嵌图补齐用，避免 setMessageBody 重插附件丢掉已下载的 local_path。 */
 export function setMessageHtml(id: string, html: string): void {
-  run("UPDATE message SET body_html = ?, has_html = 1 WHERE id = ?", html, id)
+  run(
+    "UPDATE message SET body_html = ?, body_bytes = ?, has_html = 1 WHERE id = ?",
+    html,
+    Buffer.byteLength(html, "utf8"),
+    id
+  )
 }
 
 /** 正文里还残留 cid: 引用，说明有内嵌图当初没取到；打开时尝试补一次。 */
@@ -882,12 +920,15 @@ export interface ArchiveCandidate {
   folderId: string
   uid: number
   size: number | null
+  /** 归档进度文案用；没有主题时为空 */
+  subject: string | null
 }
 
 const ARCHIVE_MONTH_MS = 30 * 24 * 60 * 60 * 1000
 
 const archiveWhere = (scope: "inbox" | "all") =>
   `f.account_id = ?
+   AND f.enabled = 1
    AND m.archived_at IS NULL
    AND m.uid >= 1
    AND m.is_read = 1
@@ -903,8 +944,8 @@ export function archiveCandidates(
   limit: number
 ): ArchiveCandidate[] {
   const cutoff = Date.now() - months * ARCHIVE_MONTH_MS
-  return all<{ id: string; folder_id: string; uid: number; size: number | null }>(
-    `SELECT m.id, m.folder_id, m.uid, m.size FROM message m
+  return all<{ id: string; folder_id: string; uid: number; size: number | null; subject: string | null }>(
+    `SELECT m.id, m.folder_id, m.uid, m.size, m.subject FROM message m
      JOIN folder f ON f.id = m.folder_id
      WHERE ${archiveWhere(scope)}
      ORDER BY m.sent_at ASC, m.rowid ASC
@@ -912,7 +953,13 @@ export function archiveCandidates(
     accountId,
     cutoff,
     limit
-  ).map((row) => ({ id: row.id, folderId: row.folder_id, uid: row.uid, size: row.size }))
+  ).map((row) => ({
+    id: row.id,
+    folderId: row.folder_id,
+    uid: row.uid,
+    size: row.size,
+    subject: row.subject ?? null
+  }))
 }
 
 export function archivePreview(

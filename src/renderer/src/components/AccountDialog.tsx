@@ -1,11 +1,16 @@
 import { useEffect, useRef, useState } from "react"
 import { CaretRight, Check, CircleNotch, Eye, EyeSlash } from "@phosphor-icons/react"
 import type { Account, DiscoveredFolder, Security } from "@shared/types"
-import { OverlayScrollbar } from "@/components/OverlayScrollbar"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { Kbd } from "@/components/ui/kbd"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { ScrollArea } from "@/components/ui/scroll-area"
+import { Tip } from "@/components/ui/tooltip"
 import { ipcErrorMessage, mail } from "@/lib/ipc"
 import { folderRoleLabel } from "@/lib/live"
 import { cn } from "@/lib/utils"
@@ -44,10 +49,6 @@ interface AccountDialogProps {
   onChanged: (accounts: Account[], createdId?: string) => void
   /** 首次没有账户时的强制添加：遮罩变暗、不可关闭（Esc / 点外面 / 取消都不行），只能保存 */
   required?: boolean
-}
-
-function Label({ children }: { children: React.ReactNode }) {
-  return <div className="mb-1.5 text-mac-caption text-mac-label-secondary">{children}</div>
 }
 
 const folderLabel = (folder: DiscoveredFolder): string =>
@@ -240,23 +241,18 @@ export function AccountDialog({ open, onOpenChange, accounts, editingId, onChang
   const folderRow = (folder: DiscoveredFolder) => {
     const checked = selectedPaths.has(folder.path)
     return (
-      <button
+      <label
         key={folder.path}
-        type="button"
-        onClick={() => toggleFolder(folder.path)}
-        className="flex w-full items-center gap-2.5 rounded-mac-control px-2 py-1.5 text-left transition-colors hover:bg-mac-fill-quinary"
+        className="flex w-full cursor-default items-center gap-2.5 rounded-mac-control px-2 py-1.5 text-left transition-colors hover:bg-mac-fill-quinary"
       >
-        <span
-          className={cn(
-            "flex size-4 shrink-0 items-center justify-center rounded-[4px] border",
-            checked ? "border-mac-accent bg-mac-accent text-white" : "border-mac-border bg-transparent"
-          )}
-        >
-          {checked ? <Check className="size-3" weight="bold" /> : null}
-        </span>
+        <Checkbox
+          checked={checked}
+          onCheckedChange={() => toggleFolder(folder.path)}
+          aria-label={folderLabel(folder)}
+        />
         <span className="min-w-0 flex-1 truncate text-mac-body">{folderLabel(folder)}</span>
         <span className="shrink-0 tabular-nums text-mac-caption text-mac-label-secondary">{folder.messages} 封</span>
-      </button>
+      </label>
     )
   }
 
@@ -279,24 +275,23 @@ export function AccountDialog({ open, onOpenChange, accounts, editingId, onChang
       >
         <div className="flex h-12 shrink-0 items-center gap-2 border-b border-table-line px-4">
           <DialogTitle>{editingId ? "编辑账户" : "添加账户"}</DialogTitle>
-          {required ? (
-            <span className="ml-auto text-mac-caption text-mac-label-secondary">还没有账户，先添加一个 IMAP 邮箱</span>
-          ) : wizard ? (
+          {wizard ? (
             <span className="ml-auto tabular-nums text-mac-caption text-mac-label-secondary" aria-live="polite">
               {step} / 3
             </span>
           ) : (
-            <kbd className="ml-auto rounded-[4px] border border-mac-border bg-mac-fill-quinary px-1 py-px text-mac-caption text-mac-label-secondary">Esc</kbd>
+            <Kbd className="ml-auto">Esc</Kbd>
           )}
         </div>
 
-        <div ref={bodyRef} className="scrollbar-overlay min-h-0 flex-1 overflow-y-auto p-4">
+        <ScrollArea className="min-h-0 flex-1" viewportRef={bodyRef} viewportClassName="p-4">
           {step === 1 ? (
-            <div className="flex flex-col gap-3">
+            <FieldGroup className="gap-3">
               <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <Label>邮箱地址</Label>
+                <Field>
+                  <FieldLabel htmlFor="account-email" className="text-mac-caption font-normal text-mac-label-secondary">邮箱地址</FieldLabel>
                   <Input
+                    id="account-email"
                     value={email}
                     aria-label="邮箱地址"
                     onChange={(event) => {
@@ -314,22 +309,24 @@ export function AccountDialog({ open, onOpenChange, accounts, editingId, onChang
                     placeholder="you@example.com"
                     autoComplete="off"
                   />
-                </div>
-                <div>
-                  <Label>显示名（可选）</Label>
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="account-display-name" className="text-mac-caption font-normal text-mac-label-secondary">显示名（可选）</FieldLabel>
                   <Input
+                    id="account-display-name"
                     value={displayName}
                     aria-label="显示名"
                     onChange={(event) => setDisplayName(event.target.value)}
                     placeholder="Personal"
                   />
-                </div>
+                </Field>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <Label>用户名（默认同邮箱）</Label>
+                <Field>
+                  <FieldLabel htmlFor="account-username" className="text-mac-caption font-normal text-mac-label-secondary">用户名（默认同邮箱）</FieldLabel>
                   <Input
+                    id="account-username"
                     value={username}
                     aria-label="用户名"
                     onChange={(event) => {
@@ -338,11 +335,12 @@ export function AccountDialog({ open, onOpenChange, accounts, editingId, onChang
                     }}
                     placeholder={email || "用户名"}
                   />
-                </div>
-                <div>
-                  <Label>密码 / 授权码</Label>
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="account-password" className="text-mac-caption font-normal text-mac-label-secondary">密码 / 授权码</FieldLabel>
                   <div className="relative">
                     <Input
+                      id="account-password"
                       type={showPassword ? "text" : "password"}
                       value={password}
                       aria-label="密码或授权码"
@@ -354,23 +352,25 @@ export function AccountDialog({ open, onOpenChange, accounts, editingId, onChang
                       autoComplete="new-password"
                       className="pr-9"
                     />
-                    <button
-                      type="button"
-                      aria-label={showPassword ? "隐藏密码" : "显示密码"}
-                      title={showPassword ? "隐藏密码" : "显示密码"}
-                      onClick={() => setShowPassword((value) => !value)}
-                      className="absolute right-1 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-mac-control text-mac-label-secondary transition-colors hover:bg-mac-fill-secondary hover:text-mac-label"
-                    >
-                      {showPassword ? <EyeSlash className="size-4" /> : <Eye className="size-4" />}
-                    </button>
+                    <Tip label={showPassword ? "隐藏密码" : "显示密码"}>
+                      <button
+                        type="button"
+                        aria-label={showPassword ? "隐藏密码" : "显示密码"}
+                        onClick={() => setShowPassword((value) => !value)}
+                        className="absolute right-1 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-mac-control text-mac-label-secondary transition-colors hover:bg-mac-fill-secondary hover:text-mac-label"
+                      >
+                        {showPassword ? <EyeSlash className="size-4" /> : <Eye className="size-4" />}
+                      </button>
+                    </Tip>
                   </div>
-                </div>
+                </Field>
               </div>
 
               <div className="grid grid-cols-[1fr_105px] gap-3">
-                <div>
-                  <Label>IMAP 主机</Label>
+                <Field>
+                  <FieldLabel htmlFor="account-host" className="text-mac-caption font-normal text-mac-label-secondary">IMAP 主机</FieldLabel>
                   <Input
+                    id="account-host"
                     value={host}
                     aria-label="IMAP 主机"
                     onChange={(event) => {
@@ -378,10 +378,11 @@ export function AccountDialog({ open, onOpenChange, accounts, editingId, onChang
                       resetProbe()
                     }}
                   />
-                </div>
-                <div>
-                  <Label>端口</Label>
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="account-port" className="text-mac-caption font-normal text-mac-label-secondary">端口</FieldLabel>
                   <Input
+                    id="account-port"
                     value={port}
                     aria-label="端口"
                     onChange={(event) => {
@@ -391,16 +392,12 @@ export function AccountDialog({ open, onOpenChange, accounts, editingId, onChang
                     inputMode="numeric"
                     className="tabular-nums"
                   />
-                </div>
-              </div>
-
-              <div className="-mt-1 text-mac-caption leading-relaxed text-mac-label-secondary">
-                只用 IMAP 收信，不需要填发件服务器
+                </Field>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <Label>加密方式</Label>
+                <Field>
+                  <FieldLabel htmlFor="account-security" className="text-mac-caption font-normal text-mac-label-secondary">加密方式</FieldLabel>
                   <Select
                     value={security}
                     items={SECURITY_OPTIONS}
@@ -409,7 +406,7 @@ export function AccountDialog({ open, onOpenChange, accounts, editingId, onChang
                       resetProbe()
                     }}
                   >
-                    <SelectTrigger aria-label="加密方式">
+                    <SelectTrigger id="account-security" aria-label="加密方式">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -420,7 +417,7 @@ export function AccountDialog({ open, onOpenChange, accounts, editingId, onChang
                       ))}
                     </SelectContent>
                   </Select>
-                </div>
+                </Field>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -450,15 +447,19 @@ export function AccountDialog({ open, onOpenChange, accounts, editingId, onChang
               </div>
 
               {test.kind === "fail" ? (
-                <div className="rounded-mac-control bg-mac-red/10 px-3 py-2 text-mac-caption leading-relaxed text-mac-red">
-                  {test.message}
-                </div>
+                <Alert variant="destructive" className="px-3 py-2">
+                  <AlertDescription className="text-mac-caption leading-relaxed">
+                    {test.message}
+                  </AlertDescription>
+                </Alert>
               ) : null}
 
               {error ? (
-                <div className="rounded-mac-control bg-mac-red/10 px-3 py-2 text-mac-caption text-mac-red">{error}</div>
+                <Alert variant="destructive" className="px-3 py-2">
+                  <AlertDescription className="text-mac-caption">{error}</AlertDescription>
+                </Alert>
               ) : null}
-            </div>
+            </FieldGroup>
           ) : null}
 
           {step === 2 ? (
@@ -489,7 +490,7 @@ export function AccountDialog({ open, onOpenChange, accounts, editingId, onChang
           {step === 3 ? (
             <div className="flex flex-col gap-4">
               <div>
-                <Label>同步范围</Label>
+                <div className="mb-1.5 text-mac-caption text-mac-label-secondary">同步范围</div>
                 <div className="grid grid-cols-2 gap-2">
                   {SCOPE_OPTIONS.map((option) => {
                     const active = syncDays === option.days
@@ -518,13 +519,13 @@ export function AccountDialog({ open, onOpenChange, accounts, editingId, onChang
 
               <div className="rounded-mac-control bg-mac-fill-quinary px-3 py-2.5 text-mac-caption leading-relaxed text-mac-label-secondary">
                 <div>
-                  计划：{selectedPaths.size} 个文件夹 · 约 {selectedMessages} 封首屏，其余邮件在后台补齐
+                  计划：{selectedPaths.size} 个文件夹 · 首屏约 {selectedMessages} 封
                 </div>
                 {customFolders.length + systemFolders.length > selectedPaths.size ? (
                   <div className="mt-1">
                     其余{" "}
                     {customFolders.length + systemFolders.length - selectedPaths.size}{" "}
-                    个文件夹不同步，可稍后在「选择文件夹」开启
+                    个文件夹不同步
                   </div>
                 ) : null}
               </div>
@@ -534,8 +535,7 @@ export function AccountDialog({ open, onOpenChange, accounts, editingId, onChang
               ) : null}
             </div>
           ) : null}
-        </div>
-        <OverlayScrollbar target={bodyRef} />
+        </ScrollArea>
 
         <div className="flex shrink-0 items-center justify-end gap-2 border-t border-table-line bg-mac-fill-tertiary px-4 py-3">
           {required ? null : (

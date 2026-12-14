@@ -75,7 +75,7 @@
 └──────────────────────────────────────────────────────────────┘
 ```
 
-- 工具条、表头固定，只有行区域滚动；滚动条用 `OverlayScrollbar`（与列表/同步面板一致），
+- 工具条、表头固定，只有行区域滚动；滚动容器用 Cupertino `ScrollArea`（`viewportRef` 交给虚拟列表），
   不出现原生滚动条把列挤窄。
 - **文件夹下拉**（2026-12-04）：默认「全部文件夹」，选项来自 `folders:list` 的全账户清单，只保留 `enabled` 且可选的文件夹；系统文件夹用中文角色名（与列一致），自建文件夹用服务器名。下拉分成两组并带小标题：**服务端账户**（单账户显示邮箱，多账户显示「服务端账户」并给每项追加 `· 邮箱`）与 **MailDesk**（本地文件夹不重复前缀），两组之间、以及「全部文件夹」与第一组之间用原生样式的分隔线（`SelectSeparator` 默认 `-mx-1`，两端不贴框线）。下拉最高 `360px`（窗口矮时 `100vh − 120px`），超出后静默滚动：**不显示纵向或横向滚动条**，也不使用 Radix 自带的上下箭头按钮，滚动只靠滚轮 / 触控板 / 键盘（Radix 注入的 CSS 继续隐藏原生滚动条）。选择后写进 `AttachmentListQuery.folderId`，从第一页重取；与账户/状态/搜索是交集关系，也算「有筛选条件」。
 - 表头沿用紧凑列表的列头口径：`h-7`、`text-mac-subheadline`、`text-mac-label-secondary`、列间 1px 竖线
@@ -352,7 +352,7 @@ onState(cb: (event: AttachmentStateEvent) => void): () => void
     订阅 `sync.onEvent`（`messages` / `reconcile`）时对当前页做一次静默刷新（防抖 1s）；
   - 返回 `{ items, total, loading, loadingMore, error, refresh, loadMore, ... }`。
 - 状态合并：`DB status`（cachedAt/localPath）→ 叠加 `stateMap`（prefetching/downloading/cached/error）→ 显示状态。
-- 表格用 `@tanstack/react-virtual`（项目已有依赖），行高固定 32px；滚动容器挂 `OverlayScrollbar`。
+- 表格用 `@tanstack/react-virtual`（项目已有依赖），行高固定 32px；滚动容器是 `ScrollArea`，`viewportRef` 同时作为虚拟列表的 `getScrollElement`。
 - 工具条控件复用：
   - 搜索 `<SearchField>`（`components/ui/search-field`，`size="lg"`，白底 + 发丝边，左侧放大镜图标）；
   - 状态 `<Tabs>`（`variant="default"` 分段控件，全部 / 已下载 / 下载中 / 未下载）；「下载中」筛选下订阅

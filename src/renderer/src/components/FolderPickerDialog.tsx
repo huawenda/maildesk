@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import { Check, Folder, CircleNotch, MagnifyingGlass } from "@phosphor-icons/react"
+import { Folder, CircleNotch, MagnifyingGlass } from "@phosphor-icons/react"
 import type { Folder as FolderRow } from "@shared/types"
-import { OverlayScrollbar } from "@/components/OverlayScrollbar"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
+import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Input } from "@/components/ui/input"
+import { Kbd } from "@/components/ui/kbd"
+import { ScrollArea } from "@/components/ui/scroll-area"
 import { ipcErrorMessage, mail } from "@/lib/ipc"
 import { cn } from "@/lib/utils"
 
@@ -152,9 +155,7 @@ export function FolderPickerDialog({ open, onOpenChange, accountId, onSaved }: F
       <DialogContent className="w-[min(620px,calc(100vw-48px))]" blockOutsideClose={dirty}>
         <div className="flex h-12 shrink-0 items-center gap-2 border-b border-table-line px-4">
           <DialogTitle className="font-semibold">选择文件夹</DialogTitle>
-          <kbd className="ml-auto rounded border border-border px-1 py-px text-mac-subheadline text-muted-foreground">
-            Esc
-          </kbd>
+          <Kbd className="ml-auto">Esc</Kbd>
         </div>
 
         <div className="flex shrink-0 items-center gap-2 border-b border-table-line px-4 py-2.5">
@@ -175,68 +176,66 @@ export function FolderPickerDialog({ open, onOpenChange, accountId, onSaved }: F
           </Button>
         </div>
 
-        <div ref={listRef} className="scrollbar-overlay min-h-[260px] flex-1 space-y-0.5 overflow-y-auto px-2 py-2">
+        <ScrollArea
+          className="min-h-[260px] flex-1"
+          viewportRef={listRef}
+          viewportClassName="space-y-0.5 px-2 py-2"
+        >
           {loading ? (
             <div className="flex h-[260px] items-center justify-center gap-2 text-mac-callout text-muted-foreground">
               <CircleNotch className="size-4 animate-spin" /> 正在读取服务器文件夹…
             </div>
           ) : visible.length === 0 ? (
-            <div className="flex h-[260px] items-center justify-center text-mac-callout text-muted-foreground">
-              没有匹配的文件夹
-            </div>
+            <Empty className="h-[260px] gap-2 p-0 text-mac-callout text-muted-foreground">
+              <EmptyHeader>
+                <EmptyTitle className="text-mac-callout font-normal text-muted-foreground">
+                  没有匹配的文件夹
+                </EmptyTitle>
+              </EmptyHeader>
+            </Empty>
           ) : (
             visible.map((folder) => {
               const depth = Math.min(3, Math.max(0, folder.path.split(delimiterOf(folder)).length - 1))
               const container = isContainer(folder)
               const checked = selected.has(folder.path) || folder.role === "inbox"
               const locked = folder.role === "inbox"
-              return (
-                <button
+              return container ? (
+                <div
                   key={folder.id}
-                  type="button"
-                  disabled={container}
-                  role={container ? undefined : "checkbox"}
-                  aria-checked={container ? undefined : checked}
-                  aria-label={displayName(folder)}
-                  onClick={() => toggle(folder)}
                   style={{ paddingLeft: 8 + depth * 16 }}
-                  className={cn(
-                    "flex h-8 w-full items-center gap-2 rounded-md pr-2 text-left text-mac-callout transition-colors",
-                    // 选中态只靠左侧勾选框表示，行上不铺任何底色（用户 2026-11-25 要求）
-                    container ? "cursor-default text-muted-foreground" : "hover:bg-row-hover"
-                  )}
+                  className="flex h-8 w-full items-center gap-2 rounded-md pr-2 text-left text-mac-callout text-muted-foreground"
                 >
-                  <span
-                    className={cn(
-                      "flex size-4 shrink-0 items-center justify-center rounded-[4px] border transition-colors",
-                      container
-                        ? "border-transparent"
-                        : checked
-                          ? "border-primary bg-primary text-primary-foreground"
-                          : "border-muted-foreground/70",
-                      locked && "opacity-60"
-                    )}
-                  >
-                    {checked && !container ? <Check className="size-3" weight="bold" /> : null}
-                  </span>
+                  <span className="size-4 shrink-0" />
+                  <Folder className="size-3.5 shrink-0 text-muted-foreground" />
+                  <span className="min-w-0 flex-1 truncate font-medium">{displayName(folder)}</span>
+                </div>
+              ) : (
+                <label
+                  key={folder.id}
+                  style={{ paddingLeft: 8 + depth * 16 }}
+                  className="flex h-8 w-full cursor-default items-center gap-2 rounded-md pr-2 text-left text-mac-callout transition-colors hover:bg-row-hover"
+                >
+                  <Checkbox
+                    checked={checked}
+                    disabled={locked}
+                    onCheckedChange={() => toggle(folder)}
+                    aria-label={displayName(folder)}
+                  />
                   <Folder
                     className={cn(
                       "size-3.5 shrink-0",
                       folder.role === "inbox" ? "text-primary" : "text-muted-foreground"
                     )}
                   />
-                  <span className={cn("min-w-0 flex-1 truncate", container && "font-medium")}>
-                    {displayName(folder)}
-                  </span>
+                  <span className="min-w-0 flex-1 truncate">{displayName(folder)}</span>
                   {folder.role === "inbox" ? (
                     <span className="shrink-0 text-mac-subheadline text-muted-foreground">必须显示</span>
                   ) : null}
-                </button>
+                </label>
               )
             })
           )}
-        </div>
-        <OverlayScrollbar target={listRef} />
+        </ScrollArea>
 
         <div className="flex shrink-0 items-center justify-between gap-3 border-t border-table-line bg-mac-fill-tertiary px-4 py-3">
           <span className="min-w-0 flex-1 text-mac-subheadline leading-relaxed text-muted-foreground">

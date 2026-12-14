@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react"
 import { Check, Minus, Plus, X } from "@phosphor-icons/react"
 import type { Account, ThemeName } from "@shared/types"
-import { OverlayScrollbar } from "@/components/OverlayScrollbar"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
+import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
+import { ScrollArea } from "@/components/ui/scroll-area"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import {
   GroupedFormGroup,
   GroupedFormRow,
@@ -277,29 +277,23 @@ export function SettingsDialog({
             </Button>
           </div>
 
-          <div ref={bodyRef} className="scrollbar-overlay min-h-0 flex-1 overflow-y-auto px-6 pb-5 pt-3">
+          <ScrollArea className="min-h-0 flex-1" viewportRef={bodyRef} viewportClassName="px-6 pb-5 pt-3">
             {section === "appearance" ? (
               <>
                 <Section label="主题">
-                  <Row
-                    label="界面主题"
-                  >
-                    <Select
-                      value={theme}
-                      items={[
-                        { value: "default", label: "浅色" },
-                        { value: "graphite", label: "深色" }
-                      ]}
-                      onValueChange={(value) => onThemeChange(value as ThemeName)}
+                  <Row label="界面主题">
+                    <ToggleGroup
+                      value={[isDarkTheme(theme) ? "dark" : "light"]}
+                      onValueChange={(value) =>
+                        value[0] && onThemeChange(value[0] === "dark" ? "graphite" : "default")
+                      }
+                      aria-label="界面主题"
+                      size="sm"
+                      className="gap-0.5 rounded-md bg-foreground/[0.05] p-0.5"
                     >
-                      <SelectTrigger size="sm" className="h-8 w-[120px] text-mac-callout" aria-label="界面主题">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent className="max-h-none">
-                        <SelectItem value="default">浅色</SelectItem>
-                        <SelectItem value="graphite">深色</SelectItem>
-                      </SelectContent>
-                    </Select>
+                      <ToggleGroupItem value="light">浅色</ToggleGroupItem>
+                      <ToggleGroupItem value="dark">深色</ToggleGroupItem>
+                    </ToggleGroup>
                   </Row>
                 </Section>
                 <Section label="列表">
@@ -347,7 +341,7 @@ export function SettingsDialog({
                       onChange={onGroupHeadersNonCompactChange}
                     />
                   </Row>
-                  <Row label="组头条滚动吸顶" hint="滚动列表时，把当前日期组的组头固定在列表顶部">
+                  <Row label="组头条滚动吸顶">
                     <Switch
                       label="组头条滚动吸顶"
                       checked={stickyGroupHeaders}
@@ -403,7 +397,7 @@ export function SettingsDialog({
                       onChange={onRemoteImagesChange}
                     />
                   </Row>
-                  <Row label="停留自动已读" hint="选中邮件 1.5 秒后自动标为已读；关闭后只在你按 Enter 或手动操作时改变">
+                  <Row label="停留自动已读" hint="选中邮件 1.5 秒后自动标为已读">
                     <Switch label="停留自动已读" checked={autoRead} onChange={onAutoReadChange} />
                   </Row>
                   <Row
@@ -440,12 +434,18 @@ export function SettingsDialog({
             {section === "accounts" ? (
               <div className="py-3">
                 {accounts.length === 0 ? (
-                  <div className="flex flex-col items-center gap-3 py-8 text-mac-body text-mac-label-secondary">
-                    <span>还没有配置账户</span>
-                    <Button type="button" onClick={onAddAccount}>
-                      添加账户…
-                    </Button>
-                  </div>
+                  <Empty className="gap-3 p-0 py-8 text-mac-label-secondary">
+                    <EmptyHeader>
+                      <EmptyTitle className="text-mac-body font-normal text-mac-label-secondary">
+                        还没有配置账户
+                      </EmptyTitle>
+                    </EmptyHeader>
+                    <EmptyContent>
+                      <Button type="button" onClick={onAddAccount}>
+                        添加账户…
+                      </Button>
+                    </EmptyContent>
+                  </Empty>
                 ) : (
                   <div className="space-y-1.5">
                     {accounts.map((account) => (
@@ -485,7 +485,7 @@ export function SettingsDialog({
             {section === "sync" ? (
               <>
                 <Section label="同步">
-                  <Row label="同步文件夹" hint="只同步勾选的文件夹，未勾选的不出现在侧栏">
+                  <Row label="同步文件夹">
                     <Button type="button" variant="secondary" onClick={onOpenFolderPicker}>
                       选择文件夹…
                     </Button>
@@ -494,7 +494,7 @@ export function SettingsDialog({
                 <Section label="性能">
                   <Row
                     label="高级同步参数"
-                    hint="连接数、预下载范围与首屏封数；一般保持默认即可"
+                    hint="连接数、预下载范围与首屏封数"
                   >
                     <Button
                       type="button"
@@ -510,7 +510,7 @@ export function SettingsDialog({
                     <div id="advanced-sync-params">
                       <Row
                         label="首屏封数"
-                    hint="首次连接时收件箱先拉多少封，剩余历史后台补齐"
+                        hint="首次连接时收件箱先拉多少封"
                   >
                     <ToggleGroup
                       value={[String(pageSize)]}
@@ -528,7 +528,7 @@ export function SettingsDialog({
                   </Row>
                   <Row
                     label="正文下载连接数"
-                    hint="同时开几条连接预下载正文，异常时调低"
+                    hint="预下载正文的并发连接数"
                   >
                     <ToggleGroup
                       value={[String(bodyConcurrency)]}
@@ -568,7 +568,6 @@ export function SettingsDialog({
                 <Section label="附件">
                   <Row
                     label="新邮件自动下载附件"
-                    hint="收到新邮件并在正文落库后，自动把附件下载到本地"
                   >
                     <Switch
                       label="新邮件自动下载附件"
@@ -608,11 +607,7 @@ export function SettingsDialog({
                 <Section label="同步状态">
                   <Row
                     label="最近一次同步"
-                    hint={
-                      syncSummary?.error
-                        ? "最近错误：" + syncSummary.error
-                        : "进度、文件夹游标、定时器与事件"
-                    }
+                    hint={syncSummary?.error ? "最近错误：" + syncSummary.error : undefined}
                   >
                     <div className="flex items-center gap-3">
                       <span className="text-mac-callout tabular-nums text-muted-foreground">{syncTimeLabel}</span>
@@ -641,8 +636,7 @@ export function SettingsDialog({
                 </div>
               </div>
             ) : null}
-          </div>
-          <OverlayScrollbar target={bodyRef} />
+          </ScrollArea>
         </div>
         </div>
       </DialogContent>

@@ -18,9 +18,11 @@ import {
   ContextMenuItem,
   ContextMenuTrigger
 } from "@/components/ui/context-menu"
+import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
+import { Skeleton } from "@/components/ui/skeleton"
 import { HtmlBody } from "@/components/HtmlBody"
 import { MessageContextMenu } from "@/components/MessageContextMenu"
-import { OverlayScrollbar } from "@/components/OverlayScrollbar"
+import { ScrollArea } from "@/components/ui/scroll-area"
 import { Tip } from "@/components/ui/tooltip"
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
 import { ipcErrorMessage, mail } from "@/lib/ipc"
@@ -128,8 +130,6 @@ export function Reader({
   onScrollTopChange
 }: ReaderProps) {
   const bodyRef = useRef<HTMLDivElement>(null)
-  // 正文纵向滚动条：静止时隐藏，滚动后 700ms 内显示（样式见 globals.css 的 scrollbar-native）
-  const bodyScrollTimer = useRef<number | null>(null)
   const bodyScrollTop = useRef(0)
   // 还原滚动位置时写进去的值：由程序触发的 scroll 事件不要当成用户滚动上报，
   // 否则内容还没长高、scrollTop 被夹成 0 时会把记忆里的位置覆盖掉
@@ -144,19 +144,7 @@ export function Reader({
     bodyScrollTop.current = element.scrollTop
     // 报给 App 按邮件 id 存起来：切到别的页签再切回来时要还原阅读位置
     onScrollTopChange?.(message?.id ?? "", element.scrollTop)
-    element.dataset.scrolling = "true"
-    if (bodyScrollTimer.current) window.clearTimeout(bodyScrollTimer.current)
-    bodyScrollTimer.current = window.setTimeout(() => {
-      bodyScrollTimer.current = null
-      delete element.dataset.scrolling
-    }, 700)
   }
-  useEffect(
-    () => () => {
-      if (bodyScrollTimer.current) window.clearTimeout(bodyScrollTimer.current)
-    },
-    []
-  )
 
   /**
    * 切回页签时还原阅读位置（2026-12-04 用户要求）。
@@ -443,10 +431,16 @@ export function Reader({
   if (!message) {
     return (
       <section className="flex flex-1 items-center justify-center bg-card text-muted-foreground">
-        <div className="flex flex-col items-center gap-2">
-          <Envelope className="size-10 opacity-40" />
-          <span className="text-mac-body">选择一封邮件开始阅读</span>
-        </div>
+        <Empty className="gap-2 p-0">
+          <EmptyMedia className="mb-0">
+            <Envelope className="size-10 opacity-40" />
+          </EmptyMedia>
+          <EmptyHeader>
+            <EmptyTitle className="text-mac-body font-normal text-muted-foreground">
+              选择一封邮件开始阅读
+            </EmptyTitle>
+          </EmptyHeader>
+        </Empty>
       </section>
     )
   }
@@ -457,11 +451,12 @@ export function Reader({
   return (
     <section className="relative flex min-w-0 flex-1 flex-col bg-card">
       <ContextMenu>
-        <ContextMenuTrigger asChild>
-          <div
-            ref={bodyRef}
-            onScroll={handleBodyScroll}
-            className="scrollbar-native min-h-0 flex-1 overflow-auto [scrollbar-gutter:stable]"
+        <ContextMenuTrigger className="flex min-h-0 flex-1 flex-col">
+          <ScrollArea
+            className="min-h-0 flex-1"
+            viewportRef={bodyRef}
+            viewportProps={{ onScroll: handleBodyScroll }}
+            horizontal
           >
             <article className="flex min-h-full w-full select-text flex-col px-6 pb-4 pt-5">
               <h2 className="text-mac-title-1 font-semibold leading-[30px] tracking-[-0.01em]">
@@ -619,17 +614,18 @@ export function Reader({
                           </DropdownMenuItem>
                         </DropdownMenuContent>
                       </DropdownMenu>
-                      <button
-                        title="查看该发件人的全部邮件"
-                        aria-label="查看该发件人的全部邮件"
-                        onClick={() => void openSenderDrawer()}
-                        className={cn(
-                          "flex size-7 items-center justify-center rounded-md transition-colors hover:bg-row-hover",
-                          senderOpen ? "text-primary" : "text-muted-foreground hover:text-foreground"
-                        )}
-                      >
-                        <SidebarSimple className="size-4" />
-                      </button>
+                      <Tip label="查看该发件人的全部邮件">
+                        <button
+                          aria-label="查看该发件人的全部邮件"
+                          onClick={() => void openSenderDrawer()}
+                          className={cn(
+                            "flex size-7 items-center justify-center rounded-md transition-colors hover:bg-row-hover",
+                            senderOpen ? "text-primary" : "text-muted-foreground hover:text-foreground"
+                          )}
+                        >
+                          <SidebarSimple className="size-4" />
+                        </button>
+                      </Tip>
                     </div>
                   </div>
                   <div className="mt-0.5 flex items-center gap-3">
@@ -728,10 +724,10 @@ export function Reader({
               ) : bodyState === "loading" ? (
                 <div className="w-full flex-1 pb-5 pt-4" role="status" aria-label="正在读取正文">
                   <div className={cn("space-y-3", wideBody ? null : "max-w-[900px]")}>
-                    <div className="h-3.5 w-2/3 rounded bg-muted" />
-                    <div className="h-3.5 w-full rounded bg-muted" />
-                    <div className="h-3.5 w-5/6 rounded bg-muted" />
-                    <div className="h-3.5 w-1/2 rounded bg-muted" />
+                    <Skeleton className="h-3.5 w-2/3" />
+                    <Skeleton className="h-3.5 w-full" />
+                    <Skeleton className="h-3.5 w-5/6" />
+                    <Skeleton className="h-3.5 w-1/2" />
                   </div>
                 </div>
               ) : bodyState === "error" ? (
@@ -762,7 +758,7 @@ export function Reader({
                 </div>
               )}
             </article>
-          </div>
+          </ScrollArea>
         </ContextMenuTrigger>
         <MessageContextMenu
           message={message}
@@ -798,13 +794,23 @@ export function Reader({
               {senderBusy ? "…" : `${senderMessages.length} 封`}
             </span>
           </div>
-          <div ref={senderListRef} className="scrollbar-overlay flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-1.5">
+          <ScrollArea
+            className="min-h-0 flex-1"
+            viewportRef={senderListRef}
+            viewportClassName="flex flex-col gap-1 p-1.5"
+          >
             {senderBusy ? (
               <div className="flex items-center justify-center gap-2 py-8 text-mac-callout text-muted-foreground">
                 <CircleNotch className="size-3.5 animate-spin" /> 正在查找…
               </div>
             ) : senderMessages.length === 0 ? (
-              <div className="px-3 py-8 text-center text-mac-callout text-muted-foreground">没有找到其他邮件</div>
+              <Empty className="gap-2 p-0 px-3 py-8 text-mac-callout text-muted-foreground">
+                <EmptyHeader>
+                  <EmptyTitle className="text-mac-callout font-normal text-muted-foreground">
+                    没有找到其他邮件
+                  </EmptyTitle>
+                </EmptyHeader>
+              </Empty>
             ) : (
               senderMessages.map((item) => (
                 <button
@@ -843,8 +849,7 @@ export function Reader({
                 </button>
               ))
             )}
-          </div>
-          <OverlayScrollbar target={senderListRef} />
+          </ScrollArea>
         </SheetContent>
       </Sheet>
 
@@ -1105,7 +1110,7 @@ function ContactSection({ label, contacts }: { label: string; contacts: Contact[
         <span className="text-mac-subheadline font-medium text-muted-foreground">{label}</span>
         <span className="text-mac-subheadline tabular-nums text-muted-foreground/70">{contacts.length}</span>
       </div>
-      <div ref={listRef} className="scrollbar-overlay max-h-[260px] overflow-y-auto">
+      <ScrollArea className="max-h-[260px]" viewportRef={listRef}>
         {/* 每行只放一位收件人：姓名与地址同一行，长文本各自省略（title 里给完整值） */}
         <div className="flex flex-col gap-0.5 pb-0.5">
           {contacts.map((contact, index) => (
@@ -1136,8 +1141,7 @@ function ContactSection({ label, contacts }: { label: string; contacts: Contact[
             </div>
           ))}
         </div>
-      </div>
-      <OverlayScrollbar target={listRef} />
+      </ScrollArea>
     </section>
   )
 }

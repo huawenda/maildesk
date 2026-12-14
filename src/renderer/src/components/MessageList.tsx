@@ -20,7 +20,7 @@ import { avatarColor, formatCompactTime, formatListTime, initials } from "@/lib/
 import type { Message } from "@/lib/message"
 import { groupByDay, groupBySize, type ListRow } from "@/lib/grouping"
 import { MessageContextMenu } from "@/components/MessageContextMenu"
-import { OverlayScrollbar } from "@/components/OverlayScrollbar"
+import { ScrollArea } from "@/components/ui/scroll-area"
 import {
   ContextMenu,
   ContextMenuContent,
@@ -31,6 +31,15 @@ import {
   ContextMenuSubTrigger,
   ContextMenuTrigger
 } from "@/components/ui/context-menu"
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle
+} from "@/components/ui/empty"
+import { Skeleton } from "@/components/ui/skeleton"
+import { Tip } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 import type { Density } from "@/App"
 import type { SearchScope } from "@/components/TitleBarSearch"
@@ -601,21 +610,22 @@ export function MessageList({
               onStart={(event) => startColResize("date", -1, event)}
               onReset={() => resetCol("date")}
             />
-            <button
-              type="button"
-              title={groupBy === "date" && groupDir === "desc" ? "按日期升序分组" : "按日期分组"}
-              onClick={() => pickGroup("date")}
-              className="flex items-center gap-0.5 rounded-sm py-0.5 pl-1 pr-0 transition-colors hover:text-foreground"
-            >
-              日期
-              {groupBy === "date" ? (
-                groupDir === "desc" ? (
-                  <CaretDown className="size-3 opacity-70" />
-                ) : (
-                  <CaretUp className="size-3 opacity-70" />
-                )
-              ) : null}
-            </button>
+            <Tip label={groupBy === "date" && groupDir === "desc" ? "按日期升序分组" : "按日期分组"}>
+              <button
+                type="button"
+                onClick={() => pickGroup("date")}
+                className="flex items-center gap-0.5 rounded-sm py-0.5 pl-1 pr-0 transition-colors hover:text-foreground"
+              >
+                日期
+                {groupBy === "date" ? (
+                  groupDir === "desc" ? (
+                    <CaretDown className="size-3 opacity-70" />
+                  ) : (
+                    <CaretUp className="size-3 opacity-70" />
+                  )
+                ) : null}
+              </button>
+            </Tip>
           </span>
           <span
             className="relative flex shrink-0 items-center justify-end whitespace-nowrap pr-2"
@@ -627,21 +637,22 @@ export function MessageList({
               onStart={(event) => startColResize("size", -1, event)}
               onReset={() => resetCol("size")}
             />
-            <button
-              type="button"
-              title={groupBy === "size" && groupDir === "desc" ? "按大小升序分组" : "按大小分组"}
-              onClick={() => pickGroup("size")}
-              className="flex items-center gap-0.5 rounded-sm py-0.5 pl-1 pr-0 transition-colors hover:text-foreground"
-            >
-              大小
-              {groupBy === "size" ? (
-                groupDir === "desc" ? (
-                  <CaretDown className="size-3 opacity-70" />
-                ) : (
-                  <CaretUp className="size-3 opacity-70" />
-                )
-              ) : null}
-            </button>
+            <Tip label={groupBy === "size" && groupDir === "desc" ? "按大小升序分组" : "按大小分组"}>
+              <button
+                type="button"
+                onClick={() => pickGroup("size")}
+                className="flex items-center gap-0.5 rounded-sm py-0.5 pl-1 pr-0 transition-colors hover:text-foreground"
+              >
+                大小
+                {groupBy === "size" ? (
+                  groupDir === "desc" ? (
+                    <CaretDown className="size-3 opacity-70" />
+                  ) : (
+                    <CaretUp className="size-3 opacity-70" />
+                  )
+                ) : null}
+              </button>
+            </Tip>
           </span>
           {showFolder ? (
             <span
@@ -732,15 +743,16 @@ export function MessageList({
                 删除
               </button>
             ) : null}
-            <button
-              type="button"
-              aria-label="取消选择"
-              title="取消选择 (Esc)"
-              onClick={onClearSelection}
-              className="flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-row-hover hover:text-foreground"
-            >
-              <X className="size-3.5" />
-            </button>
+            <Tip label="取消选择 (Esc)">
+              <button
+                type="button"
+                aria-label="取消选择"
+                onClick={onClearSelection}
+                className="flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-row-hover hover:text-foreground"
+              >
+                <X className="size-3.5" />
+              </button>
+            </Tip>
           </div>
         </div>
       ) : null}
@@ -751,15 +763,21 @@ export function MessageList({
       {banner ? <div className="shrink-0 px-2 pt-2">{banner}</div> : null}
       {compact ? null : <div className="h-1.5 shrink-0" aria-hidden />}
 
-      <div
-        ref={scrollRef}
-        role="listbox"
-        aria-multiselectable="true"
-        tabIndex={0}
-        data-maildesk-list
-        aria-label="邮件列表"
-        aria-activedescendant={selectedId ? `msg-${selectedId}` : undefined}
-        className={cn("scrollbar-overlay min-h-0 flex-1 overflow-y-auto pb-2 outline-none focus-visible:ring-1 focus-visible:ring-primary/40 focus-visible:ring-inset", compact ? "px-0" : "px-2")}
+      <ScrollArea
+        className="min-h-0 flex-1"
+        viewportRef={scrollRef}
+        viewportProps={{
+          role: "listbox",
+          "aria-multiselectable": "true",
+          tabIndex: 0,
+          "data-maildesk-list": "",
+          "aria-label": "邮件列表",
+          "aria-activedescendant": selectedId ? `msg-${selectedId}` : undefined
+        }}
+        viewportClassName={cn(
+          "pb-2 outline-none focus-visible:ring-1 focus-visible:ring-primary/40 focus-visible:ring-inset",
+          compact ? "px-0" : "px-2"
+        )}
       >
         {/* 刷新已有数据时不换成骨架屏：骨架会把滚动容器内容清空，滚动位置随之归零 */}
         {loading && messages.length === 0 && !syncing ? (
@@ -843,8 +861,7 @@ export function MessageList({
             </div>
           </>
         )}
-      </div>
-      <OverlayScrollbar target={scrollRef} />
+      </ScrollArea>
     </section>
   )
 }
@@ -1112,7 +1129,6 @@ function GroupHeader({
             type="button"
             onClick={onToggle}
             aria-expanded={!collapsed}
-            title={collapsed ? "展开本组" : "收起本组"}
             className={cn(
               "flex h-full w-full items-center gap-1.5 rounded-mac-item px-2 text-left text-mac-subheadline font-medium text-mac-label-secondary transition-colors",
               floating ? "bg-mac-fill-tertiary" : "bg-mac-fill-quaternary hover:bg-mac-fill-tertiary"
@@ -1139,7 +1155,6 @@ function GroupHeader({
           type="button"
           onClick={onToggle}
           aria-expanded={!collapsed}
-          title={collapsed ? "展开本组" : "收起本组"}
           className={cn(
             "flex h-full w-full items-center gap-1 px-2 text-left text-mac-callout font-semibold text-mac-label transition-colors",
             // 紧凑视图是无底色的纯文字组头条（QQ 邮箱口径，2026-11-24 用户指定）；吸顶时必须实底，否则下方行会透上来
@@ -1176,25 +1191,26 @@ function ColHandle({
   onReset: () => void
 }) {
   return (
-    <span
-      role="separator"
-      aria-orientation="vertical"
-      title={`拖动调整「${label}」列宽，双击恢复默认`}
-      onPointerDown={onStart}
-      onDoubleClick={(event) => {
-        event.stopPropagation()
-        onReset()
-      }}
-      className="group/col absolute inset-y-0 -left-[2px] w-[6px] cursor-col-resize touch-none"
-    >
+    <Tip label={`拖动调整「${label}」列宽，双击恢复默认`}>
       <span
-        className={cn(
-          // 短线：默认就可见（10px 圆头短线），悬停 / 拖动时变主色
-          "absolute left-[1px] top-1/2 h-2.5 w-px -translate-y-1/2 rounded-full bg-mac-grid transition-colors group-hover/col:bg-mac-accent/70",
-          active && "bg-mac-accent"
-        )}
-      />
-    </span>
+        role="separator"
+        aria-orientation="vertical"
+        onPointerDown={onStart}
+        onDoubleClick={(event) => {
+          event.stopPropagation()
+          onReset()
+        }}
+        className="group/col absolute inset-y-0 -left-[2px] w-[6px] cursor-col-resize touch-none"
+      >
+        <span
+          className={cn(
+            // 短线：默认就可见（10px 圆头短线），悬停 / 拖动时变主色
+            "absolute left-[1px] top-1/2 h-2.5 w-px -translate-y-1/2 rounded-full bg-mac-grid transition-colors group-hover/col:bg-mac-accent/70",
+            active && "bg-mac-accent"
+          )}
+        />
+      </span>
+    </Tip>
   )
 }
 
@@ -1313,25 +1329,26 @@ const MessageRow = memo(function MessageRow({
         {/* 读取状态与附件各占一列（Foxmail 口径），未读点与回形针不再挤在一个槽里。
             紧凑模式每行都有圆点：未读蓝、已读灰，点圆点直接切换已读/未读（不选中该行） */}
         <span className={cn("flex shrink-0 items-center justify-center", COL_STATUS)}>
-          <button
-            type="button"
-            tabIndex={selected ? 0 : -1}
-            title={message.unread ? "标为已读" : "标为未读"}
-            aria-label={message.unread ? "标为已读" : "标为未读"}
-            onClick={(event) => {
-              event.stopPropagation()
-              onSetRead?.(message.id, message.unread)
-            }}
-            className="flex size-full items-center justify-center rounded-sm outline-none focus-visible:mac-focus-ring"
-          >
-            <span
-              data-dot
-              className={cn(
-                "size-[9px] rounded-full transition-colors duration-[120ms]",
-                message.unread ? "bg-mac-accent" : "bg-dot-read hover:bg-ink-faint"
-              )}
-            />
-          </button>
+          <Tip label={message.unread ? "标为已读" : "标为未读"}>
+            <button
+              type="button"
+              tabIndex={selected ? 0 : -1}
+              aria-label={message.unread ? "标为已读" : "标为未读"}
+              onClick={(event) => {
+                event.stopPropagation()
+                onSetRead?.(message.id, message.unread)
+              }}
+              className="flex size-full items-center justify-center rounded-sm outline-none focus-visible:mac-focus-ring"
+            >
+              <span
+                data-dot
+                className={cn(
+                  "size-[9px] rounded-full transition-colors duration-[120ms]",
+                  message.unread ? "bg-mac-accent" : "bg-dot-read hover:bg-ink-faint"
+                )}
+              />
+            </button>
+          </Tip>
         </span>
         <span
           title={sender}
@@ -1506,12 +1523,12 @@ function SkeletonRows({ rowHeight, compact }: { rowHeight: number; compact: bool
       <div className="flex flex-col">
         {Array.from({ length: Math.ceil(600 / (rowHeight + GROUP_HEIGHT)) }, (_, index) => (
           <div key={index} className="flex flex-col">
-            {index === 0 ? <div className="h-6 w-full animate-pulse bg-muted/40" /> : null}
+            {index === 0 ? <Skeleton className="h-6 w-full rounded-none bg-muted/40" /> : null}
             <div className="flex items-center gap-2 pl-2 pr-3" style={{ height: rowHeight }}>
-              <div className="h-2.5 w-[26%] animate-pulse rounded bg-muted" />
-              <div className="h-2.5 flex-1 animate-pulse rounded bg-muted/70" />
-              <div className="h-2.5 w-[68px] animate-pulse rounded bg-muted/60" />
-              <div className="h-2.5 w-[40px] animate-pulse rounded bg-muted/60" />
+              <Skeleton className="h-2.5 w-[26%] bg-muted" />
+              <Skeleton className="h-2.5 flex-1 bg-muted/70" />
+              <Skeleton className="h-2.5 w-[68px] bg-muted/60" />
+              <Skeleton className="h-2.5 w-[40px] bg-muted/60" />
             </div>
           </div>
         ))}
@@ -1522,11 +1539,11 @@ function SkeletonRows({ rowHeight, compact }: { rowHeight: number; compact: bool
     <div className="flex flex-col gap-0.5 pt-1">
       {Array.from({ length: Math.ceil(600 / rowHeight) }, (_, index) => (
         <div key={index} className="flex items-center gap-2.5 rounded-lg pl-2 pr-3" style={{ height: rowHeight }}>
-          <div className="size-7 shrink-0 animate-pulse rounded-full bg-muted" />
+          <Skeleton className="size-7 shrink-0 rounded-full bg-muted" />
           <div className="flex min-w-0 flex-1 flex-col justify-center gap-2">
-            <div className="h-3 w-1/3 animate-pulse rounded bg-muted" />
-            <div className="h-3.5 w-4/5 animate-pulse rounded bg-muted" />
-            <div className="h-3 w-2/3 animate-pulse rounded bg-muted/70" />
+            <Skeleton className="h-3 w-1/3 bg-muted" />
+            <Skeleton className="h-3.5 w-4/5 bg-muted" />
+            <Skeleton className="h-3 w-2/3 bg-muted/70" />
           </div>
         </div>
       ))}
@@ -1547,27 +1564,46 @@ function EmptyList({
 }) {
   if (syncing && !searching) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center text-muted-foreground">
-        <CircleNotch className="size-8 animate-spin text-mac-accent/70" />
-        <span className="text-mac-body">首次同步进行中</span>
-        {syncHint ? <span className="text-mac-callout opacity-80 tabular-nums">{syncHint}</span> : null}
-        <span className="text-mac-subheadline opacity-60">首次同步会把整个邮箱下载到本地，可以先做别的</span>
-      </div>
+      <Empty className="h-full gap-2 p-0 text-muted-foreground">
+        <EmptyMedia className="mb-0">
+          <CircleNotch className="size-8 animate-spin text-mac-accent/70" />
+        </EmptyMedia>
+        <EmptyHeader>
+          <EmptyTitle className="text-mac-body font-normal text-muted-foreground">首次同步进行中</EmptyTitle>
+          {syncHint ? (
+            <EmptyDescription className="text-mac-callout opacity-80 tabular-nums">
+              {syncHint}
+            </EmptyDescription>
+          ) : null}
+        </EmptyHeader>
+      </Empty>
     )
   }
   if (noAccounts) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center text-muted-foreground">
-        <Tray className="size-8 opacity-40" />
-        <span className="text-mac-body">还没有配置账户</span>
-        <span className="text-mac-callout opacity-70">点标题栏左上角的 ☰ 菜单 →「添加账户…」添加你的 IMAP 邮箱</span>
-      </div>
+      <Empty className="h-full gap-2 p-0 text-muted-foreground">
+        <EmptyMedia className="mb-0">
+          <Tray className="size-8 opacity-40" />
+        </EmptyMedia>
+        <EmptyHeader>
+          <EmptyTitle className="text-mac-body font-normal text-muted-foreground">还没有配置账户</EmptyTitle>
+          <EmptyDescription className="text-mac-callout opacity-70">
+            点标题栏左上角的 ☰ 菜单 →「添加账户…」添加你的 IMAP 邮箱
+          </EmptyDescription>
+        </EmptyHeader>
+      </Empty>
     )
   }
   return (
-    <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center text-muted-foreground">
-      <Tray className="size-8 opacity-40" />
-      <span className="text-mac-body">{searching ? "没有匹配的邮件" : "这个文件夹还是空的"}</span>
-    </div>
+    <Empty className="h-full gap-2 p-0 text-muted-foreground">
+      <EmptyMedia className="mb-0">
+        <Tray className="size-8 opacity-40" />
+      </EmptyMedia>
+      <EmptyHeader>
+        <EmptyTitle className="text-mac-body font-normal text-muted-foreground">
+          {searching ? "没有匹配的邮件" : "这个文件夹还是空的"}
+        </EmptyTitle>
+      </EmptyHeader>
+    </Empty>
   )
 }

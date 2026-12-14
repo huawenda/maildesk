@@ -9,8 +9,11 @@ import type {
   SyncOverview,
   SyncState
 } from "@shared/types"
-import { OverlayScrollbar } from "@/components/OverlayScrollbar"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
+import { Progress } from "@/components/ui/progress"
+import { ScrollArea } from "@/components/ui/scroll-area"
 import { ipcErrorMessage, mail } from "@/lib/ipc"
 import { folderRoleLabel } from "@/lib/live"
 import { getSyncLog, subscribeSyncLog, type SyncEventLogEntry } from "@/lib/sync-log"
@@ -473,15 +476,16 @@ function AccountCard({ account }: { account: AccountSyncSnapshot }) {
               {account.firstSync.messagesFetched} 封
             </span>
           </div>
-          <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-primary/15">
-            <div
-              className={cn(
-                "h-full rounded-full transition-[width] duration-300",
-                account.firstSync.paused ? "bg-muted-foreground" : "bg-primary"
-              )}
-              style={{ width: `${firstSyncPercent(account.firstSync)}%` }}
-            />
-          </div>
+          <Progress
+            value={firstSyncPercent(account.firstSync)}
+            aria-label="首次同步进度"
+            className={cn(
+              "mt-1.5 [&_[data-slot=progress-track]]:h-1 [&_[data-slot=progress-track]]:bg-primary/15 [&_[data-slot=progress-track]]:shadow-none",
+              account.firstSync.paused
+                ? "[&_[data-slot=progress-indicator]]:bg-muted-foreground"
+                : "[&_[data-slot=progress-indicator]]:bg-primary"
+            )}
+          />
         </div>
       ) : null}
 
@@ -528,14 +532,11 @@ function AccountCard({ account }: { account: AccountSyncSnapshot }) {
               {progress.fetched} / {progress.total || "?"}
             </span>
           </div>
-          <div className="mt-1 h-1 overflow-hidden rounded-full bg-primary/15">
-            <div
-              className="h-full rounded-full bg-primary transition-[width] duration-150"
-              style={{
-                width: `${Math.min(100, progress.total ? Math.round((progress.fetched / progress.total) * 100) : 0)}%`
-              }}
-            />
-          </div>
+          <Progress
+            value={Math.min(100, progress.total ? Math.round((progress.fetched / progress.total) * 100) : 0)}
+            aria-label={`${progressLabel}进度`}
+            className="mt-1 [&_[data-slot=progress-track]]:h-1 [&_[data-slot=progress-track]]:bg-primary/15 [&_[data-slot=progress-track]]:shadow-none [&_[data-slot=progress-indicator]]:bg-primary"
+          />
         </div>
       ) : null}
 
@@ -548,14 +549,11 @@ function AccountCard({ account }: { account: AccountSyncSnapshot }) {
               {bodies.done} / {bodies.total}
             </span>
           </div>
-          <div className="mt-1 h-1 overflow-hidden rounded-full bg-primary/15">
-            <div
-              className="h-full rounded-full bg-primary transition-[width] duration-150"
-              style={{
-                width: `${Math.min(100, bodies.total ? Math.round((bodies.done / bodies.total) * 100) : 0)}%`
-              }}
-            />
-          </div>
+          <Progress
+            value={Math.min(100, bodies.total ? Math.round((bodies.done / bodies.total) * 100) : 0)}
+            aria-label="正文下载进度"
+            className="mt-1 [&_[data-slot=progress-track]]:h-1 [&_[data-slot=progress-track]]:bg-primary/15 [&_[data-slot=progress-track]]:shadow-none [&_[data-slot=progress-indicator]]:bg-primary"
+          />
         </div>
       ) : account.totals.missingBody > 0 ? (
         <div className="mt-1.5 flex items-center justify-between text-mac-subheadline text-muted-foreground">
@@ -866,20 +864,23 @@ export function SyncStatusPage({ active }: SyncStatusPageProps) {
         </div>
       </div>
 
-      <div ref={pageRef} className="scrollbar-overlay min-h-0 flex-1 overflow-y-auto">
+      <ScrollArea className="min-h-0 flex-1" viewportRef={pageRef}>
         {/* 同步内容是诊断信息，不需要铺满整个画布：居中版心，最多 880px */}
         <div className="mx-auto flex w-full max-w-[880px] flex-col gap-3 px-6 py-5">
           {error ? (
-            <div className="rounded-mac-control bg-mac-red/10 px-3 py-2 text-mac-subheadline text-mac-red">
-              {error}
-            </div>
+            <Alert variant="destructive" className="px-3 py-2">
+              <AlertDescription className="text-mac-subheadline">{error}</AlertDescription>
+            </Alert>
           ) : null}
 
           {accounts.length === 0 ? (
-            <div className="flex h-40 flex-col items-center justify-center gap-1 rounded-lg border border-table-line text-mac-body text-mac-label-secondary">
-              <span>还没有配置账户</span>
-              <span className="text-mac-caption">在侧栏底部「设置 → 账户」里添加 IMAP 账户</span>
-            </div>
+            <Empty className="h-40 gap-1 rounded-lg border border-table-line p-0 text-mac-label-secondary">
+              <EmptyHeader>
+                <EmptyTitle className="text-mac-body font-normal text-mac-label-secondary">
+                  还没有配置账户
+                </EmptyTitle>
+              </EmptyHeader>
+            </Empty>
           ) : (
             <>
               {switcher ? (
@@ -948,9 +949,10 @@ export function SyncStatusPage({ active }: SyncStatusPageProps) {
             </button>
             {eventsOpen ? (
               <>
-                <div
-                  ref={timelineRef}
-                  className="scrollbar-overlay max-h-[320px] min-h-[64px] overflow-y-auto border-t border-table-line px-4 pb-3 pt-2"
+                <ScrollArea
+                  className="max-h-[320px] min-h-[64px] border-t border-table-line"
+                  viewportRef={timelineRef}
+                  viewportClassName="px-4 pb-3 pt-2"
                 >
                   <div className="space-y-1">
                     {scopedEvents.length === 0 ? (
@@ -970,14 +972,12 @@ export function SyncStatusPage({ active }: SyncStatusPageProps) {
                         ))
                     )}
                   </div>
-                </div>
-                <OverlayScrollbar target={timelineRef} />
+                </ScrollArea>
               </>
             ) : null}
           </section>
         </div>
-      </div>
-      <OverlayScrollbar target={pageRef} />
+      </ScrollArea>
 
       <div className="flex h-9 shrink-0 items-center gap-2 border-t border-table-line bg-mac-fill-tertiary px-4 text-mac-subheadline text-muted-foreground">
         <span className="truncate" title={logPath}>
@@ -992,7 +992,7 @@ export function SyncStatusPage({ active }: SyncStatusPageProps) {
         >
           <FolderOpen className="size-3" /> 打开目录
         </Button>
-        <span className="ml-auto shrink-0 tabular-nums">自动刷新 1s（仅当前页签）</span>
+        <span className="ml-auto shrink-0 tabular-nums">1s 自动刷新</span>
         {overview && overview.eventLoop.samples > 0 ? (
           <span
             className={cn(

@@ -248,61 +248,15 @@
   }
 }
 
-/* 浮层滚动条：配合 OverlayScrollbar.tsx，隐藏原生滚动条（不占宽度），由固定的细条绘制 */
-.scrollbar-overlay {
+/* 菜单 / 下拉 / 右键菜单：隐藏原生滚动条（PRD 6.4，长列表只靠滚轮 / 触控板 / 键盘），
+   与滚动区域的 ScrollArea 分开，不影响别的原生滚动 */
+.scrollbar-none {
   scrollbar-width: none;
 }
 
-.scrollbar-overlay::-webkit-scrollbar {
+.scrollbar-none::-webkit-scrollbar {
   width: 0;
   height: 0;
-}
-
-/* 原生滚动条，但外观照列表的浮层细条来：6px、无轨道、圆角 thumb（阅读器正文专用，
-   2026-11-25 用户要求「换成原生滚动条，但样式跟列表一样」）。只改样式，占位与行为仍是原生的 */
-.scrollbar-native::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-
-.scrollbar-native::-webkit-scrollbar-track,
-.scrollbar-native::-webkit-scrollbar-corner {
-  background: transparent;
-}
-
-.scrollbar-native::-webkit-scrollbar-thumb {
-  /* 全局 ::-webkit-scrollbar-thumb 带 2px 透明边框 + content-box，6px 条上只剩 2px 粗，
-     这里必须抵消掉，thumb 才是完整的 6px 圆角细条 */
-  border: 0;
-  background-clip: border-box;
-  border-radius: 999px;
-  background-color: color-mix(in oklab, var(--color-foreground) 25%, transparent);
-}
-
-.scrollbar-native::-webkit-scrollbar-thumb:hover {
-  background-color: color-mix(in oklab, var(--color-foreground) 40%, transparent);
-}
-
-.scrollbar-native::-webkit-scrollbar-button {
-  display: none;
-  height: 0;
-  width: 0;
-}
-
-/* 正文纵向滚动条：静止时透明隐藏，滚动中或悬停时出现（用户 2026-11-25 要求）；
-   横向条不受影响，仍然常显 */
-.scrollbar-native::-webkit-scrollbar-thumb:vertical {
-  background-color: transparent;
-}
-
-.scrollbar-native:hover::-webkit-scrollbar-thumb:vertical,
-.scrollbar-native[data-scrolling="true"]::-webkit-scrollbar-thumb:vertical {
-  background-color: color-mix(in oklab, var(--color-foreground) 25%, transparent);
-}
-
-.scrollbar-native:hover::-webkit-scrollbar-thumb:vertical:hover,
-.scrollbar-native[data-scrolling="true"]::-webkit-scrollbar-thumb:vertical:hover {
-  background-color: color-mix(in oklab, var(--color-foreground) 40%, transparent);
 }
 
 /* 外壳背板（2026-12-07）：一层极淡的蓝紫光晕。侧栏 / 标题栏的 `mac-material-*`

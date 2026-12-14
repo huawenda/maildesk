@@ -49,10 +49,9 @@ build/               打包图标（icon.ico / icon.png），electron-builder �
 src/preload/         contextBridge，唯一对外出口 window.mail
 src/renderer/src/     React UI（唯一的重构区域）
   components/        业务组件（TitleBar/Sidebar/MessageList/Reader）
-  components/ui/     shadcn 生成物，除必要调整外不要手改
-                     现有 context-menu / dropdown-menu / input / select / dialog / popover / toggle / toggle-group；
-                     input 与 select 的 trigger 已改成项目口径（bg-card、border-input、hover 边框加深、rounded-lg、13px、focus 只换边框色；浅色下不要用 bg-muted，会被当成禁用态），
-                     新增表单不要再写 fieldClass，直接用 <Input> / <Select>；账户、设置、文件夹选择三个弹窗都已切到 ui/dialog 封装；`DialogOverlay` **默认透明**（不加暗色、不做 blur），只保留一层透明命中区接「点弹层外关闭」，不要改回 `bg-black/40`；唯一例外是「首次没有账户」的强制添加（`DialogContent dimmed`：`bg-foreground/[0.08] backdrop-blur-[3px]`）
+  components/ui/     CupertinoUI（shadcn registry，Base UI）生成物，除必要调整外不要手改
+                     现有 alert / alert-dialog / button / checkbox / context-menu / dialog / dropdown-menu / empty / field / grouped-form / input / kbd / label / progress / scroll-area / search-field / select / separator / sheet / skeleton / switch / tabs / toast / toggle / toggle-group / tooltip；
+                     input / select / switch 等控件已按项目口径改过（mac 发丝边、聚焦光晕、透明遮罩），新增表单直接用 <Input> / <Select>；账户、设置、文件夹选择三个弹窗都已切到 ui/dialog 封装；`DialogOverlay` **默认透明**（不加暗色、不做 blur），只保留一层透明命中区接「点弹层外关闭」，不要改回 `bg-black/40`；唯一例外是「首次没有账户」的强制添加（`DialogContent dimmed`：`bg-foreground/[0.08] backdrop-blur-[3px]`）
   hooks/             renderer 侧有状态逻辑（useSidebarPeek 抽屉 / useListWidth 列表宽度 / useSearch 搜索 / useSyncFeed 同步事件 / useDocumentTabs 页签 / useSettings 设置读写）
   lib/               message（视图模型类型）/ mock（demo 数据）/ grouping（列表分组）/ theme / preferences / utils
   styles/globals.css 设计 token 唯一落地处
@@ -70,6 +69,7 @@ docs/                PRD、sync、rendering、data-model、testing、design-rule
 - 类名合并用 `cn()`；组件文件一个导出组件 + 局部常量，不用默认导出。
 - **日志**：主进程业务日志统一走 `src/main/log.ts` 的 `logger`（electron-log，落 `%APPDATA%/maildesk/logs/main.log`）；`src/main/sync/*` 已全部改成 `logger.info/warn/error`。例外：`sync/parse.ts` 保持 `console.warn`——它是纯模块，vitest 里不能 import electron。
 - 文案中文、标识符英文；时间与未读数用 `tabular-nums`。
+- **非必要不加说明文案**：信息优先用视觉表达（颜色、图标、形状、位置、状态、动效），不写解释性段落、提示句与「说明：…」式补充；**确实需要新增或改写面向用户的说明文字时，必须先向用户申请**（说明放在哪里、为什么现有视觉表达不了），同意后再写。不要以「帮助用户理解」为由自作主张加文案。
 
 ## 设计红线（完整规则见 docs/design-rules.md）
 

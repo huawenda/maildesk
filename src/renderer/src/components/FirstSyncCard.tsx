@@ -1,6 +1,7 @@
 import { CircleNotch, FolderOpen, Pause, Play, WarningCircle } from "@phosphor-icons/react"
 import type { FirstSyncPhase } from "@shared/types"
 import { Button } from "@/components/ui/button"
+import { Progress } from "@/components/ui/progress"
 import type { FirstSyncProgress } from "@/hooks/use-sync-feed"
 import { cn } from "@/lib/utils"
 
@@ -80,15 +81,18 @@ export function FirstSyncCard({
         ) : null}
       </div>
 
-      <div className="mt-2 h-1 overflow-hidden rounded-full bg-primary/15">
-        <div
-          className={cn(
-            "h-full rounded-full transition-[width] duration-300",
-            failed ? "bg-destructive" : paused ? "bg-muted-foreground" : "bg-primary"
-          )}
-          style={{ width: `${percent}%` }}
-        />
-      </div>
+      <Progress
+        value={percent}
+        aria-label="首次同步进度"
+        className={cn(
+          "mt-2 [&_[data-slot=progress-track]]:h-1 [&_[data-slot=progress-track]]:bg-primary/15 [&_[data-slot=progress-track]]:shadow-none",
+          failed
+            ? "[&_[data-slot=progress-indicator]]:bg-destructive"
+            : paused
+              ? "[&_[data-slot=progress-indicator]]:bg-muted-foreground"
+              : "[&_[data-slot=progress-indicator]]:bg-primary"
+        )}
+      />
 
       <div className="mt-1.5 flex items-center gap-2 text-mac-caption text-mac-label-secondary">
         <span className="min-w-0 flex-1 truncate">
@@ -128,10 +132,6 @@ export function FirstSyncCard({
           查看详情
         </Button>
       </div>
-
-      {!failed && !paused && (progress.phase === "folders" || progress.phase === "backfill") ? (
-        <div className="mt-1 text-mac-caption text-mac-label-secondary">收件箱已可阅读，其余邮件会在后台继续补齐。</div>
-      ) : null}
     </div>
   )
 }

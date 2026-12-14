@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react"
 import { Pulse, Archive, Broom, CaretDown, CaretRight, ClockCounterClockwise, EnvelopeOpen, EnvelopeSimple, HardDrives, Hash, NotePencil, Folder, Folders, PencilSimple, Tray, ArrowsClockwise, Paperclip, PaperPlaneTilt, Plus, Gear, ShieldWarning, Trash } from "@phosphor-icons/react"
-import { OverlayScrollbar } from "@/components/OverlayScrollbar"
+import { ScrollArea } from "@/components/ui/scroll-area"
 import type { Folder as FolderRow } from "@shared/types"
 import type { NavFolder } from "@/lib/live"
 import { labels } from "@/lib/mock"
@@ -82,8 +82,6 @@ interface SidebarProps {
   trashFolderId?: string
   trashCount?: number
   onEmptyTrash?: () => void
-  /** 抽屉 peek 期间隐藏浮层滚动条：它是 fixed + portal，宽度动画时会在列表上横扫（2026-11-27） */
-  showScrollbar?: boolean
 }
 
 export function Sidebar({
@@ -119,11 +117,10 @@ export function Sidebar({
   onOpenSyncStatus,
   trashFolderId,
   trashCount,
-  onEmptyTrash,
-  showScrollbar = true
+  onEmptyTrash
 }: SidebarProps) {
   // 容器目录默认展开，点右侧箭头（或整行）收起子项
-  const navRef = useRef<HTMLElement>(null)
+  const navRef = useRef<HTMLDivElement>(null)
   const [collapsedGroups, setCollapsedGroups] = useState<string[]>([])
   const [localExpanded, setLocalExpanded] = useState(true)
   const toggleGroup = (id: string) =>
@@ -299,13 +296,12 @@ export function Sidebar({
 
   return (
     <aside className="mac-material-sidebar flex h-full w-[220px] shrink-0 flex-col px-2.5 pb-2 pt-2.5">
-      <nav
-        ref={navRef}
-        // 文件夹列表吃掉设置区以上的全部高度：公司邮箱的个人文件夹很多，
-        // 旧的 max-h-[45vh] 会在窗口还很空的时候就截断，剩下的只能靠内层滚动找
-        className="scrollbar-overlay flex min-h-0 flex-1 flex-col gap-px overflow-y-auto"
-        aria-label="文件夹"
-      >
+      <nav aria-label="文件夹" className="flex min-h-0 flex-1 flex-col">
+        <ScrollArea
+          className="min-h-0 flex-1"
+          viewportRef={navRef}
+          viewportClassName="flex flex-col gap-px"
+        >
         {accountEmail ? (
           <ContextMenu>
             <ContextMenuTrigger asChild>
@@ -584,8 +580,8 @@ export function Sidebar({
               : null}
           </div>
         ) : null}
+        </ScrollArea>
       </nav>
-      {showScrollbar ? <OverlayScrollbar target={navRef} /> : null}
 
       {!showLabels || labels.length === 0 ? null : (
         <>

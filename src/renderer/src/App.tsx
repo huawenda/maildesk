@@ -2,7 +2,6 @@ import { memo, lazy, Suspense, startTransition, useCallback, useEffect, useLayou
 import type { Account, Folder } from "@shared/types"
 import { AccountDialog } from "@/components/AccountDialog"
 import { MessageList } from "@/components/MessageList"
-import { Notice } from "@/components/Notice"
 import { Reader } from "@/components/Reader"
 import { FolderPickerDialog } from "@/components/FolderPickerDialog"
 import { EmptyFolderDialog, type EmptyFolderTarget } from "@/components/EmptyFolderDialog"
@@ -17,6 +16,7 @@ import { DocumentTabs } from "@/components/DocumentTabs"
 import { Sidebar } from "@/components/Sidebar"
 import { TitleBar } from "@/components/TitleBar"
 import { Deferred } from "@/components/Deferred"
+import { Toaster, toast } from "@/components/ui/toast"
 import { useHotkeys } from "@/lib/hotkeys"
 import { useSidebarPeek } from "@/hooks/use-sidebar-peek"
 import { useListWidth } from "@/hooks/use-list-width"
@@ -41,6 +41,17 @@ const formatDuration = (ms: number): string => {
   const minutes = Math.floor(seconds / 60)
   const rest = seconds % 60
   return rest > 0 ? `${minutes} 分 ${rest} 秒` : `${minutes} 分`
+}
+
+/** 当前账户选择持久化：重启后回到上次看的那家，找不到就回落到第一个账户。 */
+const ACTIVE_ACCOUNT_KEY = "maildesk.activeAccount"
+
+const readActiveAccount = (): string | null => {
+  try {
+    return window.localStorage.getItem(ACTIVE_ACCOUNT_KEY)
+  } catch {
+    return null
+  }
 }
 
 const DEMO_NAV: NavFolder[] = demoFolders.map((folder) => ({  id: folder.id,
@@ -206,17 +217,18 @@ export default function App() {
 
   // 一次性操作反馈（PRD 6.6）：成功用中性样式，只有失败才红色警告；自动消失。
   // 放在 useSyncFeed 之前：删除守卫的提示在订阅回调里就要用到 showNotice。
-  const [notice, setNotice] = useState<{ message: string; tone: "neutral" | "error" } | null>(null)
-  const noticeTimer = useRef<number | null>(null)
   // 删除守卫按文件夹节流：服务端持续异常时，对账每轮都会拒绝，不能每次都弹一次
   const guardNoticeAt = useRef(new Map<string, number>())
   const showNotice = useCallback((message: string, tone: "neutral" | "error" = "error") => {
-    setNotice({ message, tone })
-    if (noticeTimer.current) window.clearTimeout(noticeTimer.current)
-    noticeTimer.current = window.setTimeout(() => setNotice(null), tone === "error" ? 6000 : 3500)
-  }, [])
-  useEffect(() => () => {
-    if (noticeTimer.current) window.clearTimeout(noticeTimer.current)
+    toast.add({
+      title: message,
+      type: tone === "error" ? "error" : "success",
+      timeout: tone === "error" ? 6000 : 3500,
+      actionProps:
+        tone === "error"
+          ? { children: "日志", onClick: () => void mail.app.openLogFolder() }
+          : undefined
+    })
   }, [])
 
   const live = accounts.length > 0
@@ -286,7 +298,11 @@ export default function App() {
       .then((list) => {
         if (cancelled) return
         setAccounts(list)
-        setActiveAccountId((current) => current ?? list[0]?.id ?? null)
+        setActiveAccountId((current) => {
+          if (current) return current
+          const saved = readActiveAccount()
+          return (saved && list.some((account) => account.id === saved) ? saved : null) ?? list[0]?.id ?? null
+        })
         // 只有「启动时一个账户都没有」才进入强制添加流程；运行中删光最后一个账户不重复弹
         if (list.length === 0) setOnboarding(true)
       })
@@ -295,6 +311,15 @@ export default function App() {
       cancelled = true
     }
   }, [])
+
+  useEffect(() => {
+    if (!activeAccountId) return
+    try {
+      window.localStorage.setItem(ACTIVE_ACCOUNT_KEY, activeAccountId)
+    } catch {
+      // 隐私模式写不进去不影响功能
+    }
+  }, [activeAccountId])
 
   useEffect(() => {
     window.mail.app
@@ -716,7 +741,7 @@ export default function App() {
       if (!live || ids.length === 0) return
       const idSet = new Set(ids)
       const toLocal = localFolders.some((folder) => folder.id === targetFolderId)
-      if (toLocal) showNotice("正在移动到 MailDesk · 先把正文和附件下载到本机…", "neutral")
+      if (toLocal) showNotice("正在移动到 MailDesk…", "neutral")
       void mail.messages
         .move(ids, targetFolderId)
         .then((result) => {
@@ -1711,7 +1736,6 @@ export default function App() {
               tabs.openSync()
               if (collapsed) peek.close()
             }}
-            showScrollbar={!collapsed}
           />
           {/* 浮层态的描边（2026-11-27）：右边把抽屉和列表分开。
               上边不再自己画线——折叠态标题栏已经有 `border-b`，两条 1px 会叠成双线（2026-12-07 用户反馈）。
@@ -1832,7 +1856,7 @@ export default function App() {
         </div>
       </div>
 
-      <Notice message={notice?.message ?? null} tone={notice?.tone} raised={anyDialogOpen} />
+      <Toaster limit={4} />
 
       <Deferred open={settingsOpen}>
       <SettingsDialog

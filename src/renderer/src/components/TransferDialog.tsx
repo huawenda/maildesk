@@ -4,6 +4,8 @@ import type { Folder as FolderRow } from "@shared/types"
 import type { NavFolder } from "@/lib/live"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
+import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
+import { ScrollArea } from "@/components/ui/scroll-area"
 import { cn } from "@/lib/utils"
 
 /**
@@ -124,9 +126,18 @@ export function TransferDialog({
           </span>
         </div>
 
-        <div className="scrollbar-overlay flex max-h-[55vh] min-h-[220px] flex-col gap-0.5 overflow-y-auto px-2 py-2">
+        <ScrollArea
+          className="max-h-[55vh] min-h-[220px]"
+          viewportClassName="flex flex-col gap-0.5 px-2 py-2"
+        >
           {noFolders ? (
-            <div className="px-3 py-8 text-center text-mac-callout text-muted-foreground">没有可选的文件夹</div>
+            <Empty className="gap-2 p-0 px-3 py-8 text-mac-callout text-muted-foreground">
+              <EmptyHeader>
+                <EmptyTitle className="text-mac-callout font-normal text-muted-foreground">
+                  没有可选的文件夹
+                </EmptyTitle>
+              </EmptyHeader>
+            </Empty>
           ) : null}
           {serverRows.length > 0 ? (
             <div className="mb-1 flex shrink-0 items-center gap-1.5 px-3 py-1 text-mac-subheadline font-medium text-muted-foreground">
@@ -157,7 +168,7 @@ export function TransferDialog({
               folder.id === "local-inbox" ? "inbox" : folder.id === "local-sent" ? "sent" : "folder"
             )
           )}
-        </div>
+        </ScrollArea>
 
         <div className="flex shrink-0 items-center justify-between gap-3 border-t border-table-line bg-mac-fill-tertiary px-4 py-3">
           <span className="min-w-0 flex-1 truncate text-mac-subheadline text-muted-foreground">{note ?? ""}</span>

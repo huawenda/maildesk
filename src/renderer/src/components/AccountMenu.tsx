@@ -10,7 +10,7 @@ import {
   DropdownMenuTrigger
 } from "@/components/ui/dropdown-menu"
 import type { Account } from "@shared/types"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { Tip, Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 
 const accountName = (account: Account) => account.displayName || account.email
 
@@ -83,22 +83,24 @@ export function AccountMenu({
                     ) : null}
                   </span>
                 </DropdownMenuRadioItem>
-                <DropdownMenuItem
-                  onSelect={() => onEdit(item.id)}
-                  aria-label={`编辑 ${item.email}`}
-                  title="编辑账户"
-                  className="size-7 shrink-0 justify-center p-0 text-muted-foreground"
-                >
-                  <PencilSimple className="size-3.5" />
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  onSelect={() => onDelete(item.id)}
-                  aria-label={`删除 ${item.email}`}
-                  title="删除账户"
-                  className="size-7 shrink-0 justify-center p-0 text-muted-foreground focus:text-destructive"
-                >
-                  <Trash className="size-3.5" />
-                </DropdownMenuItem>
+                <Tip label="编辑账户">
+                  <DropdownMenuItem
+                    onSelect={() => onEdit(item.id)}
+                    aria-label={`编辑 ${item.email}`}
+                    className="size-7 shrink-0 justify-center p-0 text-muted-foreground"
+                  >
+                    <PencilSimple className="size-3.5" />
+                  </DropdownMenuItem>
+                </Tip>
+                <Tip label="删除账户">
+                  <DropdownMenuItem
+                    onSelect={() => onDelete(item.id)}
+                    aria-label={`删除 ${item.email}`}
+                    className="size-7 shrink-0 justify-center p-0 text-muted-foreground focus:text-destructive"
+                  >
+                    <Trash className="size-3.5" />
+                  </DropdownMenuItem>
+                </Tip>
               </div>
             ))}
           </DropdownMenuRadioGroup>

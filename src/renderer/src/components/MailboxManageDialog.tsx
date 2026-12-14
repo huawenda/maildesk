@@ -2,6 +2,9 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { Archive, CircleNotch, Folder, HardDrives, PaperPlaneTilt, Trash, Tray } from "@phosphor-icons/react"
 import type { Folder as FolderRow, FolderEmptyProgress, FolderUsage } from "@shared/types"
 import { Button } from "@/components/ui/button"
+import { Progress } from "@/components/ui/progress"
+import { ScrollArea } from "@/components/ui/scroll-area"
+import { Tip } from "@/components/ui/tooltip"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { useFocusTrap } from "@/hooks/use-focus-trap"
 import { formatSize } from "@/lib/format"
@@ -239,7 +242,10 @@ export function MailboxManageDialog({
             <span />
           </div>
 
-          <div className="scrollbar-overlay flex max-h-[55vh] min-h-[220px] flex-col gap-0.5 overflow-y-auto px-2 py-2">
+          <ScrollArea
+            className="max-h-[55vh] min-h-[220px]"
+            viewportClassName="flex flex-col gap-0.5 px-2 py-2"
+          >
             {loading && rows.length === 0 ? (
               <div className="flex h-[220px] shrink-0 items-center justify-center gap-2 text-mac-body text-mac-label-secondary">
                 <CircleNotch className="size-4 animate-spin" /> 正在统计…
@@ -311,24 +317,25 @@ export function MailboxManageDialog({
                     <span className="text-right text-mac-subheadline tabular-nums text-muted-foreground">
                       {bytes > 0 ? formatSize(bytes) : "-"}
                     </span>
-                    <button
-                      type="button"
-                      title={`删除「${row.label}」的全部邮件`}
-                      aria-label={`删除「${row.label}」的全部邮件`}
-                      disabled={count === 0}
-                      onClick={() => {
-                        setProgress(null)
-                        setPending({ folder, label: row.label, count, bytes, local: isLocal })
-                      }}
-                      className="flex size-6 items-center justify-center justify-self-end rounded text-muted-foreground/70 transition-colors hover:bg-destructive/10 hover:text-destructive disabled:pointer-events-none disabled:opacity-30"
-                    >
-                      <Trash className="size-3.5" />
-                    </button>
+                    <Tip label={`删除「${row.label}」的全部邮件`}>
+                      <button
+                        type="button"
+                        aria-label={`删除「${row.label}」的全部邮件`}
+                        disabled={count === 0}
+                        onClick={() => {
+                          setProgress(null)
+                          setPending({ folder, label: row.label, count, bytes, local: isLocal })
+                        }}
+                        className="flex size-6 items-center justify-center justify-self-end rounded text-muted-foreground/70 transition-colors hover:bg-destructive/10 hover:text-destructive disabled:pointer-events-none disabled:opacity-30"
+                      >
+                        <Trash className="size-3.5" />
+                      </button>
+                    </Tip>
                   </div>
                 )
               })
             )}
-          </div>
+          </ScrollArea>
         </div>
 
         <div className="flex shrink-0 items-center justify-between gap-3 border-t border-table-line bg-mac-fill-tertiary px-4 py-3">
@@ -353,25 +360,22 @@ export function MailboxManageDialog({
                       ? `${progress.phase === "server" ? "正在删除服务器副本" : "正在清理本地"} ${progress.done} / ${progress.total}`
                       : "正在删除…"}
                   </div>
-                  <div className="h-1 overflow-hidden rounded-full bg-primary/15">
-                    <div
-                      className="h-full rounded-full bg-primary transition-[width] duration-300"
-                      style={{
-                        width: `${
-                          progress && progress.total > 0
-                            ? Math.round((progress.done / progress.total) * 100)
-                            : 0
-                        }%`
-                      }}
-                    />
-                  </div>
+                  <Progress
+                    value={
+                      progress && progress.total > 0
+                        ? Math.round((progress.done / progress.total) * 100)
+                        : 0
+                    }
+                    aria-label="删除进度"
+                    className="[&_[data-slot=progress-track]]:h-1 [&_[data-slot=progress-track]]:bg-primary/15 [&_[data-slot=progress-track]]:shadow-none [&_[data-slot=progress-indicator]]:bg-primary"
+                  />
                   {progress ? (
                     <div className="tabular-nums text-mac-caption text-mac-label-secondary">
                       已删除 {progress.deleted} · 失败 {progress.failed}
                     </div>
                   ) : null}
                   <div className="text-mac-caption leading-relaxed text-mac-label-secondary">
-                    可以关闭此窗口，删除会在后台继续；完成后列表与未读角标会自动刷新。
+                    可关闭窗口，后台继续。
                   </div>
                 </div>
               ) : (

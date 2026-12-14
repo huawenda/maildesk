@@ -1,4 +1,6 @@
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
+import { Kbd } from "@/components/ui/kbd"
+import { ScrollArea } from "@/components/ui/scroll-area"
 
 const GROUPS: { title: string; rows: [string[], string][] }[] = [
   {
@@ -51,7 +53,7 @@ export function ShortcutDialog({
         <div className="flex h-12 shrink-0 items-center border-b border-table-line px-4">
           <DialogTitle>键盘快捷键</DialogTitle>
         </div>
-        <div className="scrollbar-overlay flex max-h-[70vh] flex-col gap-4 overflow-y-auto px-4 py-4">
+        <ScrollArea className="max-h-[70vh]" viewportClassName="flex flex-col gap-4 px-4 py-4">
           <DialogDescription className="sr-only">MailDesk 的键盘快捷键与鼠标约定</DialogDescription>
           {GROUPS.map((group) => (
             <section key={group.title}>
@@ -62,12 +64,7 @@ export function ShortcutDialog({
                     <span className="text-mac-callout text-foreground">{label}</span>
                     <span className="flex shrink-0 items-center gap-1">
                       {keys.map((key) => (
-                        <kbd
-                          key={key}
-                          className="rounded border border-border bg-muted px-1.5 py-0.5 text-mac-subheadline tabular-nums text-muted-foreground"
-                        >
-                          {key}
-                        </kbd>
+                        <Kbd key={key}>{key}</Kbd>
                       ))}
                     </span>
                   </div>
@@ -75,7 +72,7 @@ export function ShortcutDialog({
               </div>
             </section>
           ))}
-        </div>
+        </ScrollArea>
       </DialogContent>
     </Dialog>
   )

@@ -4,6 +4,8 @@ import type { ArchivePreview, ArchiveProgress, ArchiveRule } from "@shared/types
 import { ARCHIVE_DEFAULTS } from "@shared/types"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
+import { Progress } from "@/components/ui/progress"
+import { ScrollArea } from "@/components/ui/scroll-area"
 import { useFocusTrap } from "@/hooks/use-focus-trap"
 import { Switch } from "@/components/ui/switch"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
@@ -215,7 +217,7 @@ export function ArchiveDialog({
         </div>
 
         <div className="relative flex min-h-0 flex-1 flex-col">
-          <div className="scrollbar-overlay flex-1 space-y-4 overflow-y-auto px-4 py-4 text-mac-callout">
+          <ScrollArea className="min-h-0 flex-1" viewportClassName="space-y-4 px-4 py-4 text-mac-callout">
             <div className="flex items-center justify-between gap-2.5">
               <span className="min-w-0">
                 <span className="font-medium text-mac-label">启用自动存档</span>
@@ -278,11 +280,11 @@ export function ArchiveDialog({
                   </div>
                   <div>
                     {preview.pendingAttachments > 0
-                      ? `其中 ${preview.pendingAttachments} 个附件还没下载（约 ${formatSize(preview.pendingAttachmentBytes)}），归档时会先补齐`
+                      ? `其中 ${preview.pendingAttachments} 个附件待下载（约 ${formatSize(preview.pendingAttachmentBytes)}）`
                       : "附件都已在本机缓存"}
                   </div>
                   {preview.total > rule.batchSize ? (
-                    <div>每轮最多处理 {rule.batchSize} 封，剩余的下一轮继续</div>
+                    <div>每轮最多 {rule.batchSize} 封</div>
                   ) : null}
                 </div>
               ) : (
@@ -298,7 +300,7 @@ export function ArchiveDialog({
                   (rule.lastResult.failed > 0 ? ` · 失败 ${rule.lastResult.failed} 封` : "")
                 : ""}
             </div>
-          </div>
+          </ScrollArea>
 
           <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-table-line bg-mac-fill-tertiary px-4 py-3">
             <span className="min-w-0 flex-1 truncate text-mac-caption text-mac-label-secondary">{note ?? ""}</span>
@@ -325,16 +327,13 @@ export function ArchiveDialog({
                     <div className="text-mac-callout font-medium text-mac-label">
                       正在归档 {progress?.done ?? 0} / {progress?.total ?? Math.min(candidateCount, rule.batchSize)} 封
                     </div>
-                    <div className="h-1 overflow-hidden rounded-full bg-primary/15">
-                      <div
-                        className="h-full rounded-full bg-primary transition-[width] duration-300"
-                        style={{
-                          width: `${Math.round(
-                            ((progress?.done ?? 0) / Math.max(1, progress?.total ?? candidateCount)) * 100
-                          )}%`
-                        }}
-                      />
-                    </div>
+                    <Progress
+                      value={Math.round(
+                        ((progress?.done ?? 0) / Math.max(1, progress?.total ?? candidateCount)) * 100
+                      )}
+                      aria-label="归档进度"
+                      className="[&_[data-slot=progress-track]]:h-1 [&_[data-slot=progress-track]]:bg-primary/15 [&_[data-slot=progress-track]]:shadow-none [&_[data-slot=progress-indicator]]:bg-primary"
+                    />
                     <div className="tabular-nums text-mac-caption text-mac-label-secondary">
                       已归档 {progress?.archived ?? 0} · 跳过 {progress?.skipped ?? 0} · 失败 {progress?.failed ?? 0}
                     </div>
@@ -344,7 +343,7 @@ export function ArchiveDialog({
                       </div>
                     ) : null}
                     <div className="text-mac-caption leading-relaxed text-mac-label-secondary">
-                      可以关闭此窗口，归档会在后台继续；完成后列表与未读角标会自动刷新。
+                      可关闭窗口，后台继续。
                     </div>
                   </div>
                 ) : (

@@ -158,7 +158,7 @@ src/renderer/src/
 | `AttachmentsPage` | `Table` / `Item` | 排序、筛选、行内操作保留业务，视觉换 Table |
 | `SyncStatusDialog` | `Dialog` + `Progress` + `Spinner` | 同步进度与错误摘要 |
 | `Notice` | `Toast` | 成功/失败提示 |
-| `OverlayScrollbar` | `Scroll Area`（评估） | 若滚动条行为不匹配（浮层、静止 25% 可见）则保留自研 |
+| `OverlayScrollbar` | `Scroll Area` | 2026-12-14 全部迁移（含列表与附件页），自研组件已删除 |
 | `MessageList` | **保留** | 只换颜色/字体/间距，不动虚拟化 |
 | `Reader` / `HtmlBody` | **保留** | 头部按钮与 chip 换 Cupertino 控件 |
 | `Window` / `Dock` / `WindowControls` | **不用** | 见 D3 |
@@ -224,6 +224,20 @@ src/renderer/src/
 - 全局挂 `TooltipProvider`（400ms），新增 `Tip` 一行式包装，图标按钮直接用它替掉原生 `title`。
 - 首批覆盖标题栏四个图标按钮与阅读器发件人行的置顶 / 未读 / 适配宽度。
 - 待办：附件管理页、同步状态面板、侧栏与消息列表里的其余 `title` 逐步换成 `Tip`（P3/P4 与各自视觉改造一起做）。
+
+**已完成（2026-12-14，后续批次）**：重新从 registry 引入并启用 `kbd` / `checkbox` / `progress`：
+- 快捷键表与添加账户 / 文件夹选择弹窗的 Esc 键帽换 `Kbd`；
+- 文件夹选择与添加账户第 2 步的勾选行从手写 `role="checkbox"` 改为 `label` + `Checkbox`（整行仍可点）；
+- 首次同步卡片、归档进度、邮箱管理删除进度换 `Progress`（保留项目 1px 轨道、`bg-primary/15` 与失败/暂停语义色，进度语义交给 Base UI 的 `role="progressbar"`）。
+- 空状态换 `Empty`（列表 / 阅读器 / 附件页 / 文件夹选择 / 移动目标 / 同步状态 / 设置账户 / 发件人抽屉），标题与说明沿用项目 body/callout 字号，不放大到组件默认的 17px；
+- 加载骨架换 `Skeleton`（列表紧凑与标准两套、正文加载）；
+- `Alert` 替换添加账户的测试失败 / 保存错误条与同步状态页顶部错误条（`variant="destructive"`）；
+- `Label` 替换添加账户表单里的本地 `Label`，并给六个输入框补 `id` / `htmlFor`；
+- `Field`（连带 `Separator`）替换账户表单的字段布局：`FieldGroup` + `Field` + `FieldLabel`，保留原两列网格与 11px 标签；
+- `Toast` 替换 `Notice`：`showNotice` 改为 `toast.add`，失败带「日志」action，右上角堆叠；删除 `components/Notice.tsx`。
+- `ScrollArea` 替换 `OverlayScrollbar`（2026-12-14，两批完成）：账户 / 设置 / 文件夹选择 / 移动 / 归档 / 邮箱管理 / 快捷键弹窗、侧栏、同步状态页、发件人抽屉、收件人列表，以及 `MessageList` / `AttachmentsPage`。`ScrollArea` 增加 `viewportRef` / `viewportProps` / `viewportClassName` / `horizontal` 四个适配参数；滚条改为容器内绘制、静止 25%。侧栏的 `showScrollbar` 开关随 `fixed` 细条一起作废；`OverlayScrollbar.tsx` 与 `.scrollbar-overlay` 已删除，虚拟列表继续用 `viewportRef` 作为 `getScrollElement`。
+- 阅读器正文也换成 `ScrollArea`（2026-12-14）：`horizontal` 打开承担超宽邮件的横向滚动，右键菜单由外层 `ContextMenuTrigger` 包裹；删除 `.scrollbar-native` 与 `data-scrolling` 计时器。
+- 收口（2026-12-14）：同步状态页三条手写进度条换 `Progress`；剩余可操作控件的原生 `title` 换 `Tip`（账户菜单、密码显示、列表排序 / 取消选择 / 已读点 / 列宽把手、发件人抽屉、邮箱管理删除），文本截断类 `title` 保留原生；分组标题不再挂 `title`（箭头 + `aria-expanded` 已足够）。
 
 ### P3 列表与阅读器视觉
 

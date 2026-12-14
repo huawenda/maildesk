@@ -15,7 +15,8 @@ import {
   Trash
 } from "@phosphor-icons/react"
 import type { Account, AttachmentListItem, AttachmentStateEvent } from "@shared/types"
-import { OverlayScrollbar } from "@/components/OverlayScrollbar"
+import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
+import { ScrollArea } from "@/components/ui/scroll-area"
 import { Tip } from "@/components/ui/tooltip"
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -585,17 +586,20 @@ export function AttachmentsPage({
         </div>
       </div>
 
-      <div
-        ref={scrollRef}
-        className="scrollbar-overlay relative min-h-0 flex-1 overflow-y-auto"
-        onScroll={(event) => {
-          const element = event.currentTarget
-          const programmatic = programmaticScroll.current
-          programmaticScroll.current = null
-          if (active && (programmatic === null || Math.abs(element.scrollTop - programmatic) > 1)) {
-            savedScroll.current = element.scrollTop
+      <ScrollArea
+        className="min-h-0 flex-1"
+        viewportRef={scrollRef}
+        viewportClassName="relative"
+        viewportProps={{
+          onScroll: (event) => {
+            const element = event.currentTarget
+            const programmatic = programmaticScroll.current
+            programmaticScroll.current = null
+            if (active && (programmatic === null || Math.abs(element.scrollTop - programmatic) > 1)) {
+              savedScroll.current = element.scrollTop
+            }
+            if (element.scrollHeight - element.scrollTop - element.clientHeight < 480) loadMore()
           }
-          if (element.scrollHeight - element.scrollTop - element.clientHeight < 480) loadMore()
         }}
       >
         {loading && empty ? (
@@ -643,25 +647,31 @@ export function AttachmentsPage({
             </button>
           </div>
         ) : empty ? (
-          <div className="flex h-full flex-col items-center justify-center gap-3 text-muted-foreground">
-            <Paperclip className="size-8 opacity-40" />
-            <div className="text-mac-body">
-              {accounts.length === 0
-                ? "还没有配置账户"
-                : filtered
-                  ? "没有匹配的附件"
-                  : "这个邮箱还没有附件"}
-            </div>
+          <Empty className="h-full gap-3 p-0 text-muted-foreground">
+            <EmptyMedia className="mb-0">
+              <Paperclip className="size-8 opacity-40" />
+            </EmptyMedia>
+            <EmptyHeader>
+              <EmptyTitle className="text-mac-body font-normal text-muted-foreground">
+                {accounts.length === 0
+                  ? "还没有配置账户"
+                  : filtered
+                    ? "没有匹配的附件"
+                    : "这个邮箱还没有附件"}
+              </EmptyTitle>
+            </EmptyHeader>
             {filtered && accounts.length > 0 ? (
-              <button
-                type="button"
-                onClick={clearFilters}
-                className="h-7 rounded-mac-control bg-mac-control px-3 text-mac-caption text-mac-label transition-colors hover:bg-mac-control-pressed"
-              >
-                清除筛选
-              </button>
+              <EmptyContent>
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  className="h-7 rounded-mac-control bg-mac-control px-3 text-mac-caption text-mac-label transition-colors hover:bg-mac-control-pressed"
+                >
+                  清除筛选
+                </button>
+              </EmptyContent>
             ) : null}
-          </div>
+          </Empty>
         ) : (
           <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
             {virtualRows.map((virtualRow) => {
@@ -696,8 +706,7 @@ export function AttachmentsPage({
             })}
           </div>
         )}
-        <OverlayScrollbar target={scrollRef} />
-      </div>
+      </ScrollArea>
 
       <div className="flex h-7 shrink-0 items-center justify-between border-t border-table-line px-4 text-mac-caption text-mac-label-secondary">
         <span className="tabular-nums">
@@ -915,24 +924,25 @@ function ColHandle({
   onReset: () => void
 }) {
   return (
-    <span
-      role="separator"
-      aria-orientation="vertical"
-      title={`拖动调整「${label}」列宽，双击恢复默认`}
-      onPointerDown={onStart}
-      onDoubleClick={(event) => {
-        event.stopPropagation()
-        onReset()
-      }}
-      className="group/col absolute inset-y-0 -left-[2px] w-[6px] cursor-col-resize touch-none"
-    >
+    <Tip label={`拖动调整「${label}」列宽，双击恢复默认`}>
       <span
-        className={cn(
-          "absolute inset-y-0 left-[1px] w-px bg-transparent transition-colors group-hover/col:bg-mac-accent/70",
-          active && "bg-mac-accent"
-        )}
-      />
-    </span>
+        role="separator"
+        aria-orientation="vertical"
+        onPointerDown={onStart}
+        onDoubleClick={(event) => {
+          event.stopPropagation()
+          onReset()
+        }}
+        className="group/col absolute inset-y-0 -left-[2px] w-[6px] cursor-col-resize touch-none"
+      >
+        <span
+          className={cn(
+            "absolute inset-y-0 left-[1px] w-px bg-transparent transition-colors group-hover/col:bg-mac-accent/70",
+            active && "bg-mac-accent"
+          )}
+        />
+      </span>
+    </Tip>
   )
 }
 

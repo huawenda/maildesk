@@ -65,7 +65,7 @@ function AlertDialogContent({
         data-size={size}
         data-layout={layout}
         className={cn(
-          "group/alert-dialog-content fixed top-[50%] left-[50%] z-50 flex w-full translate-x-[-50%] translate-y-[-50%] flex-col gap-3.5 rounded-mac-alert p-4 pt-5 text-mac-label shadow-mac-popover mac-material-hud duration-200 data-[size=default]:max-w-[260px] data-[size=sm]:max-w-[240px] data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-[0.97] data-open:animate-in data-open:fade-in-0 data-open:zoom-in-[0.97]",
+          "group/alert-dialog-content fixed top-[50%] left-[50%] z-50 flex w-full translate-x-[-50%] translate-y-[-50%] flex-col gap-3.5 rounded-mac-alert p-4 pt-5 text-mac-label shadow-mac-popover mac-material-hud duration-200 data-[size=default]:max-w-[260px] data-[size=sm]:max-w-[240px] data-closed:animate-out data-closed:fade-out-0 data-open:animate-in data-open:fade-in-0",
           className
         )}
         {...props}

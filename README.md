@@ -60,7 +60,7 @@ electron-builder 二进制建议走镜像：
 
 ## 技术栈
 
-Electron 45 · electron-vite 6 · Vite 8 · React 19 · TypeScript 5.9 · Tailwind v4 · shadcn/ui（Radix）
+Electron 45 · electron-vite 6 · Vite 8 · React 19 · TypeScript 5.9 · Tailwind v4 · CupertinoUI（shadcn registry，Base UI）· `@phosphor-icons/react`
 · `node:sqlite` · zod · imapflow · iconv-lite · libmime · DOMPurify · electron-log
 
 ## 进度

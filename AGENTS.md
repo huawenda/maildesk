@@ -18,7 +18,7 @@ Windows 单平台的桌面邮件客户端，只走 IMAP 收信，不发信、不
 
 ## 技术栈（已锁定，不要替换）
 
-Electron 45 · electron-vite 6 · Vite 8 · React 19 · TypeScript 5.9 · Tailwind v4（`@tailwindcss/vite`，无 postcss 配置）· shadcn/ui（new-york，`rsc: false`）· `@phosphor-icons/react` · Radix。
+Electron 45 · electron-vite 6 · Vite 8 · React 19 · TypeScript 5.9 · Tailwind v4（`@tailwindcss/vite`，无 postcss 配置）· CupertinoUI（shadcn registry，Base UI）· `@phosphor-icons/react`。
 数据层已落地（M2）：`node:sqlite`（Electron 内置 Node 24，FTS5 可用，**不要引 better-sqlite3**）· zod（IPC 入参校验）· safeStorage（凭据加密，async API）。
 同步层已落地（M3）：`imapflow`（IDLE + 增量 + UIDVALIDITY）、自建 BODYSTRUCTURE/part 解析 + `iconv-lite`、`libmime`（正文与编码兜底，**mailparser 已移除**）；`src/main/net/probe.ts` 的「测试连接」= verifyOnly 真实登录，不拉信，且必须与同步共用 `src/main/sync/connection.ts` 的 `buildImapOptions`（测试参数和收信参数不一致会让用户被「测试报错、保存后能收」误导）。设置存 SQLite `setting` 表，**不要引 electron-store**。
 M4 已落地：`dompurify`（正文清洗）、`electron-log`（`src/main/log.ts`，`initLogging()` 必须在 `app.whenReady` 里、`openDb` 之前后都行但只能调一次）、托盘与 Toast（`src/main/tray.ts`，图标走 `resources/`，打包由 `extraResources` 拷贝）。
@@ -75,7 +75,7 @@ docs/                PRD、sync、rendering、data-model、testing、design-rule
 
 改 UI 之前先读 `docs/design-rules.md`。这里只留最容易被无意破坏的几条：
 
-- **五套主题**：浅色（默认冷灰浅色）/ 雾青（近白冷壳 + 深青主色）/ 纯白（Apple 系：羊皮纸灰外壳 + 单一蓝）/ 黑白（Vercel 系：近白外壳 + 近黑单色）/ 深色（深灰外壳）；三款浅色主题的列表与阅读画布都保持纯白；颜色只能引用语义 token，组件里不写 hex。**深色下阅读器页头与画布跟随主题，但邮件正文 iframe 保持源版式、不反色**。
+- **两套主题（浅色 / 深色）**：浅色（默认 `default`，冷灰外壳 + 纯白画布 + macOS 蓝）/ 深色（`graphite`，对齐 macOS 深色）；列表与阅读画布在浅色下保持纯白；历史主题 id（mist / warm / mono / linear / raycast / mono-dark）只作为旧数据由 `normalizeTheme` 回落，不在设置里暴露。颜色只能引用语义 token，组件里不写 hex。**深色下阅读器页头与画布跟随主题，但邮件正文 iframe 保持源版式、不反色**。
 - **三栏固定**：侧栏 220（整块收起为 0）/ 列表 380（可拖 320 ~ 半窗）/ 正文满宽；无 Rail、无 Ribbon。
 - **画布**：四边距 0，四边都不画边框（2026-12-07 去掉上 / 左框线）；侧栏展开时左上圆角。
 - **侧栏 = gap + 绝对定位面板**：peek 只动 transform（画布一帧不动），停靠动 gap；浮层描边用绝对定位线，不能用 border（会挤 1px）。

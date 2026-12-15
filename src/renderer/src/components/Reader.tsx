@@ -159,7 +159,9 @@ export function Reader({
     let frame = 0
     let cancelled = false
     const startedAt = performance.now()
-    const cancelIfMoved = () => {
+    const cancelIfMoved = (event: Event) => {
+      // ScrollArea 在内容高度变化时会补发合成 scroll 让组件库重算滚动条，不能当成用户滚动
+      if (!event.isTrusted) return
       if (Math.abs(element.scrollTop - target) > 2) cancelled = true
     }
     element.addEventListener("scroll", cancelIfMoved, { passive: true })

@@ -5,13 +5,16 @@ import {
   ArrowSquareOut,
   CaretDown,
   CaretUp,
+  CloudArrowDown,
+  DownloadSimple,
   FileArchive,
   FileImage,
   FileText,
   FileXls,
   FolderOpen,
   Paperclip,
-  Trash
+  Trash,
+  X
 } from "@phosphor-icons/react"
 import type { Account, AttachmentListItem, AttachmentStateEvent } from "@shared/types"
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
@@ -146,7 +149,15 @@ function friendlyError(error: string | undefined): string {
   return error.replace(/^[a-z-]+:\s*/i, "")
 }
 
-type RowStatus = "downloaded" | "prefetching" | "downloading" | "error" | "missing"
+type RowStatus =
+  | "downloaded"
+  | "prefetching"
+  | "downloading"
+  | "error"
+  | "missing"
+  | "retrying"
+  | "skipped"
+  | "lost"
 
 function statusOf(
   item: AttachmentListItem,
@@ -158,6 +169,10 @@ function statusOf(
   })
   if (display === "prefetching" || display === "downloading" || display === "error") return display
   if (display === "cached" || display === "saving" || display === "saved") return "downloaded"
+  // 本地账户 / 归档邮件的附件只剩本地一份：缓存丢了就无法再从服务器补下
+  if (!item.removable) return "lost"
+  if (item.prefetchState === "retrying") return "retrying"
+  if (item.prefetchState === "skipped") return "skipped"
   return "missing"
 }
 
@@ -363,6 +378,10 @@ export function AttachmentsPage({
     },
     [setNotice]
   )
+
+  const cancelDownload = useCallback(async (item: AttachmentListItem) => {
+    await mail.attachments.cancelDownload(item.id)
+  }, [])
 
   const open = useCallback(
     async (item: AttachmentListItem) => {
@@ -592,6 +611,8 @@ export function AttachmentsPage({
         viewportClassName="relative"
         viewportProps={{
           onScroll: (event) => {
+            // ScrollArea 内容高度变化时补发的合成 scroll 只用于重算滚动条，不参与滚动位置记忆 / 翻页
+            if (!event.nativeEvent.isTrusted) return
             const element = event.currentTarget
             const programmatic = programmaticScroll.current
             programmaticScroll.current = null
@@ -689,6 +710,7 @@ export function AttachmentsPage({
                   last={virtualRow.index === items.length - 1}
                   onSelect={() => setSelectedId(item.id)}
                   onDownload={download}
+                  onCancel={cancelDownload}
                   onOpen={open}
                   onLocate={locate}
                   onRemove={removeLocal}
@@ -729,6 +751,7 @@ function AttachmentRow({
   last = false,
   onSelect,
   onDownload,
+  onCancel,
   onOpen,
   onLocate,
   onRemove,
@@ -746,6 +769,7 @@ function AttachmentRow({
   last?: boolean
   onSelect: () => void
   onDownload: (item: AttachmentListItem) => void
+  onCancel: (item: AttachmentListItem) => void
   onOpen: (item: AttachmentListItem) => void
   onLocate: (item: AttachmentListItem, action: "reveal" | "copy") => void
   onRemove: (item: AttachmentListItem) => void
@@ -753,6 +777,10 @@ function AttachmentRow({
   style: CSSProperties
 }) {
   const Icon = attachmentIcons[attachmentKind(item.filename, item.mime)]
+  // MailDesk 本地文件夹带前缀：与服务器文件夹同名（例如两个「已删除」）时能区分开
+  const folderText = item.folderLocal
+    ? `MailDesk · ${item.folderName}`
+    : (ROLE_LABEL[item.folderRole ?? ""] ?? item.folderName)
   const percent =
     progress && progress.total && progress.total > 0
       ? Math.min(99, Math.round((progress.loaded / progress.total) * 100))
@@ -807,24 +835,85 @@ function AttachmentRow({
       >
         {formatSize(item.size ?? 0)}
       </span>
-      <div className="relative flex min-w-0 shrink-0 items-center justify-center" style={{ width: cols.status }}>
-        {/* 状态列只表达状态；下载 / 重试 / 取消统一走右键菜单（2026-12-08） */}
-        <div className="flex w-full items-center justify-center gap-1.5 whitespace-nowrap">
+      <div
+        className="relative flex min-w-0 shrink-0 items-center justify-center"
+        style={{ width: cols.status }}
+        role={refreshing ? "progressbar" : undefined}
+        aria-valuemin={refreshing ? 0 : undefined}
+        aria-valuemax={refreshing ? 100 : undefined}
+        aria-valuenow={refreshing && percent !== null ? percent : undefined}
+        aria-label={refreshing ? (status === "prefetching" ? "自动下载中" : "手动下载中") : undefined}
+      >
+        {/* 状态列：进行中用「来源图标 + 百分比 + 底部 2px 进度线」（窄列也放得下）；
+            手动下载 hover 时百分比换成取消按钮，自动预取不可取消（2026-12-15 方案 A） */}
+        <div className="flex w-full items-center justify-center gap-1 whitespace-nowrap">
           {downloaded ? (
             <span className="text-mac-green">已下载</span>
           ) : refreshing ? (
-            // 进行中只给百分比：窄列也放得下，文字说明交给进度条与「取消」按钮；总量未知时退回旋转图标（2026-12-08）
-            percent !== null ? (
-              <span className="tabular-nums text-mac-label">{percent}%</span>
-            ) : (
-              <Spinner className="size-3.5 shrink-0 text-mac-accent" />
-            )
+            <>
+              {status === "prefetching" ? (
+                <CloudArrowDown className="size-3 shrink-0 text-mac-accent/70" />
+              ) : (
+                <DownloadSimple className="size-3 shrink-0 text-mac-accent" />
+              )}
+              {percent !== null ? (
+                <span
+                  className={cn(
+                    "tabular-nums text-mac-label",
+                    status === "downloading" && "group-hover:hidden"
+                  )}
+                >
+                  {percent}%
+                </span>
+              ) : (
+                <Spinner className="size-3.5 shrink-0 text-mac-accent" />
+              )}
+              {status === "downloading" ? (
+                <button
+                  type="button"
+                  aria-label="取消下载"
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    onCancel(item)
+                  }}
+                  className="hidden size-4 shrink-0 items-center justify-center rounded text-mac-label-secondary transition-colors hover:bg-destructive/10 hover:text-destructive group-hover:flex"
+                >
+                  <X className="size-3" />
+                </button>
+              ) : null}
+            </>
           ) : failed ? (
             <span className="text-mac-red">失败</span>
+          ) : status === "lost" ? (
+            <span className="text-mac-red">已丢失</span>
+          ) : status === "retrying" ? (
+            <span className="text-mac-label-secondary">等待重试</span>
+          ) : status === "skipped" ? (
+            <span className="text-mac-label-secondary">已跳过</span>
           ) : (
             <span className="text-mac-label-secondary">未下载</span>
           )}
         </div>
+        {refreshing && percent !== null ? (
+          <div
+            className={cn(
+              "pointer-events-none absolute inset-x-2 bottom-0 h-0.5 overflow-hidden rounded-full",
+              selected ? "bg-white/25" : "bg-foreground/10"
+            )}
+          >
+            <div
+              className={cn(
+                "h-full rounded-full transition-[width] duration-300",
+                selected
+                  ? "bg-white"
+                  : status === "prefetching"
+                    ? "bg-primary/60"
+                    : "bg-primary"
+              )}
+              style={{ width: `${percent}%` }}
+            />
+          </div>
+        ) : null}
       </div>
       {/* 操作列常驻：打开 / 定位 / 删除本地副本（复制路径留在右键菜单）；未下载时置灰，唯一副本的删除不可用（2026-12-07） */}
       <div className="flex shrink-0 items-center justify-center gap-0.5" style={{ width: cols.actions }}>
@@ -863,9 +952,9 @@ function AttachmentRow({
       <span
         className="shrink-0 truncate pl-2 text-mac-label-secondary"
         style={{ width: cols.folder }}
-        title={item.folderName}
+        title={folderText}
       >
-        {ROLE_LABEL[item.folderRole ?? ""] ?? item.folderName}
+        {folderText}
       </span>
       <span
         className="shrink-0 pl-2 text-right tabular-nums text-mac-label-secondary"
@@ -899,7 +988,7 @@ function AttachmentRow({
               </>
             ) : null}
           </>
-        ) : (
+        ) : status === "lost" ? null : (
           <ContextMenuItem onSelect={() => onDownload(item)}>
             {failed ? "重新下载" : "下载"}
           </ContextMenuItem>

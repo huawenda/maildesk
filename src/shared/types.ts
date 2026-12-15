@@ -146,6 +146,8 @@ export interface AttachmentListItem {
   folderId: string
   folderName: string
   folderRole: string | null
+  /** 是否 MailDesk 本地文件夹（local=1）：展示时加「MailDesk · 」前缀，避免与服务器同名文件夹混淆 */
+  folderLocal: boolean
   accountId: string
   accountEmail: string
   /** 缓存文件写入时间；null = 未缓存 */
@@ -154,7 +156,12 @@ export interface AttachmentListItem {
   localPath: string | null
   /** 能否删除本地副本：本地账户与已归档邮件的附件只有这一份，删了就没了 */
   removable: boolean
+  /** 持久化待预取队列里的状态：等待重试 / 因超过大小上限跳过；null = 未排队 */
+  prefetchState?: AttachmentPrefetchState | null
 }
+
+/** 待预取队列对附件的可见状态（附件管理页用来区分「等待重试 / 已跳过」与普通未下载） */
+export type AttachmentPrefetchState = "retrying" | "skipped"
 
 export type AttachmentListStatus = "all" | "downloaded" | "downloading" | "missing"
 

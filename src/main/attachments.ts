@@ -113,12 +113,15 @@ export async function dropMessageCache(messageId: string): Promise<void> {
   await rm(join(cacheRoot(), messageId), { recursive: true, force: true }).catch(() => undefined)
 }
 
-/** 删掉单个附件的缓存目录（附件管理页「删除本地副本」）：不碰用户另存的副本。 */
-export async function removeAttachmentCache(messageId: string, attachmentId: string): Promise<void> {
-  if (!messageId || !attachmentId) return
-  await rm(join(cacheRoot(), messageId, attachmentId), { recursive: true, force: true }).catch(
-    () => undefined
-  )
+/** 删掉单个附件的缓存目录（附件管理页「删除本地副本」）：不碰用户另存的副本。返回是否真的删成功。 */
+export async function removeAttachmentCache(messageId: string, attachmentId: string): Promise<boolean> {
+  if (!messageId || !attachmentId) return false
+  try {
+    await rm(join(cacheRoot(), messageId, attachmentId), { recursive: true, force: true })
+    return true
+  } catch {
+    return false
+  }
 }
 
 /** 批量版本：调用方在删库前拿到 id 列表，删库后 fire-and-forget 清缓存。

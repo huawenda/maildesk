@@ -68,6 +68,7 @@
 - 迁移 v13 增加 `account.kind` 与 `folder.local`：`maildesk-local` 是 `kind='local'` 的隐藏账户，
   它的文件夹 `local=1`，归档邮件搬进来后 `folder_id` 指向本地收件箱。`listAccounts` 只返回 `kind='imap'`，
   ☰ / 设置 / 同步引擎都看不到本地账户；本地文件夹也不参与 `refreshFolders` 的服务器清单对比。
+- 新邮件附件预取的待办队列不建新表，按账户存 `setting` 表（key `attachmentPrefetch:<accountId>`，JSON 数组，元素 `{ messageId, addedAt, attempts, nextAttemptAt, skipped, skipAttachmentIds? }`），见 `db/attachment-prefetch.ts`；`skipAttachmentIds` 是用户手动删除过本地副本的附件（自动预取不再下载）；全部成功后删除该 key。
 - 迁移 v14 增加本地回收站 `local-trash`（`role='trash'`）：本地文件夹的「清空文件夹…」与非永久删除都把邮件移进这里
   （可复原），在「已删除」里删除才是永久删库。`listLocalFolders` 用 `CASE WHEN role='trash' THEN 1 ELSE 0 END`
   排序，保证它恒排本地分组最后；收件箱 / 已发送 / 已删除都禁止重命名与删除。

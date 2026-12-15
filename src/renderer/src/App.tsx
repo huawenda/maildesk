@@ -473,11 +473,13 @@ export default function App() {
   const folderLabelOf = useCallback(
     (id: string) => {
       if (!live) return DEMO_NAV.find((folder) => folder.id === id)?.label ?? ""
-      // 先走侧栏的本地化名称（INBOX → 收件箱），再退回服务器原名与本地文件夹名
+      // MailDesk 本地文件夹带前缀，避免与服务器文件夹同名（例如两个「已删除」）混淆
+      const local = localFolders.find((folder) => folder.id === id)
+      if (local) return `MailDesk · ${local.name}`
+      // 先走侧栏的本地化名称（INBOX → 收件箱），再退回服务器原名
       return (
         navList.find((folder) => folder.id === id)?.label ??
         liveFolders.find((folder) => folder.id === id)?.name ??
-        localFolders.find((folder) => folder.id === id)?.name ??
         ""
       )
     },

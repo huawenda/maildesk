@@ -20,6 +20,7 @@ interface AttachmentRow {
   folder_id: string
   folder_name: string
   folder_role: string | null
+  folder_local: number
   account_id: string
   account_email: string
   /** 1 = 可以删本地副本（服务器上还有唯一副本时不允许） */
@@ -28,7 +29,7 @@ interface AttachmentRow {
 
 const COLUMNS = `a.id, a.message_id, a.filename, a.mime, a.size, a.local_path, a.cached_at,
   m.subject, m.from_name, m.from_addr, m.sent_at,
-  f.id AS folder_id, f.name AS folder_name, f.role AS folder_role,
+  f.id AS folder_id, f.name AS folder_name, f.role AS folder_role, f.local AS folder_local,
   acc.id AS account_id, acc.email AS account_email,
   CASE WHEN f.local = 0 AND m.archived_at IS NULL THEN 1 ELSE 0 END AS removable`
 
@@ -106,6 +107,7 @@ function toItem(row: AttachmentRow): AttachmentListItem {
     folderId: row.folder_id,
     folderName: row.folder_name,
     folderRole: row.folder_role,
+    folderLocal: row.folder_local === 1,
     accountId: row.account_id,
     accountEmail: row.account_email,
     cachedAt: row.cached_at,

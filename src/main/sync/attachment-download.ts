@@ -117,10 +117,19 @@ export class AttachmentDownloader {
     return job.promise
   }
 
-  /** 新邮件自动预取；设置关闭或超过大小上限时跳过，失败只记日志。 */
-  async prefetch(messageId: string, options: { workerOnly?: boolean } = {}): Promise<void> {
+  /**
+   * 新邮件自动预取；返回整封结果供调用方决定是否重试：
+   * - failed：有附件下载失败 / 拿不到 worker 连接；
+   * - skipped：有附件超过大小上限被跳过（等设置变化后再试）；
+   * - disabled：设置里关了自动下载。
+   */
+  async prefetch(
+    messageId: string,
+    options: { workerOnly?: boolean; skipAttachmentIds?: string[] } = {}
+  ): Promise<{ failed: boolean; skipped: boolean; disabled: boolean }> {
     const settings = getSettings()
-    if (!settings.attachmentPrefetch) return
+    if (!settings.attachmentPrefetch) return { failed: false, skipped: false, disabled: true }
+    const skip = new Set(options.skipAttachmentIds ?? [])
     // 0 / 非法值 = 无上限（服务器单附件最大 40 MB，实际等同 40 MB）
     const raw = Number(settings.attachmentPrefetchMaxMb)
     const limitMb = Number.isFinite(raw) && raw > 0 ? Math.min(raw, 1024) : 0
@@ -129,14 +138,21 @@ export class AttachmentDownloader {
     try {
       attachments = getMessageAttachments(messageId)
     } catch {
-      return
+      return { failed: false, skipped: false, disabled: false }
     }
+    let failed = false
+    let skipped = false
     for (const item of attachments) {
-      if (this.ctx.stopped()) return
+      if (this.ctx.stopped()) return { failed, skipped, disabled: false }
+      // 用户删过本地副本的附件不再自动下载
+      if (skip.has(item.id)) continue
       // 上限按单个附件算：视频/镜像这类大文件不该因为打开一封邮件就吃掉几百 MB 流量
-      if ((item.size ?? 0) > maxBytes) continue
+      if ((item.size ?? 0) > maxBytes) {
+        skipped = true
+        continue
+      }
       try {
-        await this.download(
+        const result = await this.download(
           messageId,
           item.id,
           (loaded, total) =>
@@ -144,10 +160,13 @@ export class AttachmentDownloader {
           "prefetch",
           options.workerOnly ?? false
         )
+        if (!result) failed = true
       } catch (error) {
+        failed = true
         logger.error("[sync] attachment prefetch failed", messageId, String(error))
       }
     }
+    return { failed, skipped, disabled: false }
   }
 
   /** 取消正在进行的附件下载（下载管理器 / 删除本地副本用）；重试退避期间也能取消。 */

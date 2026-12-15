@@ -137,6 +137,16 @@ export function startAccountSync(accountId: string): void {
   void engineFor(accountId)?.start().catch(() => undefined)
 }
 
+/** 「新邮件自动下载附件」开关或大小上限改了：清掉超限跳过标记并立即重试待预取队列（S4）。 */
+export function notifyPrefetchSettingsChanged(): void {
+  for (const engine of engines.values()) engine.prefetchSettingsChanged()
+}
+
+/** 删除本地副本后：让该附件不再被自动预取重新下载（持久化队列里打跳过标记）。 */
+export function suppressPrefetchForAttachment(messageId: string, attachmentId: string): void {
+  for (const engine of engines.values()) engine.suppressPrefetchAttachment(messageId, attachmentId)
+}
+
 export function stopAccountSync(accountId: string): void {
   const engine = engines.get(accountId)
   if (!engine) return
@@ -495,6 +505,11 @@ export async function listAttachments(
         item.localPath = null
       }
     }
+    // 未下载行若还在持久化预取队列里（等待重试 / 因超限跳过），把状态带给页面
+    if (item.cachedAt === null && item.localPath === null) {
+      const engine = engines.get(item.accountId)
+      item.prefetchState = engine ? engine.prefetchStateOf(item.messageId) : null
+    }
   })
   return { items, total: page.total }
 }
@@ -729,6 +744,8 @@ export async function emptyLocalFolder(folderId: string): Promise<{ deleted: num
     await new Promise<void>((resolve) => setImmediate(resolve))
   }
   updateFolderCounts(folderId, countFolder(folderId))
+  // 附件管理页依赖 sync 事件刷新；本地清空不会走引擎，需要显式广播
+  emitSync({ type: "messages", accountId: LOCAL_ACCOUNT_ID, folderId: "", added: 0 })
   return { deleted, failed: 0 }
 }
 
@@ -895,6 +912,7 @@ export async function deleteMessages(
 ): Promise<{ deleted: number; failed: number }> {
   let deleted = 0
   let failed = 0
+  let localDeleted = false
   for (const [accountId, group] of groupByAccount(ids)) {
     // MailDesk 本地账户没有引擎：归档邮件只存在本地。
     // 非永久删除先进本地「已删除」（回收站，可复原），永久删除才真正删库 + 清附件缓存。
@@ -913,12 +931,14 @@ export async function deleteMessages(
           dropMessageCaches(already)
           deleteMessageRows(already)
           deleted += already.length
+          localDeleted = true
         }
         continue
       }
       dropMessageCaches(group)
       deleteMessageRows(group)
       deleted += group.length
+      localDeleted = true
       continue
     }
     const engine = engines.get(accountId)
@@ -935,6 +955,8 @@ export async function deleteMessages(
       failed += group.length
     }
   }
+  // 本地邮件删除/清空不会走引擎 afterLocalChange，附件页需要显式刷新事件
+  if (localDeleted) emitSync({ type: "messages", accountId: LOCAL_ACCOUNT_ID, folderId: "", added: 0 })
   return { deleted, failed }
 }
 /** 正文懒加载入口：找不到引擎就当作没有正文，UI 显示占位。 */

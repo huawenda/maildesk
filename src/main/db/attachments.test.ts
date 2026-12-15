@@ -11,6 +11,7 @@ import {
   setAttachmentCached
 } from "./attachments"
 import { protectedMessageIds, setMessageBody } from "./messages"
+import { loadPrefetchQueue, savePrefetchQueue } from "./attachment-prefetch"
 
 const dir = mkdtempSync(join(tmpdir(), "maildesk-attachments-"))
 const ACCOUNT = "acc-1"
@@ -254,5 +255,22 @@ describe("附件缓存保护与正文重写", () => {
     expect(next.map((row) => row.id)).toEqual(["a-flag-2"])
     clearAttachmentLocalPath(["a-flag-2"])
     expect(listAttachments({ folderId: "folder-local", offset: 0, limit: 10 }).items.find((i) => i.id === "a-flag-2")?.localPath).toBeNull()
+    // 本地文件夹的行带 folderLocal 标记，渲染层据此加「MailDesk · 」前缀
+    expect(
+      listAttachments({ folderId: "folder-local", offset: 0, limit: 10 }).items.every((item) => item.folderLocal)
+    ).toBe(true)
+  })
+
+  it("待预取队列按账户持久化：保存可恢复，清空后删除 setting 行", () => {
+    expect(loadPrefetchQueue("acc-queue")).toEqual([])
+    const entries = [
+      { messageId: "m-q-1", addedAt: 100, attempts: 2, nextAttemptAt: 500, skipped: false },
+      { messageId: "m-q-2", addedAt: 200, attempts: 1, nextAttemptAt: Number.MAX_SAFE_INTEGER, skipped: true }
+    ]
+    savePrefetchQueue("acc-queue", entries)
+    expect(loadPrefetchQueue("acc-queue")).toEqual(entries)
+    savePrefetchQueue("acc-queue", [])
+    expect(loadPrefetchQueue("acc-queue")).toEqual([])
+    expect(get("SELECT value FROM setting WHERE key = ?", "attachmentPrefetch:acc-queue")).toBeUndefined()
   })
 })

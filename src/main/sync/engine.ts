@@ -6,6 +6,7 @@ import type {
   Account,
   AccountSyncSnapshot,
   ArchiveProgress,
+  AttachmentPrefetchState,
   AttachmentProgress,
   AttachmentStateEvent,
   FirstSyncPhase,
@@ -40,7 +41,6 @@ import {
   getMessageAttachments,
   getMessageLocator,
   hasUnresolvedInlineImages,
-  idsNeedingBody,
   markFolderReadRows,
   messageIdsByUids,
   resetFolderAfterUidValidity,
@@ -51,6 +51,7 @@ import {
   setMessageBodyBytes,
   moveMessageRow,
   moveMessageToServerRow,
+  needsBody,
   nextLocalUid,
   messageIdsInFolder,
   oldestUid,
@@ -60,6 +61,7 @@ import {
 } from "../db/messages"
 import type { IncomingMessage } from "../db/messages"
 import { getSettings } from "../db/settings"
+import { loadPrefetchQueue, savePrefetchQueue, type PrefetchQueueEntry } from "../db/attachment-prefetch"
 import { clearFolderCarry } from "../db/carry"
 import { countPendingMovesForAccount, upsertPendingMove } from "../db/pending"
 import {
@@ -288,10 +290,10 @@ export class SyncEngine {
    * 首次同步/历史回溯的邮件不触发，否则等于把整个邮箱的附件全下下来。
    */
   private autoPrefetchReady = false
-  /** 已登记、等正文写库后再预取的邮件 id。 */
-  private readonly pendingAutoPrefetch = new Set<string>()
-  private readonly autoPrefetchQueue: string[] = []
+  /** 持久化的待预取队列（新邮件到达入队；完成移除；失败/超限跳过保留重试） */
+  private prefetchQueue = new Map<string, PrefetchQueueEntry>()
   private autoPrefetchRunning = false
+  private autoPrefetchTimer: NodeJS.Timeout | null = null
   /** 当前正在回溯的文件夹与进度。 */
   private backfillProgress: { folderId: string; done: number; total: number } | null = null
   /** 首次同步进度（持久化在 first_sync）；ready 或没有记录时为 null。 */
@@ -317,14 +319,24 @@ export class SyncEngine {
     private readonly account: Account,
     private readonly hooks: EngineHooks
   ) {
-    // 已有游标的账户才算「同步过」：首次添加账户时文件夹 lastSyncedUid 都是 0，
-    // 这一轮只铺首屏，不自动下载历史附件。
-    this.autoPrefetchReady = listFolders(account.id).some(
-      (folder) => folder.uidValidity !== null && folder.lastSyncedUid > 0
-    )
     // 首次同步中断后从已完成的阶段续跑；ready 的记录只留作历史
     const first = getFirstSync(account.id)
     this.firstSync = first && first.phase !== "ready" ? first : null
+    // 已有游标且没有未完成的首次同步才算「同步过」：首次连接期间（含后台回溯阶段）
+    // 不启动新邮件附件预取，把带宽/连接留给首次拉取；期间到达的新邮件先登记，首次同步 ready 后再补预取。
+    this.autoPrefetchReady =
+      !this.firstSync &&
+      listFolders(account.id).some(
+        (folder) => folder.uidValidity !== null && folder.lastSyncedUid > 0
+      )
+    // 重启后续跑上次未完成的预取（含失败重试、超限跳过的条目）
+    try {
+      this.prefetchQueue = new Map(
+        loadPrefetchQueue(account.id).map((entry) => [entry.messageId, entry])
+      )
+    } catch (error) {
+      logger.warn("[sync] load prefetch queue failed", account.email, String(error))
+    }
     // 同步事实重启后继续：待推送已读、上次成功扫描的快照都不再依赖内存。
     // 有持久化快照时首轮走浅对账，启动不再对所有文件夹枚举 1:*。
     for (const row of loadPendingFlags(account.id)) {
@@ -487,6 +499,10 @@ export class SyncEngine {
     this.nextReconcileAt = undefined
     this.nextRetryAt = undefined
     // 终止进行中的附件下载（含重试退避中的任务）并广播 canceled，下载管理器里不会留下永远「下载中」的行
+    if (this.autoPrefetchTimer) {
+      clearTimeout(this.autoPrefetchTimer)
+      this.autoPrefetchTimer = null
+    }
     this.attachments.cancelAll()
     const client = this.client
     this.client = null
@@ -518,7 +534,11 @@ export class SyncEngine {
       try {
         await this.ensureConnected()
         await this.syncAll()
-        this.autoPrefetchReady = true
+        // 首次同步还没 ready（后台回溯中）时手动同步也不提前放开预取，等 finishFirstSync 统一放开
+        if (!this.firstSync) {
+          this.autoPrefetchReady = true
+          this.flushPendingAutoPrefetch()
+        }
         await this.reconcileAccount("manual")
         await this.openInboxForIdle()
         this.lastSyncAt = Date.now()
@@ -1101,55 +1121,177 @@ export class SyncEngine {
   }
 
   /**
-   * 新邮件自动预取附件：只登记，不立刻联网。附件元数据要等正文写库后才存在，
-   * 所以正文落库时会通过 `BodySyncContext.onBodySaved` 回到 `handleBodySaved` 再开始。
-   * 首次同步/历史回溯的邮件不会经过这里（`trackNewMessages` 只在增量批次调用）。
+   * 新邮件自动预取附件：只登记入持久化队列，不立刻联网。附件元数据要等正文写库后才存在，
+   * 所以正文落库时会通过 `BodySyncContext.onBodySaved` 回到 `handleBodySaved` 再触发。
+   * 首次同步/历史回溯的邮件不会经过这里（只在增量批次与对账新增里调用）。
+   * 首次同步尚未 ready 时（含后台回溯阶段）只入队不下载，等 `finishFirstSync()` 后统一补预取，
+   * 避免新邮件附件下载和首次拉取/回溯抢 300KB/s 这类受限带宽。
+   * 队列按账户持久化在 setting 表：重启/崩溃/更新后可续跑；失败条目按退避重试；
+   * 超限跳过的条目等设置里调整上限/开关后再试（见 `docs/attachments-audit.md` S1–S4）。
    */
-  private trackNewMessages(folderId: string, uids: number[]): void {
-    if (!this.autoPrefetchReady || this.stopped || uids.length === 0) return
-    // 离线很久后一次可能收到几千封：分块查 id，别撞 SQLite 的绑定参数上限
-    for (let offset = 0; offset < uids.length; offset += 500) {
-      const ids = [...messageIdsByUids(folderId, uids.slice(offset, offset + 500)).values()]
-      if (ids.length === 0) continue
-      const needing = idsNeedingBody(ids)
-      for (const id of ids) {
-        if (needing.has(id)) this.pendingAutoPrefetch.add(id)
-        else this.enqueueAutoPrefetch(id)
-      }
+  private persistPrefetchQueue(): void {
+    try {
+      savePrefetchQueue(this.account.id, [...this.prefetchQueue.values()])
+    } catch (error) {
+      logger.warn("[sync] save prefetch queue failed", this.account.email, String(error))
     }
   }
 
-  /** 正文刚写库：登记过的邮件现在可以预取附件了。 */
-  private handleBodySaved(messageId: string): void {
-    if (!this.pendingAutoPrefetch.delete(messageId)) return
-    this.enqueueAutoPrefetch(messageId)
+  private trackNewMessages(folderId: string, uids: number[]): void {
+    if (this.stopped || uids.length === 0) return
+    const now = Date.now()
+    let changed = false
+    // 离线很久后一次可能收到几千封：分块查 id，别撞 SQLite 的绑定参数上限
+    for (let offset = 0; offset < uids.length; offset += 500) {
+      const ids = [...messageIdsByUids(folderId, uids.slice(offset, offset + 500)).values()]
+      for (const id of ids) {
+        if (this.prefetchQueue.has(id)) continue
+        this.prefetchQueue.set(id, {
+          messageId: id,
+          addedAt: now,
+          attempts: 0,
+          nextAttemptAt: 0,
+          skipped: false
+        })
+        changed = true
+      }
+    }
+    if (changed) this.persistPrefetchQueue()
+    if (this.autoPrefetchReady) void this.drainAutoPrefetch()
   }
 
-  private enqueueAutoPrefetch(messageId: string): void {
+  /** 正文刚写库：登记过的邮件现在可以预取附件了；首次同步未完成时继续留在队列。 */
+  private handleBodySaved(messageId: string): void {
     if (!this.autoPrefetchReady || this.stopped) return
-    if (DEBUG) logger.info("[sync] auto prefetch attachment", messageId)
-    this.autoPrefetchQueue.push(messageId)
-    void this.drainAutoPrefetch()
+    if (this.prefetchQueue.has(messageId)) void this.drainAutoPrefetch()
+  }
+
+  /** 首次同步 ready（或普通 bootstrap / 手动同步完成）后，立即重试队列里的待预取邮件。 */
+  private flushPendingAutoPrefetch(): void {
+    if (!this.autoPrefetchReady || this.stopped) return
+    void this.drainAutoPrefetch(true)
+  }
+
+  /** 附件管理页「删除本地副本」：该附件不再被自动预取重新下载（同封其他附件照常）。 */
+  suppressPrefetchAttachment(messageId: string, attachmentId: string): void {
+    const entry = this.prefetchQueue.get(messageId)
+    if (!entry) return
+    const skip = new Set(entry.skipAttachmentIds ?? [])
+    if (skip.has(attachmentId)) return
+    skip.add(attachmentId)
+    entry.skipAttachmentIds = [...skip]
+    this.persistPrefetchQueue()
+  }
+
+  /** 附件管理页列表用：未下载行是否在待预取队列里等待重试 / 因超限跳过。 */
+  prefetchStateOf(messageId: string): AttachmentPrefetchState | null {
+    const entry = this.prefetchQueue.get(messageId)
+    if (!entry) return null
+    if (entry.skipped) return "skipped"
+    if (entry.attempts > 0 && entry.nextAttemptAt > 0) return "retrying"
+    return null
+  }
+
+  /** 设置里的自动下载开关 / 大小上限变化：清掉 skipped 标记并立即重试。 */
+  prefetchSettingsChanged(): void {
+    if (this.stopped) return
+    let changed = false
+    for (const entry of this.prefetchQueue.values()) {
+      if (entry.skipped) {
+        entry.skipped = false
+        entry.nextAttemptAt = 0
+        changed = true
+      }
+    }
+    if (changed) this.persistPrefetchQueue()
+    if (this.autoPrefetchReady) void this.drainAutoPrefetch(true)
+  }
+
+  private scheduleAutoPrefetchTimer(): void {
+    if (this.autoPrefetchTimer) {
+      clearTimeout(this.autoPrefetchTimer)
+      this.autoPrefetchTimer = null
+    }
+    if (this.stopped || !this.autoPrefetchReady) return
+    let next = Number.POSITIVE_INFINITY
+    for (const entry of this.prefetchQueue.values()) {
+      if (entry.skipped) continue
+      // 0 = 等正文落库后由 onBodySaved 触发，不参与定时轮询
+      if (entry.nextAttemptAt <= 0) continue
+      if (entry.nextAttemptAt < next) next = entry.nextAttemptAt
+    }
+    if (!Number.isFinite(next)) return
+    const delay = Math.max(1_000, next - Date.now())
+    this.autoPrefetchTimer = setTimeout(() => {
+      this.autoPrefetchTimer = null
+      void this.drainAutoPrefetch()
+    }, delay)
+    this.autoPrefetchTimer.unref?.()
   }
 
   /** 串行下载，避免一次收到几十封带附件的邮件时把服务端会话打满。 */
-  private async drainAutoPrefetch(): Promise<void> {
-    if (this.autoPrefetchRunning) return
+  private async drainAutoPrefetch(retryFailedNow = false): Promise<void> {
+    if (this.autoPrefetchRunning || this.stopped || !this.autoPrefetchReady) return
+    if (!getSettings().attachmentPrefetch) return
     this.autoPrefetchRunning = true
     try {
-      while (this.autoPrefetchQueue.length > 0 && !this.stopped) {
-        const messageId = this.autoPrefetchQueue.shift()
-        if (!messageId) break
+      for (const [messageId, entry] of [...this.prefetchQueue]) {
+        if (this.stopped || !this.autoPrefetchReady) break
+        if (entry.skipped) continue
+        if (!retryFailedNow && entry.nextAttemptAt > Date.now()) continue
+        // 邮件可能已被删除
         try {
-          // 只用 worker 连接：调用方可能还握着主连接的文件夹锁
-          await this.attachments.prefetch(messageId, { workerOnly: true })
-        } catch (error) {
-          logger.error("[sync] auto prefetch attachment failed", messageId, String(error))
+          getMessageLocator(messageId)
+        } catch {
+          this.prefetchQueue.delete(messageId)
+          this.persistPrefetchQueue()
+          continue
+        }
+        // 正文还没落库时附件元数据不存在：等 onBodySaved 再触发
+        try {
+          if (needsBody(messageId)) continue
+        } catch {
+          this.prefetchQueue.delete(messageId)
+          this.persistPrefetchQueue()
+          continue
+        }
+        if (getMessageAttachments(messageId).length === 0) {
+          this.prefetchQueue.delete(messageId)
+          this.persistPrefetchQueue()
+          continue
+        }
+        // 只用 worker 连接：调用方可能还握着主连接的文件夹锁
+        const result = await this.attachments.prefetch(messageId, {
+          workerOnly: true,
+          skipAttachmentIds: entry.skipAttachmentIds
+        })
+        if (result.disabled) break
+        if (!result.failed && !result.skipped) {
+          this.prefetchQueue.delete(messageId)
+          this.persistPrefetchQueue()
+          continue
+        }
+        entry.attempts += 1
+        if (result.skipped && !result.failed) {
+          entry.skipped = true
+          entry.nextAttemptAt = Number.MAX_SAFE_INTEGER
+        } else {
+          entry.skipped = false
+          const delay = Math.min(30_000 * 2 ** Math.min(entry.attempts - 1, 6), 30 * 60_000)
+          entry.nextAttemptAt = Date.now() + delay
+        }
+        this.persistPrefetchQueue()
+        if (DEBUG) {
+          logger.info("[sync] auto prefetch retry scheduled", messageId, {
+            attempts: entry.attempts,
+            skipped: entry.skipped
+          })
         }
       }
     } finally {
       this.autoPrefetchRunning = false
     }
+    this.scheduleAutoPrefetchTimer()
   }
 
   /** 取消正在进行的附件下载（下载管理器用）。 */
@@ -1207,6 +1349,7 @@ export class SyncEngine {
       await this.syncAll()
       // 首轮同步完成：之后收到的邮件才自动预取附件（首次导入的历史附件不碰）
       this.autoPrefetchReady = true
+      this.flushPendingAutoPrefetch()
       await this.openInboxForIdle()
       this.lastSyncAt = Date.now()
       this.setState("idling")
@@ -1371,7 +1514,8 @@ export class SyncEngine {
       // 不 await 它——大邮箱回溯要几分钟，不能让「立即同步」和已读推送排在队列后面。
       if (this.firstSync?.phase === "backfill" && !this.stopped) {
         this.emitFirstSync()
-        this.autoPrefetchReady = true
+        // 注意：这里不置 autoPrefetchReady；首次同步的后台回溯还没结束，新邮件附件预取要等
+        // finishFirstSync() 里 ready 后再统一补跑，避免和首次拉取抢带宽。
         await this.openInboxForIdle()
         this.lastSyncAt = Date.now()
         this.setState("idling")
@@ -1399,6 +1543,9 @@ export class SyncEngine {
     this.emitFirstSync({ done: true, durationMs: completedAt - this.firstSync.startedAt })
     // 完成后的增量走普通 bootstrap；面板需要历史时从 first_sync 表读
     this.firstSync = null
+    // 首次同步全部结束才放开附件预取：把回溯期间到达的新邮件补进预取队列
+    this.autoPrefetchReady = true
+    this.flushPendingAutoPrefetch()
   }
 
   /**

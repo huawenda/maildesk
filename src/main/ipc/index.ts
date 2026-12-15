@@ -29,6 +29,7 @@ import {
   deleteAttachment
 } from "../attachments-export"
 import {
+  LOCAL_ACCOUNT_ID,
   listFolders,
   createLocalFolder,
   deleteLocalFolder,
@@ -88,7 +89,9 @@ import {
   saveArchiveRuleForAccount,
   archivePreviewForAccount,
   runArchiveNow,
-  stopArchiveNow
+  stopArchiveNow,
+  notifyPrefetchSettingsChanged,
+  emitSync
 } from "../sync/manager"
 import { logger } from "../log"
 
@@ -276,6 +279,8 @@ export function registerIpc(): void {
     const cached = messageIdsInFolder(id)
     const result = deleteLocalFolder(id)
     dropMessageCaches(cached)
+    // 删除本地文件夹会连带删邮件与附件，附件管理页需要刷新
+    emitSync({ type: "messages", accountId: LOCAL_ACCOUNT_ID, folderId: "", added: 0 })
     return result
   })
 
@@ -415,5 +420,10 @@ export function registerIpc(): void {
   ipcMain.handle(CH.syncResumeFirst, (_event, raw: unknown) => resumeFirstSync(parse(idSchema, raw)))
 
   ipcMain.handle(CH.settingsGet, () => getSettings())
-  ipcMain.handle(CH.settingsSet, (_event, raw: unknown) => setSettings(parse(settingsPatchSchema, raw)))
+  ipcMain.handle(CH.settingsSet, (_event, raw: unknown) => {
+    const next = setSettings(parse(settingsPatchSchema, raw))
+    // 自动下载开关 / 大小上限变化后，待预取队列里被跳过的附件立刻重新判断（S4）
+    notifyPrefetchSettingsChanged()
+    return next
+  })
 }

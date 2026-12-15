@@ -324,12 +324,18 @@ facts（持久化） + server（本次 SELECT） + caps（连接能力）
   - 后台增量同步/对账插入新行后，等正文写库、附件元数据可读，再按邮件串行下载
     （引擎侧 `drainAutoPrefetch` 排队，一次收到几十封也不会把会话打满）。
   - 首次同步、UIDVALIDITY 重建窗口、历史回填/正文补齐的邮件**不触发**：只有账户已经同步过
-    （`autoPrefetchReady`，构造时按「文件夹有游标」判断）且该轮是增量（`lastSyncedUid > 0`）才登记。
+    （`autoPrefetchReady`，构造时按「无未完成 firstSync 且文件夹有游标」判断）且该轮是增量（`lastSyncedUid > 0`）才登记。
     所以首次添加账户/首次打开新文件夹仍保持原来的「只铺首屏、附件点开再下」流程。
+  - **首次连接期间全程不预取（2026-12-15 修复 S6）**：`autoPrefetchReady` 在存在未完成 `firstSync` 时保持 false，
+    后台回溯阶段也不再提前置 true（`syncNow` 同样不放开）；期间到达的新邮件只登记进 `pendingAutoPrefetch`，
+    等 `finishFirstSync()` 把阶段标为 ready 后 `flushPendingAutoPrefetch()` 再串行补预取。
+    历史拉取的邮件不在增量/对账新增里，永远不触发预取；按需下载不受限。保证限速邮箱首次拉取优先占用带宽。
   - 受设置控制：`setting.attachmentPrefetch`（默认 `true`）关闭时整段跳过；
     上限 `setting.attachmentPrefetchMaxMb`（1 MB / 10 MB / `0`＝无上限，默认 `0`）
     按**单个附件**判断，超过就跳过，不是按整封邮件体积；服务器单附件最大 40 MB，
     所以「无上限」实际等同 40 MB。手动保存 / 打开 / 预览不受这两项限制。
+  - **核心使用场景（2026-12-15）**：用户在别处向公司邮箱发大附件，公司电脑常开 MailDesk（托盘驻留 + 不睡眠）并开启自动下载、上限无上限；IDLE `exists` → `syncFolder` → 正文落库 → 预取入队，邮件到达即开始后台下载，人到公司后保存/打开只是本地拷贝。**后续改动不得让这条链路退化**，验收见 `docs/attachments-audit.md` §1.1。
+  - **持久化与重试（2026-12-15，审计 S1–S4）**：待预取队列按账户存 `setting` 的 `attachmentPrefetch:<accountId>`（`db/attachment-prefetch.ts`），新邮件到达入队、全部附件预取成功后移除；引擎启动加载并在首次同步 ready / bootstrap / 手动同步后 drain 续跑。整封失败（含 `workerOnly` 拿不到连接、下载返回 null）按 30s→60s→…→30min 退避定时重试，连接恢复/手动同步时立即重试全部失败条目；因单个附件超过大小上限而跳过的条目标记 `skipped` 不轮询，`settingsSet` 后经 `notifyPrefetchSettingsChanged()` 清标记立即重试；开关关闭时保留队列、重开后续跑。
   预取与手动下载共用 `download()`，但预取静默：不进下载管理器；进度仍会以
   `source: "prefetch"` 推 `attachments:progress`；两处 UI（正文 chips、附件管理页）都按同一 `source` 与状态渲染（进行中的自动下载在附件页「下载中」筛选里也能看到，完成后从筛选里消失）。
 - **缓存标记**：`download()` 命中缓存或 `streamToFile` 成功后写 `attachment.cached_at`；
@@ -824,3 +830,7 @@ FTS5 的触发器挂在 `message` 的 INSERT/DELETE/UPDATE 上；删文件夹必
 | 2026-12-14 | 清空文件夹收尾：`emptyPromise` 互斥、`sync_pass(kind='empty')`、`folder.last_error`、本地清空进度、面板「清空中」；附件下载完成复查消息存在性，避免清空后缓存复活 |
 | 2026-12-14 | 归档 / 清空支持安全点停止（`archive:stop` / `folders:empty-stop`）：当前一封/一批结束后收尾，未处理部分保留，结果带 `stopped` 而不计入失败 |
 | 2026-12-15 | 附件系统审计修复（`docs/attachments-audit.md`）：LRU 保护改为 `protectedMessageIds`（归档 + 本地文件夹），保护查询失败 fail-closed，prune 只统计真正删除的文件并跳过 `.part`、下载后防抖 5s 合并；归档与复制到本地统一经下载器校验缓存文件；`setMessageBody` 保留附件 id / `local_path` / `cached_at`；复制到本地缓存失败回滚新行；`cancelAttachmentDownload` 支持预取、`AttachmentDownloader` 任务级取消 + 引擎 `stop()` 的 `cancelAll()` 补发 `canceled`；新增 `attachments:state` 的 `removed` 事件；附件页状态筛选先校验后出页/计数（并发 20）；0 字节附件可缓存；`saveAll` 返回 `savedIds/failedIds` |
+| 2026-12-15 | 记录「新邮件自动预下载」核心场景（外出发大附件、公司电脑 IDLE 到达即预取，保存零网络拷贝）与已知边界（重启不续跑、失败不自动重试、`workerOnly` 静默跳过，详见 `docs/attachments-audit.md` §1.1） |
+| 2026-12-15 | 首次连接期间不放开附件预取（S6）：存在未完成 `firstSync` 时 `autoPrefetchReady` 保持 false（含后台回溯阶段与 `syncNow`）；到达的新邮件登记 `pendingAutoPrefetch`，`finishFirstSync()` 置 ready 后 `flushPendingAutoPrefetch()` 补预取；历史邮件不预取 |
+| 2026-12-15 | 附件预取可靠性（S1–S4）：待预取队列持久化（`setting` 的 `attachmentPrefetch:<accountId>`），重启续跑；失败退避重试、连接恢复/手动同步立即重试；worker 不可用计为失败；超限跳过条目在设置变化后重试；新增 `db/attachment-prefetch.ts` |
+| 2026-12-15 | 附件页 UI/UX 修复（`docs/attachments-audit.md` §1.3）：删除本地副本成功后把附件写进队列 `skipAttachmentIds` 防止预取下回来；本地清空 / 本地永久删除 / 删本地文件夹补发 `messages` 事件供附件页刷新；打开/预览/另存优先 `local_path`；删除缓存失败不再清库标记 |

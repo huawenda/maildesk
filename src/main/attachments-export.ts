@@ -7,16 +7,17 @@
 import { app, BrowserWindow, clipboard, dialog, shell } from "electron"
 import { access, copyFile, mkdir, readFile, stat } from "node:fs/promises"
 import { join } from "node:path"
-import type { AttachmentSaveResult, AttachmentPreviewResult } from "@shared/types"
+import type { Attachment, AttachmentSaveResult, AttachmentPreviewResult } from "@shared/types"
 import { getAttachment, getMessage, getMessageLocator, isMessageArchived, setAttachmentPath } from "./db/messages"
 import { getFolder } from "./db/folders"
 import { clearAttachmentLocalState } from "./db/attachments"
-import { attachmentCachePath, removeAttachmentCache } from "./attachments"
+import { attachmentCachePath, cachedFile, removeAttachmentCache } from "./attachments"
 import {
   broadcastAttachmentState,
   cancelAttachmentDownload,
   downloadAttachment,
-  recordDownloadPath
+  recordDownloadPath,
+  suppressPrefetchForAttachment
 } from "./sync/manager"
 
 /** 批量保存时单张图片预览要读进内存，上限与渲染层提示保持一致。 */
@@ -51,6 +52,24 @@ async function exists(path: string): Promise<boolean> {
   }
 }
 
+/**
+ * 打开 / 预览 / 另存时优先用用户另存路径（local_path），其次缓存。
+ * 只认缓存会在「缓存被清、只剩另存文件」时重新从服务器拉一遍（慢速邮箱代价很大）。
+ */
+async function existingLocalFile(
+  messageId: string,
+  attachmentId: string,
+  meta: Attachment
+): Promise<{ path: string; mime: string | null; filename: string } | null> {
+  const filename = meta.filename ?? "附件"
+  if (meta.localPath && (await exists(meta.localPath))) {
+    return { path: meta.localPath, mime: meta.mime, filename }
+  }
+  const cache = attachmentCachePath(messageId, attachmentId, filename)
+  if (await cachedFile(cache)) return { path: cache, mime: meta.mime, filename }
+  return null
+}
+
 export async function saveAttachmentTo(
   win: BrowserWindow | null,
   messageId: string,
@@ -62,10 +81,10 @@ export async function saveAttachmentTo(
   const options = { title: "保存附件", defaultPath: join(app.getPath("downloads"), filename) }
   const picked = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options)
   if (picked.canceled || !picked.filePath) return { saved: false }
-  const file = await downloadAttachment(messageId, attachmentId)
+  const file = (await existingLocalFile(messageId, attachmentId, meta)) ?? (await downloadAttachment(messageId, attachmentId))
   if (!file) return { saved: false, error: "network: 拉取附件失败，请先同步这封邮件" }
   // 缓存命中时这里只是一次本地拷贝，大附件也是秒落盘
-  await copyFile(file.path, picked.filePath)
+  if (file.path !== picked.filePath) await copyFile(file.path, picked.filePath)
   setAttachmentPath(attachmentId, picked.filePath)
   recordDownloadPath(attachmentId, picked.filePath)
   return { saved: true, path: picked.filePath }
@@ -80,7 +99,7 @@ export async function previewAttachment(
   const mime = meta.mime ?? ""
   if (!mime.startsWith("image/")) return { ok: false, error: "unsupported: 只有图片可以预览" }
   if ((meta.size ?? 0) > PREVIEW_MAX_BYTES) return { ok: false, error: "unsupported: 图片超过 8MB" }
-  const file = await downloadAttachment(messageId, attachmentId)
+  const file = (await existingLocalFile(messageId, attachmentId, meta)) ?? (await downloadAttachment(messageId, attachmentId))
   if (!file) return { ok: false, error: "network: 拉取附件失败" }
   // 大小未知时不能直接 readFile：40MB 的附件会整块进内存再被拒
   try {
@@ -106,7 +125,7 @@ export async function openAttachment(
 ): Promise<{ ok: boolean; path?: string; error?: string }> {
   const meta = getAttachment(attachmentId)
   if (!meta) return { ok: false, error: "not-found: attachment" }
-  const file = await downloadAttachment(messageId, attachmentId)
+  const file = (await existingLocalFile(messageId, attachmentId, meta)) ?? (await downloadAttachment(messageId, attachmentId))
   if (!file) return { ok: false, error: "network: 拉取附件失败，请先同步这封邮件" }
   const failure = await shell.openPath(file.path)
   if (!failure) recordDownloadPath(attachmentId, file.path)
@@ -151,7 +170,13 @@ export async function deleteAttachment(
   }
   // 正在下载（手动或自动预取）的先停掉，避免删完又被写回
   cancelAttachmentDownload(attachmentId, { allowPrefetch: true })
-  await removeAttachmentCache(messageId, attachmentId)
+  const removed = await removeAttachmentCache(messageId, attachmentId)
+  if (!removed) {
+    // 文件被占用 / 权限问题时不能清库标记：否则界面说删了、磁盘还在，下次打开又变回已下载
+    return { ok: false, error: "busy: 本地文件正在被占用，无法删除本地副本" }
+  }
+  // 持久化预取队列里仍排队的条目不能再把这个附件下回来
+  suppressPrefetchForAttachment(messageId, attachmentId)
   clearAttachmentLocalState(attachmentId)
   // 阅读器 chip / 其他窗口同步回落成「未下载」
   broadcastAttachmentState({ attachmentId, messageId, status: "removed", source: "manual" })
@@ -178,7 +203,9 @@ export async function saveAllAttachments(
   const failedIds: string[] = []
   for (const item of detail.attachments) {
     try {
-      const file = await downloadAttachment(messageId, item.id)
+      const meta = getAttachment(item.id)
+      const local = meta ? await existingLocalFile(messageId, item.id, meta) : null
+      const file = local ?? (await downloadAttachment(messageId, item.id))
       if (!file) {
         failedIds.push(item.id)
         continue

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
-import { CopySimple, FolderOpen, ArrowsClockwise, CaretRight } from "@phosphor-icons/react"
+import { ArrowsClockwise, CaretRight, CheckCircle, CopySimple, Folder, FolderOpen, Pulse, WarningCircle, WifiSlash } from "@phosphor-icons/react"
 import type {
   AccountSyncSnapshot,
   FirstSyncPhase,
@@ -138,11 +138,22 @@ const countdown = (at?: number): string => {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`
 }
 
+/** 状态胶囊 / 徽章共用的一行排版 */
+const CHIP = "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-[2px] text-[11px] font-medium leading-4"
+
 const statePillClass = (state: SyncState): string => {
   if (state === "error") return "bg-destructive/10 text-destructive"
   if (state === "idling") return "bg-success/10 text-success"
   if (ACTIVE_STATES.includes(state)) return "bg-primary/10 text-primary"
-  return "bg-muted text-muted-foreground"
+  return "bg-foreground/[0.06] text-mac-label-secondary"
+}
+
+/** 账户卡左侧的状态图标瓦片：形状 + 颜色一起表达状态，不靠文字也能扫一眼分辨。 */
+const stateTileClass = (state: SyncState): string => {
+  if (state === "error") return "bg-destructive/10 text-destructive"
+  if (state === "idling") return "bg-success/10 text-success"
+  if (ACTIVE_STATES.includes(state)) return "bg-primary/10 text-primary"
+  return "bg-foreground/[0.05] text-muted-foreground"
 }
 
 /** 账户切换器上的状态圆点：和状态胶囊同一套语义色。 */
@@ -151,6 +162,15 @@ const stateDotClass = (state: SyncState): string => {
   if (state === "idling") return "bg-success"
   if (ACTIVE_STATES.includes(state)) return "bg-primary"
   return "bg-muted-foreground/40"
+}
+
+/** 文件夹表「回溯」列的色阶：完成绿、进行中主色、其余弱化。 */
+const backfillTone = (folder: AccountSyncSnapshot["folders"][number]): string => {
+  if (folder.backfill) return "font-medium text-primary"
+  const label = folderBackfillLabel(folder)
+  if (label === "完成") return "text-success"
+  if (label === "未开始" || label === "待补") return "text-muted-foreground"
+  return "text-muted-foreground/60"
 }
 
 const SYNC_ACCOUNT_KEY = "maildesk.syncStatus.account"
@@ -198,43 +218,46 @@ function FolderTable({ account }: { account: AccountSyncSnapshot }) {
 
   if (folders.length === 0) {
     return (
-      <section className="rounded-lg border border-table-line bg-card px-4 py-3 text-mac-subheadline text-muted-foreground">
+      <section className="rounded-xl bg-foreground/[0.05] px-4 py-3 text-mac-subheadline text-mac-label-secondary">
         没有启用的文件夹
       </section>
     )
   }
   return (
-    <section className="overflow-hidden rounded-lg border border-table-line bg-card">
+    <section className="overflow-hidden rounded-xl bg-foreground/[0.05]">
       <table className="w-full table-fixed border-separate border-spacing-0 text-mac-subheadline">
-        {/* 表头用不透明底色，和卡片白底区分开 */}
-        <thead className="bg-background text-muted-foreground">
+        {/* 表头用一层淡底，和卡片白底拉开层级 */}
+        <thead className="text-mac-label-secondary">
         <tr>
-          <th className="h-7 px-2 text-left align-middle font-medium leading-7">文件夹</th>
-          <th className="h-7 w-14 px-2 text-center align-middle font-medium leading-7">本地</th>
+          <th className="h-8 pl-7 pr-2 text-left align-middle text-mac-caption font-semibold leading-8">文件夹</th>
+          <th className="h-8 w-14 px-2 text-center align-middle text-mac-caption font-semibold leading-8">本地</th>
           <th
-            className="h-7 w-14 px-2 text-center align-middle font-medium leading-7"
+            className="h-8 w-14 px-2 text-center align-middle text-mac-caption font-semibold leading-8"
             title="本次会话最近一次 SELECT / STATUS 看到的服务端封数；重启后第一次扫描前为空"
           >
             服务端
           </th>
-          <th className="h-7 w-12 px-2 text-center align-middle font-medium leading-7">未读</th>
-          <th className="h-7 w-16 px-2 text-center align-middle font-medium leading-7">回溯</th>
-          <th className="h-7 w-[88px] px-2 text-center align-middle font-medium leading-7">模式</th>
-          <th className="h-7 w-[72px] px-2 text-center align-middle font-medium leading-7">状态</th>
+          <th className="h-8 w-12 px-2 text-center align-middle text-mac-caption font-semibold leading-8">未读</th>
+          <th className="h-8 w-16 px-2 text-center align-middle text-mac-caption font-semibold leading-8">回溯</th>
+          <th className="h-8 w-[88px] px-2 text-center align-middle text-mac-caption font-semibold leading-8">模式</th>
+          <th className="h-8 w-[72px] px-2 text-center align-middle text-mac-caption font-semibold leading-8">状态</th>
         </tr>
       </thead>
       <tbody>
         {folders.map((folder) => {
           const folderDiff = folder.serverCount === null ? null : folder.serverCount - folder.localCount
           return (
-          <tr key={folder.id} className="[&>td]:border-t [&>td]:border-table-line">
-            <td className="h-7 truncate px-2 align-middle leading-7" title={folder.path}>
-              {folderSnapshotLabel(folder)}
+          <tr key={folder.id} className="transition-colors hover:bg-foreground/[0.04] [&>td]:border-t [&>td]:border-foreground/[0.07]">
+            <td className="h-7 px-2 align-middle leading-7" title={folder.path}>
+              <span className="flex min-w-0 items-center gap-1.5">
+                <Folder className="size-3.5 shrink-0 text-muted-foreground/60" />
+                <span className="truncate">{folderSnapshotLabel(folder)}</span>
+              </span>
             </td>
             <td
               className={cn(
                 "h-7 px-2 text-center align-middle tabular-nums leading-7",
-                folderDiff !== null && folderDiff < 0 && "text-muted-foreground"
+                folderDiff !== null && folderDiff < 0 ? "text-muted-foreground" : "text-foreground/80"
               )}
               title={
                 folderDiff !== null && folderDiff < 0 ? `本地比服务端多 ${-folderDiff} 封，等待对账清理` : undefined
@@ -245,21 +268,25 @@ function FolderTable({ account }: { account: AccountSyncSnapshot }) {
             <td
               className={cn(
                 "h-7 px-2 text-center align-middle tabular-nums leading-7",
-                folderDiff !== null && folderDiff > 0 ? "font-medium text-primary" : "text-muted-foreground"
+                folderDiff !== null && folderDiff > 0 ? "font-semibold text-primary" : "text-muted-foreground"
               )}
               title={folderDiff !== null && folderDiff > 0 ? `服务端比本地多 ${folderDiff} 封，等待拉取` : undefined}
             >
               {folder.serverCount ?? "—"}
             </td>
-            <td className="h-7 px-2 text-center align-middle tabular-nums leading-7 text-muted-foreground">{folder.unreadCount}</td>
-            <td className="h-7 px-2 text-center align-middle tabular-nums leading-7 text-muted-foreground">{folderBackfillLabel(folder)}</td>
             <td
               className={cn(
-                "h-7 truncate px-2 text-center align-middle leading-7",
-                folder.syncMode === "qresync" || folder.syncMode === "condstore"
-                  ? "text-primary"
-                  : "text-muted-foreground"
+                "h-7 px-2 text-center align-middle tabular-nums leading-7",
+                folder.unreadCount > 0 ? "text-foreground/80" : "text-muted-foreground/60"
               )}
+            >
+              {folder.unreadCount}
+            </td>
+            <td className={cn("h-7 px-2 text-center align-middle tabular-nums leading-7", backfillTone(folder))}>
+              {folderBackfillLabel(folder)}
+            </td>
+            <td
+              className="h-7 truncate px-2 text-center align-middle leading-7"
               title={
                 folder.syncMode
                   ? `最近扫描：${MODE_LABEL[folder.syncMode]}${
@@ -275,7 +302,22 @@ function FolderTable({ account }: { account: AccountSyncSnapshot }) {
                   : "还没有扫描过这个文件夹"
               }
             >
-              {folder.syncMode ? MODE_SHORT[folder.syncMode] : "—"}
+              {folder.syncMode ? (
+                <span
+                  className={cn(
+                    "inline-flex h-5 items-center rounded-[5px] px-1.5 text-[11px] font-medium",
+                    folder.syncMode === "qresync" || folder.syncMode === "condstore"
+                      ? "bg-primary/10 text-primary"
+                      : folder.syncMode === "noop"
+                        ? "text-mac-label-secondary"
+                        : "bg-foreground/[0.06] text-mac-label-secondary"
+                  )}
+                >
+                  {MODE_SHORT[folder.syncMode]}
+                </span>
+              ) : (
+                <span className="text-muted-foreground/60">—</span>
+              )}
             </td>
             <td
               className={cn(
@@ -300,7 +342,20 @@ function FolderTable({ account }: { account: AccountSyncSnapshot }) {
                         : "未启用"
               }
             >
-              {folder.busy || !folder.lastError ? folderStatusLabel(folder) : folderErrorLabel(folder.lastError)}
+              <span className="inline-flex items-center gap-1.5">
+                <span
+                  aria-hidden
+                  className={cn(
+                    "size-1.5 rounded-full",
+                    folder.busy
+                      ? "animate-pulse bg-primary"
+                      : folder.lastError
+                        ? "bg-destructive"
+                        : "bg-muted-foreground/40"
+                  )}
+                />
+                {folder.busy || !folder.lastError ? folderStatusLabel(folder) : folderErrorLabel(folder.lastError)}
+              </span>
             </td>
           </tr>
           )
@@ -323,9 +378,16 @@ function Stat({
   title?: string
 }) {
   return (
-    <div className="min-w-0" title={title}>
-      <div className="text-mac-caption text-muted-foreground">{label}</div>
-      <div className={cn("mt-0.5 truncate text-mac-body tabular-nums", tone)}>{value}</div>
+    <div
+      className="min-w-0 rounded-[10px] bg-card px-3 py-2.5 shadow-[0_1px_2px_rgb(0_0_0/0.06),0_0_0_0.5px_rgb(0_0_0/0.04)]"
+      title={title}
+    >
+      <div className="truncate text-mac-caption text-mac-label-secondary">{label}</div>
+      <div
+        className={cn("mt-0.5 truncate text-[15px] font-semibold leading-5 tracking-[-0.015em] tabular-nums text-mac-label", tone)}
+      >
+        {value}
+      </div>
     </div>
   )
 }
@@ -366,28 +428,42 @@ function AccountCard({ account }: { account: AccountSyncSnapshot }) {
     lastPass?.mode === "qresync" || lastPass?.mode === "condstore"
       ? "bg-primary/10 text-primary"
       : "bg-muted text-muted-foreground"
+  const stateActive = ACTIVE_STATES.includes(account.state)
+  const StateIcon =
+    account.state === "error"
+      ? WarningCircle
+      : account.state === "idling"
+        ? CheckCircle
+        : account.state === "disconnected"
+          ? WifiSlash
+          : Pulse
   return (
-    <section className="flex min-h-0 flex-col rounded-lg border border-table-line bg-card px-4 pb-3 pt-3">
-      <div className="flex items-start gap-2">
+    <section className="flex min-h-0 flex-col rounded-xl bg-foreground/[0.05] px-5 pb-5 pt-4">
+      <div className="flex items-start gap-3">
+        <span
+          className={cn(
+            "flex size-9 shrink-0 items-center justify-center rounded-[10px] shadow-[inset_0_0.5px_0_rgb(255_255_255/0.5)]",
+            stateTileClass(account.state)
+          )}
+          aria-hidden
+        >
+          <StateIcon className={cn("size-[18px]", stateActive && "animate-spin")} />
+        </span>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="truncate text-mac-body font-semibold">
+            <span className="truncate text-mac-title-3 font-semibold text-mac-label">
               {account.displayName || account.email}
             </span>
-            <span
-              className={cn(
-                "shrink-0 rounded-full px-1.5 py-0.5 text-mac-subheadline font-medium",
-                statePillClass(account.state)
-              )}
-            >
+            <span className={cn(CHIP, statePillClass(account.state))}>
+              <span className={cn("size-1.5 rounded-full", stateDotClass(account.state))} aria-hidden />
               {STATE_LABEL[account.state]}
             </span>
             {account.firstSync ? (
               <span
                 className={cn(
-                  "shrink-0 rounded-full px-1.5 py-0.5 text-mac-subheadline font-medium",
+                  CHIP,
                   account.firstSync.paused
-                    ? "bg-muted text-muted-foreground"
+                    ? "bg-foreground/[0.06] text-mac-label-secondary"
                     : "bg-primary/10 text-primary"
                 )}
               >
@@ -400,7 +476,7 @@ function AccountCard({ account }: { account: AccountSyncSnapshot }) {
             ) : null}
             {lastPass ? (
               <span
-                className={cn("shrink-0 rounded-full px-1.5 py-0.5 text-mac-subheadline font-medium", modeTone)}
+                className={cn(CHIP, modeTone)}
                 title={lastPassTitle}
                 aria-label={`最近扫描模式：${lastPassMode}`}
               >
@@ -409,49 +485,46 @@ function AccountCard({ account }: { account: AccountSyncSnapshot }) {
             ) : null}
             {guardBlocked ? (
               <span
-                className="shrink-0 rounded-full bg-destructive/10 px-1.5 py-0.5 text-mac-subheadline font-medium text-destructive"
+                className={cn(CHIP, "bg-destructive/10 text-destructive")}
                 title="删除守卫拦下了一次可疑的批量删除，本地邮件未改动"
               >
                 已拦截删除
               </span>
             ) : null}
             {account.backfilling || account.reconciling ? (
-              <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-mac-subheadline text-muted-foreground">
+              <span className={cn(CHIP, "bg-foreground/[0.06] text-mac-label-secondary")}>
                 {account.backfilling ? "后台补全" : "后台对账"}
               </span>
             ) : null}
             {account.archiving ? (
-              <span className="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-mac-subheadline font-medium text-primary">
-                归档中
-              </span>
+              <span className={cn(CHIP, "bg-primary/10 text-primary")}>归档中</span>
             ) : null}
             {account.emptying ? (
-              <span className="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-mac-subheadline font-medium text-primary">
-                清空中
-              </span>
+              <span className={cn(CHIP, "bg-primary/10 text-primary")}>清空中</span>
             ) : null}
             {account.nextRetryAt !== undefined ? (
-              <span className="shrink-0 rounded-full bg-destructive/10 px-1.5 py-0.5 text-mac-subheadline font-medium text-destructive">
+              <span className={cn(CHIP, "bg-destructive/10 text-destructive")}>
                 重连 {countdown(account.nextRetryAt)}
               </span>
             ) : null}
           </div>
-          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-mac-subheadline text-muted-foreground">
+          <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-mac-subheadline text-mac-label-secondary">
             <span className="truncate">{account.email}</span>
-            <span>·</span>
+            <span className="text-mac-label-tertiary">·</span>
             <span className="tabular-nums">
               {account.host}:{account.port}
             </span>
-            <span>·</span>
+            <span className="text-mac-label-tertiary">·</span>
             <span>{SECURITY_LABEL[account.security] ?? account.security}</span>
           </div>
         </div>
         {account.state === "error" || account.state === "disconnected" ? (
           <Button
             type="button"
-            variant="ghost"
+            variant="outline"
+            size="sm"
             onClick={() => void mail.sync.reconnect(account.accountId).catch(() => undefined)}
-            className="shrink-0"
+            className="h-6 shrink-0 rounded-md px-2.5"
           >
             <ArrowsClockwise className="size-3" /> 重连
           </Button>
@@ -459,16 +532,25 @@ function AccountCard({ account }: { account: AccountSyncSnapshot }) {
       </div>
 
       {account.error ? (
-        <div className="mt-1.5 rounded-md bg-destructive/10 px-2 py-1 text-mac-subheadline text-destructive">
+        <div className="mt-3 rounded-xl bg-destructive/[0.08] px-3.5 py-2.5 text-[12px] text-destructive">
           {account.error}
         </div>
       ) : null}
 
       {account.firstSync ? (
-        <div className="mt-2 rounded-md border border-table-line px-2.5 py-2">
+        <div
+          className="mt-3 rounded-[10px] bg-card px-3.5 py-3 shadow-[0_1px_2px_rgb(0_0_0/0.06),0_0_0_0.5px_rgb(0_0_0/0.04)]"
+        >
           <div className="flex flex-wrap items-center gap-2 text-mac-subheadline">
-            <span className="font-medium">首次同步</span>
-            <span className={account.firstSync.paused ? "text-muted-foreground" : "text-primary"}>
+            <span className="font-semibold text-foreground">首次同步</span>
+            <span
+              className={cn(
+                "rounded-full px-2 py-[2px] text-[11px] font-medium leading-4",
+                account.firstSync.paused
+                  ? "bg-foreground/[0.06] text-muted-foreground"
+                  : "bg-primary/10 text-primary"
+              )}
+            >
               {account.firstSync.paused ? "已暂停" : FIRST_SYNC_PHASE_LABEL[account.firstSync.phase]}
             </span>
             <span className="ml-auto tabular-nums text-muted-foreground">
@@ -480,7 +562,7 @@ function AccountCard({ account }: { account: AccountSyncSnapshot }) {
             value={firstSyncPercent(account.firstSync)}
             aria-label="首次同步进度"
             className={cn(
-              "mt-1.5 [&_[data-slot=progress-track]]:h-1 [&_[data-slot=progress-track]]:bg-primary/15 [&_[data-slot=progress-track]]:shadow-none",
+              "mt-2 [&_[data-slot=progress-track]]:h-1.5 [&_[data-slot=progress-track]]:rounded-full [&_[data-slot=progress-track]]:bg-primary/15 [&_[data-slot=progress-track]]:shadow-none [&_[data-slot=progress-indicator]]:rounded-full",
               account.firstSync.paused
                 ? "[&_[data-slot=progress-indicator]]:bg-muted-foreground"
                 : "[&_[data-slot=progress-indicator]]:bg-primary"
@@ -489,7 +571,7 @@ function AccountCard({ account }: { account: AccountSyncSnapshot }) {
         </div>
       ) : null}
 
-      <div className="mt-3 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3 lg:grid-cols-5">
+      <div className="mt-3.5 grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-5">
         <Stat
           label="上次同步"
           value={account.lastSyncAt ? timeAgo(account.lastSyncAt) : "—"}
@@ -535,7 +617,7 @@ function AccountCard({ account }: { account: AccountSyncSnapshot }) {
           <Progress
             value={Math.min(100, progress.total ? Math.round((progress.fetched / progress.total) * 100) : 0)}
             aria-label={`${progressLabel}进度`}
-            className="mt-1 [&_[data-slot=progress-track]]:h-1 [&_[data-slot=progress-track]]:bg-primary/15 [&_[data-slot=progress-track]]:shadow-none [&_[data-slot=progress-indicator]]:bg-primary"
+            className="mt-1.5 [&_[data-slot=progress-track]]:h-1.5 [&_[data-slot=progress-track]]:rounded-full [&_[data-slot=progress-track]]:bg-primary/15 [&_[data-slot=progress-track]]:shadow-none [&_[data-slot=progress-indicator]]:rounded-full [&_[data-slot=progress-indicator]]:bg-primary"
           />
         </div>
       ) : null}
@@ -552,7 +634,7 @@ function AccountCard({ account }: { account: AccountSyncSnapshot }) {
           <Progress
             value={Math.min(100, bodies.total ? Math.round((bodies.done / bodies.total) * 100) : 0)}
             aria-label="正文下载进度"
-            className="mt-1 [&_[data-slot=progress-track]]:h-1 [&_[data-slot=progress-track]]:bg-primary/15 [&_[data-slot=progress-track]]:shadow-none [&_[data-slot=progress-indicator]]:bg-primary"
+            className="mt-1.5 [&_[data-slot=progress-track]]:h-1.5 [&_[data-slot=progress-track]]:rounded-full [&_[data-slot=progress-track]]:bg-primary/15 [&_[data-slot=progress-track]]:shadow-none [&_[data-slot=progress-indicator]]:rounded-full [&_[data-slot=progress-indicator]]:bg-primary"
           />
         </div>
       ) : account.totals.missingBody > 0 ? (
@@ -655,21 +737,34 @@ function EventRow({
   const accountId = syncEventAccountId(event)
   const account = accountOf(accountId)
   return (
-    <div className="flex items-start gap-2 text-mac-subheadline">
-      <span className="w-14 shrink-0 tabular-nums text-muted-foreground">{clock(entry.at)}</span>
+    <div className="flex gap-2.5 py-[3px] text-mac-subheadline leading-5">
+      <span className="w-14 shrink-0 pt-px text-right font-mono text-[11px] tabular-nums text-muted-foreground/80">
+        {clock(entry.at)}
+      </span>
+      <span className="relative flex w-1.5 shrink-0 justify-center self-stretch" aria-hidden>
+        <span
+          className={cn(
+            "mt-[7px] size-1.5 rounded-full",
+            tone === "error"
+              ? "bg-destructive"
+              : tone === "success"
+                ? "bg-success"
+                : tone === "active"
+                  ? "bg-primary"
+                  : "bg-muted-foreground/35"
+          )}
+        />
+      </span>
       <span
         className={cn(
-          "mt-1.5 size-1.5 shrink-0 rounded-full",
+          "min-w-0 flex-1",
           tone === "error"
-            ? "bg-destructive"
-            : tone === "success"
-              ? "bg-success"
-              : tone === "active"
-                ? "bg-primary"
-                : "bg-muted-foreground/40"
+            ? "text-destructive"
+            : tone === "muted"
+              ? "text-muted-foreground"
+              : "text-foreground"
         )}
-      />
-      <span className={cn("min-w-0 flex-1", tone === "error" ? "text-destructive" : "text-foreground/85")}>
+      >
         {account ? <span className="text-muted-foreground">{account} · </span> : null}
         {text}
       </span>
@@ -725,6 +820,8 @@ export function SyncStatusPage({ active }: SyncStatusPageProps) {
     accounts.length === 0
       ? "还没有配置账户"
       : `${accounts.length} 个账户${busy ? " · 正在同步" : ""}`
+  const healthy = accounts.length > 0 && accounts.every((account) => account.state === "idling")
+  const hasError = accounts.some((account) => account.state === "error")
   const switcher = accounts.length > 1
   const activeAccount = accounts.find((account) => account.accountId === selectedAccountId) ?? accounts[0] ?? null
 
@@ -844,19 +941,48 @@ export function SyncStatusPage({ active }: SyncStatusPageProps) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-card">
-      <div className="flex h-11 shrink-0 items-center gap-2 border-b border-table-line px-4">
-        <span className="text-mac-body font-semibold text-mac-label">同步状态</span>
-        <span className="truncate text-mac-caption text-mac-label-secondary">{summary}</span>
-        <div className="ml-auto flex shrink-0 items-center gap-1">
-          <Button type="button" variant="ghost" onClick={() => void copy()}>
+      <div className="mac-material-titlebar flex h-11 shrink-0 items-center gap-2 border-b border-mac-separator px-4">
+        <span
+          className="flex size-5 shrink-0 items-center justify-center rounded-[6px] bg-primary/10 text-primary shadow-[inset_0_0.5px_0_rgb(255_255_255/0.5)]"
+          aria-hidden
+        >
+          <Pulse className="size-3" />
+        </span>
+        <span className="text-mac-headline font-semibold text-mac-label">同步状态</span>
+        <span className="flex min-w-0 items-center gap-1.5 truncate rounded-full bg-foreground/[0.05] px-2 py-0.5 text-mac-caption text-mac-label-secondary">
+          <span
+            aria-hidden
+            className={cn(
+              "size-1.5 shrink-0 rounded-full",
+              hasError
+                ? "bg-destructive"
+                : busy
+                  ? "animate-pulse bg-primary"
+                  : healthy
+                    ? "bg-success"
+                    : "bg-muted-foreground/40"
+            )}
+          />
+          <span className="truncate">{summary}</span>
+        </span>
+        <div className="ml-auto flex shrink-0 items-center gap-1.5">
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={() => void copy()}
+            className="h-6 rounded-md px-2.5"
+          >
             <CopySimple className="size-3" />
             {copied ? "已复制" : "复制诊断"}
           </Button>
           <Button
             type="button"
-            variant="ghost"
+            variant="tinted"
+            size="sm"
             onClick={() => void mail.sync.now().catch(() => undefined)}
             disabled={busy}
+            className="h-6 rounded-md px-2.5"
           >
             <ArrowsClockwise className={cn("size-3", busy && "animate-spin text-mac-accent")} />
             立即同步
@@ -874,7 +1000,7 @@ export function SyncStatusPage({ active }: SyncStatusPageProps) {
           ) : null}
 
           {accounts.length === 0 ? (
-            <Empty className="h-40 gap-1 rounded-lg border border-table-line p-0 text-mac-label-secondary">
+            <Empty className="h-40 gap-1 rounded-xl bg-foreground/[0.05] p-0 text-mac-label-secondary">
               <EmptyHeader>
                 <EmptyTitle className="text-mac-body font-normal text-mac-label-secondary">
                   还没有配置账户
@@ -885,7 +1011,7 @@ export function SyncStatusPage({ active }: SyncStatusPageProps) {
             <>
               {switcher ? (
                 <div
-                  className="flex flex-wrap items-center gap-1 self-start rounded-lg bg-foreground/[0.04] p-1"
+                  className="flex flex-wrap items-center gap-0.5 self-start rounded-[8px] bg-mac-control p-0.5"
                   role="group"
                   aria-label="选择账户"
                 >
@@ -898,10 +1024,10 @@ export function SyncStatusPage({ active }: SyncStatusPageProps) {
                         aria-pressed={current}
                         onClick={() => setSelectedAccountId(account.accountId)}
                         className={cn(
-                          "flex max-w-[240px] items-center gap-1.5 rounded-md px-2.5 py-1 text-mac-caption transition-colors",
+                          "flex h-6 max-w-[240px] items-center gap-1.5 rounded-mac-control px-2.5 text-mac-caption transition-colors",
                           current
-                            ? "bg-card text-foreground shadow-sm"
-                            : "text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground"
+                            ? "bg-card font-medium text-mac-label shadow-[0_1px_2px_rgb(0_0_0/0.12),0_0_0_0.5px_rgb(0_0_0/0.06)]"
+                            : "text-mac-label-secondary hover:text-mac-label"
                         )}
                         title={account.email}
                       >
@@ -932,29 +1058,36 @@ export function SyncStatusPage({ active }: SyncStatusPageProps) {
             </>
           )}
 
-          <section className="flex min-h-0 flex-col rounded-lg border border-table-line">
+          <section className="flex min-h-0 flex-col overflow-hidden rounded-xl bg-foreground/[0.05]">
             <button
               type="button"
               onClick={() => setEventsOpen((open) => !open)}
-              className="flex shrink-0 items-center gap-2 px-4 py-2 text-left"
+              className="flex shrink-0 items-center gap-2 px-4 py-2.5 text-left transition-colors hover:bg-foreground/[0.04]"
               aria-expanded={eventsOpen}
             >
-              <CaretRight
-                className={cn("size-3 shrink-0 text-muted-foreground transition-transform", eventsOpen && "rotate-90")}
-              />
-              <span className="text-mac-body font-medium text-mac-label">最近事件</span>
-              <span className="text-mac-caption text-mac-label-secondary">
+              <span
+                className={cn(
+                  "flex size-5 shrink-0 items-center justify-center rounded-[6px] transition-colors",
+                  eventsOpen ? "bg-primary/10 text-primary" : "bg-foreground/[0.06] text-mac-label-secondary"
+                )}
+              >
+                <CaretRight
+                  className={cn("size-3 shrink-0 transition-transform", eventsOpen && "rotate-90")}
+                />
+              </span>
+              <span className="text-mac-body font-medium text-foreground">最近事件</span>
+              <span className="rounded-full bg-foreground/[0.06] px-1.5 py-0.5 text-mac-caption tabular-nums text-mac-label-secondary">
                 {scopedEvents.length} 条 · 仅本次会话
               </span>
             </button>
             {eventsOpen ? (
               <>
                 <ScrollArea
-                  className="max-h-[320px] min-h-[64px] border-t border-table-line"
+                  className="max-h-[320px] min-h-[64px] border-t border-foreground/[0.07]"
                   viewportRef={timelineRef}
                   viewportClassName="px-4 pb-3 pt-2"
                 >
-                  <div className="space-y-1">
+                  <div>
                     {scopedEvents.length === 0 ? (
                       <div className="py-2 text-mac-caption text-mac-label-secondary">还没有收到同步事件</div>
                     ) : (
@@ -979,8 +1112,8 @@ export function SyncStatusPage({ active }: SyncStatusPageProps) {
         </div>
       </ScrollArea>
 
-      <div className="flex h-9 shrink-0 items-center gap-2 border-t border-table-line bg-mac-fill-tertiary px-4 text-mac-subheadline text-muted-foreground">
-        <span className="truncate" title={logPath}>
+      <div className="flex h-9 shrink-0 items-center gap-2 border-t border-mac-separator bg-mac-content-alternate px-4 text-mac-subheadline text-mac-label-secondary">
+        <span className="truncate font-mono text-[11px]" title={logPath}>
           {logPath ? `日志 ${logPath}` : "日志路径读取中…"}
         </span>
         <Button
@@ -992,12 +1125,16 @@ export function SyncStatusPage({ active }: SyncStatusPageProps) {
         >
           <FolderOpen className="size-3" /> 打开目录
         </Button>
-        <span className="ml-auto shrink-0 tabular-nums">1s 自动刷新</span>
+        <span className="ml-auto flex shrink-0 items-center gap-2.5">
+        <span className="flex items-center gap-1.5 tabular-nums">
+          <span className="size-1.5 rounded-full bg-success animate-pulse" aria-hidden />
+          1s 自动刷新
+        </span>
         {overview && overview.eventLoop.samples > 0 ? (
           <span
             className={cn(
-              "shrink-0 tabular-nums",
-              overview.eventLoop.p95 > 50 && "font-medium text-destructive"
+              "rounded-full bg-foreground/[0.06] px-2 py-0.5 text-mac-caption tabular-nums",
+              overview.eventLoop.p95 > 50 && "bg-destructive/10 font-medium text-destructive"
             )}
             title={`主进程事件循环延迟（最近 ${Math.round(
               overview.eventLoop.windowMs / 1000
@@ -1008,6 +1145,7 @@ export function SyncStatusPage({ active }: SyncStatusPageProps) {
             事件循环 p95 {overview.eventLoop.p95}ms
           </span>
         ) : null}
+        </span>
       </div>
     </div>
   )

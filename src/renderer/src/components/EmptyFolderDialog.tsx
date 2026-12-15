@@ -1,5 +1,5 @@
-import { CircleNotch } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
+import { Spinner } from "@/components/ui/spinner"
 import {
   AlertDialog,
   AlertDialogContent,
@@ -55,7 +55,7 @@ export function EmptyFolderDialog({
             disabled={busy || !target || target.total === 0}
             onClick={onConfirm}
           >
-            {busy ? <CircleNotch className="size-3.5 animate-spin" /> : null}
+            {busy ? <Spinner className="size-3.5" /> : null}
             移到已删除
           </Button>
         </AlertDialogFooter>

@@ -238,6 +238,7 @@ src/renderer/src/
 - `ScrollArea` 替换 `OverlayScrollbar`（2026-12-14，两批完成）：账户 / 设置 / 文件夹选择 / 移动 / 归档 / 邮箱管理 / 快捷键弹窗、侧栏、同步状态页、发件人抽屉、收件人列表，以及 `MessageList` / `AttachmentsPage`。`ScrollArea` 增加 `viewportRef` / `viewportProps` / `viewportClassName` / `horizontal` 四个适配参数；滚条改为容器内绘制、静止 25%。侧栏的 `showScrollbar` 开关随 `fixed` 细条一起作废；`OverlayScrollbar.tsx` 与 `.scrollbar-overlay` 已删除，虚拟列表继续用 `viewportRef` 作为 `getScrollElement`。
 - 阅读器正文也换成 `ScrollArea`（2026-12-14）：`horizontal` 打开承担超宽邮件的横向滚动，右键菜单由外层 `ContextMenuTrigger` 包裹；删除 `.scrollbar-native` 与 `data-scrolling` 计时器。
 - 收口（2026-12-14）：同步状态页三条手写进度条换 `Progress`；剩余可操作控件的原生 `title` 换 `Tip`（账户菜单、密码显示、列表排序 / 取消选择 / 已读点 / 列宽把手、发件人抽屉、邮箱管理删除），文本截断类 `title` 保留原生；分组标题不再挂 `title`（箭头 + `aria-expanded` 已足够）。
+- 加载转圈（2026-12-15）：引入 `Spinner`（十二辐条 macOS 样式，`aria-label="Loading"` 保持英文），替换全项目 `CircleNotch` + `animate-spin`（约 30 处）；默认色改为 `text-current` 以跟随按钮 / 状态文字色。
 
 ### P3 列表与阅读器视觉
 

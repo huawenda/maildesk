@@ -5,7 +5,6 @@ import {
   ArrowSquareOut,
   CaretDown,
   CaretUp,
-  CircleNotch,
   FileArchive,
   FileImage,
   FileText,
@@ -17,6 +16,7 @@ import {
 import type { Account, AttachmentListItem, AttachmentStateEvent } from "@shared/types"
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { ScrollArea } from "@/components/ui/scroll-area"
+import { Spinner } from "@/components/ui/spinner"
 import { Tip } from "@/components/ui/tooltip"
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -817,7 +817,7 @@ function AttachmentRow({
             percent !== null ? (
               <span className="tabular-nums text-mac-label">{percent}%</span>
             ) : (
-              <CircleNotch className="size-3.5 shrink-0 animate-spin text-mac-accent" />
+              <Spinner className="size-3.5 shrink-0 text-mac-accent" />
             )
           ) : failed ? (
             <span className="text-mac-red">失败</span>

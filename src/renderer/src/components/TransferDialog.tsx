@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react"
-import { CircleNotch, Folder, Tray, PaperPlaneTilt, Archive, HardDrives } from "@phosphor-icons/react"
+import { Folder, Tray, PaperPlaneTilt, Archive, HardDrives } from "@phosphor-icons/react"
 import type { Folder as FolderRow } from "@shared/types"
 import type { NavFolder } from "@/lib/live"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { ScrollArea } from "@/components/ui/scroll-area"
+import { Spinner } from "@/components/ui/spinner"
 import { cn } from "@/lib/utils"
 
 /**
@@ -177,7 +178,7 @@ export function TransferDialog({
               取消
             </Button>
             <Button type="button" disabled={!canConfirm} onClick={() => void submit()}>
-              {busy ? <CircleNotch className="size-3.5 animate-spin" /> : null}
+              {busy ? <Spinner className="size-3.5" /> : null}
               {mode === "copy" ? "复制到这里" : targetIsLocal ? "归档到这里" : "移动到这里"}
             </Button>
           </div>

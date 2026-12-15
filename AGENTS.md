@@ -50,7 +50,7 @@ src/preload/         contextBridge，唯一对外出口 window.mail
 src/renderer/src/     React UI（唯一的重构区域）
   components/        业务组件（TitleBar/Sidebar/MessageList/Reader）
   components/ui/     CupertinoUI（shadcn registry，Base UI）生成物，除必要调整外不要手改
-                     现有 alert / alert-dialog / button / checkbox / context-menu / dialog / dropdown-menu / empty / field / grouped-form / input / kbd / label / progress / scroll-area / search-field / select / separator / sheet / skeleton / switch / tabs / toast / toggle / toggle-group / tooltip；
+                     现有 alert / alert-dialog / button / checkbox / context-menu / dialog / dropdown-menu / empty / field / grouped-form / input / kbd / label / progress / scroll-area / search-field / select / separator / sheet / skeleton / spinner / switch / tabs / toast / toggle / toggle-group / tooltip；
                      input / select / switch 等控件已按项目口径改过（mac 发丝边、聚焦光晕、透明遮罩），新增表单直接用 <Input> / <Select>；账户、设置、文件夹选择三个弹窗都已切到 ui/dialog 封装；`DialogOverlay` **默认透明**（不加暗色、不做 blur），只保留一层透明命中区接「点弹层外关闭」，不要改回 `bg-black/40`；唯一例外是「首次没有账户」的强制添加（`DialogContent dimmed`：`bg-foreground/[0.08] backdrop-blur-[3px]`）
   hooks/             renderer 侧有状态逻辑（useSidebarPeek 抽屉 / useListWidth 列表宽度 / useSearch 搜索 / useSyncFeed 同步事件 / useDocumentTabs 页签 / useSettings 设置读写）
   lib/               message（视图模型类型）/ mock（demo 数据）/ grouping（列表分组）/ theme / preferences / utils

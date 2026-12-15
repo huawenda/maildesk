@@ -893,6 +893,7 @@
 
 | 版本 | 日期 | 变更 |
 | --- | --- | --- |
+| v0.270 | 2026-12-15 | 全项目加载转圈换成 Cupertino `Spinner`（十二辐条、按步进旋转），替换 Phosphor `CircleNotch` + `animate-spin`；图标色跟随父级文字色（`text-current`），`aria-label` 保持英文 `Loading`。 |
 | v0.269 | 2026-12-14 | 「所有标签页」列表在系统页签（文件夹 / 附件管理 / 同步状态）与邮件页签之间加一道分隔线，与末行「全部关闭」的分隔线同口径。 |
 | v0.268 | 2026-12-14 | 修画布左上圆角的色差：缺口原来直接透出 `.app-backdrop`，与叠了 `mac-material-sidebar` 的侧栏 / 标题栏不同色；现在在圆角处垫一块同材质的小方块，并把画布抬到 `z-10` 保证垫片只在圆角里露出。 |
 | v0.267 | 2026-12-14 | 阅读器正文改用 Cupertino `ScrollArea`（6.3.8 / 3.5）：纵向与横向滚条都由组件库绘制，超宽邮件仍可左右滚动；删除 `.scrollbar-native` 与滚动计时器，右键菜单改由外层 `ContextMenuTrigger` 包裹 `ScrollArea`。 |

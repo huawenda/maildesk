@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { Archive, CircleNotch } from "@phosphor-icons/react"
+import { Archive } from "@phosphor-icons/react"
 import type { ArchivePreview, ArchiveProgress, ArchiveRule } from "@shared/types"
 import { ARCHIVE_DEFAULTS } from "@shared/types"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { Progress } from "@/components/ui/progress"
 import { ScrollArea } from "@/components/ui/scroll-area"
+import { Spinner } from "@/components/ui/spinner"
 import { useFocusTrap } from "@/hooks/use-focus-trap"
 import { Switch } from "@/components/ui/switch"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
@@ -270,7 +271,7 @@ export function ArchiveDialog({
               <div className="flex items-center gap-1.5 text-mac-callout font-medium text-mac-label">
                 <Archive className="size-3.5 text-mac-label-secondary" />
                 当前规则命中
-                {loading ? <CircleNotch className="ml-1 size-3 animate-spin text-mac-label-secondary" /> : null}
+                {loading ? <Spinner className="ml-1 size-3 text-mac-label-secondary" /> : null}
               </div>
               {preview ? (
                 <div className="mt-1.5 space-y-0.5 text-mac-caption leading-relaxed text-mac-label-secondary">
@@ -310,11 +311,11 @@ export function ArchiveDialog({
               disabled={running || loading || candidateCount === 0}
               onClick={() => setConfirming(true)}
             >
-              {running ? <CircleNotch className="size-3.5 animate-spin" /> : null}
+              {running ? <Spinner className="size-3.5" /> : null}
               立即归档
             </Button>
             <Button type="button" onClick={() => void save()} disabled={saving || running}>
-              {saving ? <CircleNotch className="size-3.5 animate-spin" /> : null}
+              {saving ? <Spinner className="size-3.5" /> : null}
               保存
             </Button>
           </div>
@@ -370,7 +371,7 @@ export function ArchiveDialog({
                   disabled={running}
                   onClick={() => void runNow()}
                 >
-                  {running ? <CircleNotch className="size-3.5 animate-spin" /> : null}
+                  {running ? <Spinner className="size-3.5" /> : null}
                   {running ? "归档中…" : "开始归档"}
                 </Button>
               </div>

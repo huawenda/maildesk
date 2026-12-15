@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { CaretRight, Check, CircleNotch, Eye, EyeSlash } from "@phosphor-icons/react"
+import { CaretRight, Check, Eye, EyeSlash } from "@phosphor-icons/react"
 import type { Account, DiscoveredFolder, Security } from "@shared/types"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input"
 import { Kbd } from "@/components/ui/kbd"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { ScrollArea } from "@/components/ui/scroll-area"
+import { Spinner } from "@/components/ui/spinner"
 import { Tip } from "@/components/ui/tooltip"
 import { ipcErrorMessage, mail } from "@/lib/ipc"
 import { folderRoleLabel } from "@/lib/live"
@@ -428,7 +429,7 @@ export function AccountDialog({ open, onOpenChange, accounts, editingId, onChang
                   disabled={test.kind === "testing" || discovering || !host || !port || !email || !password}
                 >
                   {test.kind === "testing" || discovering ? (
-                    <CircleNotch className="size-3.5 animate-spin" />
+                    <Spinner className="size-3.5" />
                   ) : null}
                   测试连接
                 </Button>
@@ -556,7 +557,7 @@ export function AccountDialog({ open, onOpenChange, accounts, editingId, onChang
                 step === 1 ? test.kind === "testing" || discovering || !email || !host || !password : false
               }
             >
-              {test.kind === "testing" || discovering ? <CircleNotch className="size-3.5 animate-spin" /> : null}
+              {test.kind === "testing" || discovering ? <Spinner className="size-3.5" /> : null}
               下一步
             </Button>
           ) : (
@@ -565,7 +566,7 @@ export function AccountDialog({ open, onOpenChange, accounts, editingId, onChang
               onClick={save}
               disabled={saving || !email || !host || (!editingId && !password)}
             >
-              {saving ? <CircleNotch className="size-3.5 animate-spin" /> : null}
+              {saving ? <Spinner className="size-3.5" /> : null}
               {editingId ? "保存修改" : "开始同步"}
             </Button>
           )}

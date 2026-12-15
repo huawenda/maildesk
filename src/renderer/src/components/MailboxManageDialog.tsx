@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import { Archive, CircleNotch, Folder, HardDrives, PaperPlaneTilt, Trash, Tray } from "@phosphor-icons/react"
+import { Archive, Folder, HardDrives, PaperPlaneTilt, Trash, Tray } from "@phosphor-icons/react"
 import type { Folder as FolderRow, FolderEmptyProgress, FolderUsage } from "@shared/types"
 import { Button } from "@/components/ui/button"
 import { Progress } from "@/components/ui/progress"
 import { ScrollArea } from "@/components/ui/scroll-area"
+import { Spinner } from "@/components/ui/spinner"
 import { Tip } from "@/components/ui/tooltip"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { useFocusTrap } from "@/hooks/use-focus-trap"
@@ -248,7 +249,7 @@ export function MailboxManageDialog({
           >
             {loading && rows.length === 0 ? (
               <div className="flex h-[220px] shrink-0 items-center justify-center gap-2 text-mac-body text-mac-label-secondary">
-                <CircleNotch className="size-4 animate-spin" /> 正在统计…
+                <Spinner className="size-4" /> 正在统计…
               </div>
             ) : rows.length === 0 ? (
               <div className="flex h-[220px] shrink-0 items-center justify-center text-mac-body text-mac-label-secondary">
@@ -401,7 +402,7 @@ export function MailboxManageDialog({
                 disabled={busy}
                 onClick={() => void confirmDelete()}
               >
-                {busy ? <CircleNotch className="size-3.5 animate-spin" /> : null}
+                {busy ? <Spinner className="size-3.5" /> : null}
                 永久删除 {pending.count} 封
               </Button>
             </div>

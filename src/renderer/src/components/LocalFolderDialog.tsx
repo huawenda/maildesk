@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { CircleNotch } from "@phosphor-icons/react"
+import { Spinner } from "@/components/ui/spinner"
 import type { Folder } from "@shared/types"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
@@ -129,7 +129,7 @@ export function LocalFolderDialog({
               disabled={busy || (!deleting && !name.trim())}
               onClick={() => void submit()}
             >
-              {busy ? <CircleNotch className="size-3.5 animate-spin" /> : null}
+              {busy ? <Spinner className="size-3.5" /> : null}
               {deleting ? "删除" : "保存"}
             </Button>
           </div>

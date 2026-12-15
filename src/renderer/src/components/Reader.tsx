@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type UIEvent } from "react"
 import { CaretDown, DownloadSimple, FileArchive, FileImage, FileXls, FileText, Files, Envelope, EnvelopeOpen, SidebarSimple, ArrowSquareOut, PushPin, Trash, DotsThree, ArrowsOutLineHorizontal, FolderSimple, Lightning } from "@phosphor-icons/react"
-import { Check, CircleNotch, Copy, X } from "@phosphor-icons/react"
+import { Check, Copy, X } from "@phosphor-icons/react"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -23,6 +23,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { HtmlBody } from "@/components/HtmlBody"
 import { MessageContextMenu } from "@/components/MessageContextMenu"
 import { ScrollArea } from "@/components/ui/scroll-area"
+import { Spinner } from "@/components/ui/spinner"
 import { Tip } from "@/components/ui/tooltip"
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
 import { ipcErrorMessage, mail } from "@/lib/ipc"
@@ -535,7 +536,7 @@ export function Reader({
                           >
                             {saveAllState === "saving" ? (
                               <>
-                                <CircleNotch className="size-3.5 animate-spin" />
+                                <Spinner className="size-3.5" />
                                 正在保存附件…
                               </>
                             ) : saveAllState === "saved" ? (
@@ -801,7 +802,7 @@ export function Reader({
           >
             {senderBusy ? (
               <div className="flex items-center justify-center gap-2 py-8 text-mac-callout text-muted-foreground">
-                <CircleNotch className="size-3.5 animate-spin" /> 正在查找…
+                <Spinner className="size-3.5" /> 正在查找…
               </div>
             ) : senderMessages.length === 0 ? (
               <Empty className="gap-2 p-0 px-3 py-8 text-mac-callout text-muted-foreground">
@@ -895,7 +896,7 @@ export function Reader({
           }}
         >
           <div className="max-w-[70vw] truncate text-mac-callout text-white/70">{preview?.name ?? "图片预览"}</div>
-          {previewBusy ? <CircleNotch className="size-6 animate-spin text-white/70" /> : null}
+          {previewBusy ? <Spinner className="size-6 text-white/70" /> : null}
           {previewError ? <div className="text-mac-callout text-destructive">{previewError}</div> : null}
           {preview ? (
             <img
@@ -1019,7 +1020,7 @@ function AttachmentChip({
               progress !== undefined ? (
                 <span className="text-mac-caption leading-none tabular-nums">{progress}%</span>
               ) : (
-                <CircleNotch className="size-3.5 animate-spin" />
+                <Spinner className="size-3.5" />
               )
             ) : done ? (
               <Check className="size-3.5" />

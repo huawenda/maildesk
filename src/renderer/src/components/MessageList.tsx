@@ -5,7 +5,6 @@ import {
   CaretDown,
   CaretRight,
   CaretUp,
-  CircleNotch,
   Copy,
   Envelope,
   EnvelopeOpen,
@@ -39,6 +38,7 @@ import {
   EmptyTitle
 } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Spinner } from "@/components/ui/spinner"
 import { Tip } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 import type { Density } from "@/App"
@@ -1566,7 +1566,7 @@ function EmptyList({
     return (
       <Empty className="h-full gap-2 p-0 text-muted-foreground">
         <EmptyMedia className="mb-0">
-          <CircleNotch className="size-8 animate-spin text-mac-accent/70" />
+          <Spinner className="size-8 text-mac-accent/70" />
         </EmptyMedia>
         <EmptyHeader>
           <EmptyTitle className="text-mac-body font-normal text-muted-foreground">首次同步进行中</EmptyTitle>

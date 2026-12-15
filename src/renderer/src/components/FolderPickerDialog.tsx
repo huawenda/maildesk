@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import { Folder, CircleNotch, MagnifyingGlass } from "@phosphor-icons/react"
+import { Folder, MagnifyingGlass } from "@phosphor-icons/react"
 import type { Folder as FolderRow } from "@shared/types"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -8,6 +8,7 @@ import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Input } from "@/components/ui/input"
 import { Kbd } from "@/components/ui/kbd"
 import { ScrollArea } from "@/components/ui/scroll-area"
+import { Spinner } from "@/components/ui/spinner"
 import { ipcErrorMessage, mail } from "@/lib/ipc"
 import { cn } from "@/lib/utils"
 
@@ -183,7 +184,7 @@ export function FolderPickerDialog({ open, onOpenChange, accountId, onSaved }: F
         >
           {loading ? (
             <div className="flex h-[260px] items-center justify-center gap-2 text-mac-callout text-muted-foreground">
-              <CircleNotch className="size-4 animate-spin" /> 正在读取服务器文件夹…
+              <Spinner className="size-4" /> 正在读取服务器文件夹…
             </div>
           ) : visible.length === 0 ? (
             <Empty className="h-[260px] gap-2 p-0 text-mac-callout text-muted-foreground">
@@ -250,7 +251,7 @@ export function FolderPickerDialog({ open, onOpenChange, accountId, onSaved }: F
               onClick={() => void save()}
               disabled={saving || loading || !accountId}
             >
-              {saving ? <CircleNotch className="size-3.5 animate-spin" /> : null}
+              {saving ? <Spinner className="size-3.5" /> : null}
               保存
             </Button>
           </div>

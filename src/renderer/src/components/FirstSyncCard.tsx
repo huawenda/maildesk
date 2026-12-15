@@ -1,7 +1,8 @@
-import { CircleNotch, FolderOpen, Pause, Play, WarningCircle } from "@phosphor-icons/react"
+import { FolderOpen, Pause, Play, WarningCircle } from "@phosphor-icons/react"
 import type { FirstSyncPhase } from "@shared/types"
 import { Button } from "@/components/ui/button"
 import { Progress } from "@/components/ui/progress"
+import { Spinner } from "@/components/ui/spinner"
 import type { FirstSyncProgress } from "@/hooks/use-sync-feed"
 import { cn } from "@/lib/utils"
 
@@ -69,7 +70,7 @@ export function FirstSyncCard({
         ) : paused ? (
           <Pause className="size-4 shrink-0 text-mac-label-secondary" />
         ) : (
-          <CircleNotch className="size-4 shrink-0 animate-spin text-mac-accent" />
+          <Spinner className="size-4 shrink-0 text-mac-accent" />
         )}
         <span className={cn("font-medium", failed ? "text-destructive" : "text-foreground")}>
           首次同步 · {title}

@@ -1,5 +1,5 @@
-import { CircleNotch } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
+import { Spinner } from "@/components/ui/spinner"
 import {
   AlertDialog,
   AlertDialogContent,
@@ -43,7 +43,7 @@ export function DeleteAccountDialog({
             取消
           </Button>
           <Button variant="destructive" disabled={busy} onClick={onConfirm}>
-            {busy ? <CircleNotch className="size-3.5 animate-spin" /> : null}
+            {busy ? <Spinner className="size-3.5" /> : null}
             删除账户
           </Button>
         </AlertDialogFooter>

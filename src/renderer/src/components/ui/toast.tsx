@@ -2,10 +2,11 @@
 
 import * as React from "react"
 import { Toast as ToastPrimitive } from "@base-ui/react/toast"
-import { CheckCircle, CircleNotch, Info, Warning, WarningOctagon, X } from "@phosphor-icons/react"
+import { CheckCircle, Info, Warning, WarningOctagon, X } from "@phosphor-icons/react"
 
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
+import { Spinner } from "@/components/ui/spinner"
 
 // macOS notifications: glass banners in the top-right corner that slide in
 // from the side and stack, newest on top. Call toast.add({ title,
@@ -100,7 +101,7 @@ function ToastIcon({ type }: { type: string | undefined }) {
     info: <Info className="text-mac-blue" />,
     warning: <Warning className="text-mac-orange" />,
     error: <WarningOctagon className="text-mac-red" />,
-    loading: <CircleNotch className="size-5 animate-spin" />
+    loading: <Spinner className="size-5" />
   }
   const icon = type ? icons[type] : null
   if (!icon) return null

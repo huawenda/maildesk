@@ -143,20 +143,27 @@ export function useAttachments({
     const offState = mail.attachments.onState((event) => {
       setLive((current) => {
         const next = { ...current }
-        if (event.status === "cached" || event.status === "canceled") delete next[event.attachmentId]
-        else next[event.attachmentId] = event.status
+        if (
+          event.status === "cached" ||
+          event.status === "canceled" ||
+          event.status === "removed"
+        ) {
+          delete next[event.attachmentId]
+        } else next[event.attachmentId] = event.status
         return next
       })
       if (event.status === "cached") {
         markItemCached(event.attachmentId, Date.now())
-        setProgress((current) => {
-          if (!(event.attachmentId in current)) return current
-          const next = { ...current }
-          delete next[event.attachmentId]
-          return next
-        })
       }
-      if (event.status === "error" || event.status === "canceled") {
+      if (event.status === "removed") {
+        markItemRemoved(event.attachmentId)
+      }
+      if (
+        event.status === "cached" ||
+        event.status === "error" ||
+        event.status === "canceled" ||
+        event.status === "removed"
+      ) {
         setProgress((current) => {
           if (!(event.attachmentId in current)) return current
           const next = { ...current }
@@ -200,7 +207,7 @@ export function useAttachments({
       offProgress()
       offDownloads()
     }
-  }, [markItemCached])
+  }, [markItemCached, markItemRemoved])
 
   // 同步有新邮件 / 对账新增时静默刷新当前列表（防抖 1s，避免一次同步刷十次）
   useEffect(() => {

@@ -50,7 +50,8 @@ function escapeLike(value: string): string {
 
 function buildWhere(
   query: AttachmentListQuery,
-  ids?: string[]
+  ids?: string[],
+  includeStatus = true
 ): { sql: string; params: (string | number)[] } {
   const filters = ["f.enabled = 1"]
   const params: (string | number)[] = []
@@ -65,9 +66,9 @@ function buildWhere(
     params.push(like, like, like, like)
   }
 
-  if (query.status === "downloaded") {
+  if (includeStatus && query.status === "downloaded") {
     filters.push("(a.cached_at IS NOT NULL OR a.local_path IS NOT NULL)")
-  } else if (query.status === "missing") {
+  } else if (includeStatus && query.status === "missing") {
     filters.push("a.cached_at IS NULL AND a.local_path IS NULL")
   }
 
@@ -171,10 +172,47 @@ export function markAttachmentCacheBackfilled(): void {
   )
 }
 
+/** 附件页按状态筛选前：取出带缓存/保存标记的行（忽略 status 过滤），供主进程逐个校验文件。 */
+export function flaggedAttachmentRows(
+  query: AttachmentListQuery,
+  afterId: string,
+  limit: number
+): { id: string; messageId: string; filename: string | null; cachedAt: number | null; localPath: string | null }[] {
+  const where = buildWhere(query, undefined, false)
+  const rows = all<{
+    id: string
+    message_id: string
+    filename: string | null
+    cached_at: number | null
+    local_path: string | null
+  }>(
+    `SELECT a.id, a.message_id, a.filename, a.cached_at, a.local_path ${JOINS}
+     WHERE ${where.sql} AND (a.cached_at IS NOT NULL OR a.local_path IS NOT NULL) AND a.id > ?
+     ORDER BY a.id ASC LIMIT ?`,
+    ...where.params,
+    afterId,
+    limit
+  )
+  return rows.map((row) => ({
+    id: row.id,
+    messageId: row.message_id,
+    filename: row.filename,
+    cachedAt: row.cached_at,
+    localPath: row.local_path
+  }))
+}
+
 /** LRU 清缓存 / 懒校验发现文件不在时清标记。 */
 export function clearAttachmentCached(ids: string[]): void {
   for (const id of ids) {
     run("UPDATE attachment SET cached_at = NULL WHERE id = ?", id)
+  }
+}
+
+/** 懒校验发现用户另存路径失效时清掉（状态筛选口径与展示一致）。 */
+export function clearAttachmentLocalPath(ids: string[]): void {
+  for (const id of ids) {
+    run("UPDATE attachment SET local_path = NULL WHERE id = ?", id)
   }
 }
 

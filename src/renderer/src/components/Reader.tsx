@@ -243,7 +243,12 @@ export function Reader({
         ...current,
         [event.attachmentId]: { status: event.status, source: event.source, error: event.error }
       }))
-      if (event.status === "cached" || event.status === "error" || event.status === "canceled") {
+      if (
+        event.status === "cached" ||
+        event.status === "error" ||
+        event.status === "canceled" ||
+        event.status === "removed"
+      ) {
         clearProgress(event.attachmentId)
       }
     })
@@ -391,16 +396,17 @@ export function Reader({
     setSaveAllState("saving")
     try {
       const result = await mail.attachments.saveAll(message.id)
-      if (result.saved > 0) {
-        setSaveAllState("saved")
+      if (result.savedIds.length > 0 || result.failedIds.length > 0) {
         setSaveStates((prev) => {
           const next = { ...prev }
-          for (const item of message.attachments) if (item.id) next[item.id] = "saved"
+          for (const id of result.savedIds) next[id] = "saved"
+          for (const id of result.failedIds) next[id] = "error"
           return next
         })
-      } else {
-        setSaveAllState(null)
       }
+      if (result.saved > 0) setSaveAllState("saved")
+      else if (result.failed > 0) setSaveAllState("error")
+      else setSaveAllState(null)
     } catch (error) {
       console.error("save all attachments failed", ipcErrorMessage(error))
       setSaveAllState("error")
@@ -652,14 +658,17 @@ export function Reader({
                   {attachments.map((attachment) => {
                     const id = attachment.id
                     const transfer = id ? transfers[id] : undefined
+                    const removed = transfer?.status === "removed"
                     const active =
                       transfer?.status === "downloading" || transfer?.status === "prefetching"
-                    const saved = (id ? saveStates[id] === "saved" : false) || Boolean(attachment.localPath)
+                    const saved =
+                      (id ? saveStates[id] === "saved" : false) ||
+                      (!removed && Boolean(attachment.localPath))
                     const status = attachmentDisplayStatus({
                       transferStatus: transfer?.status,
                       saving: Boolean(id && saveStates[id] === "saving"),
                       saved,
-                      cached: attachment.cachedAt !== null
+                      cached: attachment.cachedAt !== null && !removed
                     })
                     const progress =
                       active || status === "saving"

@@ -39,7 +39,12 @@ import {
   archivePreview as queryArchivePreview
 } from "../db/messages"
 import { getArchiveRule, saveArchiveRule } from "../db/archive"
-import { clearAttachmentCached, listAttachments as queryAttachments } from "../db/attachments"
+import {
+  clearAttachmentCached,
+  clearAttachmentLocalPath,
+  flaggedAttachmentRows,
+  listAttachments as queryAttachments
+} from "../db/attachments"
 import { pruneCarry } from "../db/carry"
 import { updateFirstSync } from "../db/first-sync"
 import { attachmentCachePath, cachedFile, copyAttachmentCache, dropMessageCaches, type CachedAttachment } from "../attachments"
@@ -317,12 +322,21 @@ export function revealAttachment(attachmentId: string): boolean {
   return true
 }
 
-export function cancelAttachmentDownload(attachmentId: string): boolean {
+export function cancelAttachmentDownload(
+  attachmentId: string,
+  options: { allowPrefetch?: boolean } = {}
+): boolean {
   const task = downloads.get(attachmentId)
-  if (!task || task.source !== "manual" || task.status !== "downloading") return false
+  if (!task) return false
+  if (!options.allowPrefetch && (task.source !== "manual" || task.status !== "downloading")) return false
+  let canceled = false
   for (const engine of engines.values()) {
-    if (engine.cancelDownload(attachmentId)) break
+    if (engine.cancelDownload(attachmentId)) {
+      canceled = true
+      break
+    }
   }
+  if (!canceled && !options.allowPrefetch) return false
   task.status = "canceled"
   task.finishedAt = Date.now()
   emitDownloads()
@@ -400,6 +414,48 @@ export async function downloadAttachment(
   }
 }
 
+async function mapLimit<T>(items: T[], limit: number, fn: (item: T) => Promise<void>): Promise<void> {
+  let index = 0
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    for (;;) {
+      const current = index
+      index += 1
+      if (current >= items.length) return
+      await fn(items[current])
+    }
+  })
+  await Promise.all(workers)
+}
+
+/**
+ * 按状态筛选前先把带标记的行的文件校验一遍并清掉失效标记：
+ * 否则 SQL 先按 cached_at/local_path 过滤、再校验文件，会出现「已下载筛选里显示未下载」和 total 偏大。
+ * 游标按 id 递增，清理标记不会影响翻页；校验并发上限 20。
+ */
+async function reconcileAttachmentFlags(query: AttachmentListQuery): Promise<void> {
+  let cursor = ""
+  for (;;) {
+    const rows = flaggedAttachmentRows(query, cursor, 200)
+    if (rows.length === 0) return
+    cursor = rows[rows.length - 1].id
+    await mapLimit(rows, 20, async (row) => {
+      if (row.cachedAt !== null) {
+        const path = attachmentCachePath(row.messageId, row.id, row.filename ?? "附件")
+        if (!(await cachedFile(path))) clearAttachmentCached([row.id])
+      }
+      if (row.localPath) {
+        try {
+          await access(row.localPath)
+        } catch {
+          // 状态筛选口径必须与展示一致：失效的另存路径清掉，下一次查询自然落到「未下载」
+          clearAttachmentLocalPath([row.id])
+        }
+      }
+    })
+    if (rows.length < 200) return
+  }
+}
+
 /**
  * 附件管理页：分页查询 + 缓存文件校验。
  * `cached_at` 只是标记，LRU 或外部删除会让文件消失；发现文件不在就顺手清标记，页面显示未下载。
@@ -408,6 +464,13 @@ export async function downloadAttachment(
 export async function listAttachments(
   query: AttachmentListQuery
 ): Promise<{ items: AttachmentListItem[]; total: number }> {
+  if (query.status === "downloaded" || query.status === "missing") {
+    try {
+      await reconcileAttachmentFlags(query)
+    } catch (error) {
+      logger.warn("[attachments] reconcile flags failed", String(error))
+    }
+  }
   const activeIds =
     query.status === "downloading"
       ? listAttachmentDownloads()
@@ -415,28 +478,24 @@ export async function listAttachments(
           .map((task) => task.attachmentId)
       : undefined
   const page = queryAttachments(query, activeIds)
-  const items = await Promise.all(
-    page.items.map(async (item) => {
-      let cachedAt = item.cachedAt
-      let localPath = item.localPath
-      if (cachedAt !== null) {
-        const path = attachmentCachePath(item.messageId, item.id, item.filename ?? "附件")
-        if (!(await cachedFile(path))) {
-          cachedAt = null
-          clearAttachmentCached([item.id])
-        }
+  const items = page.items.map((item) => ({ ...item }))
+  await mapLimit(items, 20, async (item) => {
+    if (item.cachedAt !== null) {
+      const path = attachmentCachePath(item.messageId, item.id, item.filename ?? "附件")
+      if (!(await cachedFile(path))) {
+        item.cachedAt = null
+        clearAttachmentCached([item.id])
       }
-      if (localPath) {
-        try {
-          await access(localPath)
-        } catch {
-          // 用户自己删/移了另存的文件：本次当未下载，不改库（文件可能只是临时不可达）
-          localPath = null
-        }
+    }
+    if (item.localPath) {
+      try {
+        await access(item.localPath)
+      } catch {
+        // 用户自己删/移了另存的文件：本次当未下载，不改库（文件可能只是临时不可达）
+        item.localPath = null
       }
-      return { ...item, cachedAt, localPath }
-    })
-  )
+    }
+  })
   return { items, total: page.total }
 }
 

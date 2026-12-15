@@ -15,6 +15,7 @@ export type AttachmentTransferStatus =
   | "cached"
   | "error"
   | "canceled"
+  | "removed"
 
 export type AttachmentDisplayStatus =
   | "idle"
@@ -35,6 +36,8 @@ export function attachmentDisplayStatus(input: {
   cached?: boolean
 }): AttachmentDisplayStatus {
   const transfer = input.transferStatus
+  // 本地副本被删除 / LRU 清掉后，旧 cachedAt/localPath 不再代表「已下载」
+  if (transfer === "removed") return "idle"
   if (transfer === "prefetching" || transfer === "downloading") return transfer
   if (input.saving) return "saving"
   if (input.saved) return "saved"

@@ -18,4 +18,10 @@ describe("attachmentDisplayStatus", () => {
     expect(attachmentDisplayStatus({ transferStatus: "error" })).toBe("error")
     expect(attachmentDisplayStatus({ transferStatus: "canceled" })).toBe("idle")
   })
+
+  it("removed 忽略旧的 cached / saved，回到未下载", () => {
+    expect(
+      attachmentDisplayStatus({ transferStatus: "removed", cached: true, saved: true })
+    ).toBe("idle")
+  })
 })

@@ -109,10 +109,10 @@ export async function runArchive(
         continue
       }
 
-      // 2) 附件逐个缓存；任一失败就整封跳过，绝不让「本地缺附件」的邮件删服务器副本
+      // 2) 附件逐个缓存；任一失败就整封跳过，绝不让「本地缺附件」的邮件删服务器副本。
+      // 不能只信 attachment.cachedAt：文件可能被外部删除或上次清理失败，统一经下载器校验文件并补下
       let blocked = false
       for (const attachment of getMessageAttachments(candidate.id)) {
-        if (attachment.cachedAt) continue
         const ok = await ctx.cacheAttachment(candidate.id, attachment.id)
         if (!ok) {
           blocked = true

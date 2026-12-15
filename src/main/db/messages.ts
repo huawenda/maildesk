@@ -871,19 +871,41 @@ export function setMessageBody(
       snippet?.trim() ? snippet : null,
       id
     )
-    if (attachments.length === 0) return
+    // 按 part（其次文件名）复用旧附件行：保留 id（缓存目录按 id 建）、local_path 与 cached_at，
+    // 避免正文重取时把已下载附件变成「未下载」并留下孤儿缓存目录（2026-12-15）。
+    // 新正文没有附件时也要清掉旧行，不能把上一版的附件留在库里。
+    const previous = all<{
+      id: string
+      filename: string | null
+      part: string | null
+      local_path: string | null
+      cached_at: number | null
+    }>("SELECT id, filename, part, local_path, cached_at FROM attachment WHERE message_id = ?", id)
+    const byPart = new Map<string, (typeof previous)[number]>()
+    const byName = new Map<string, (typeof previous)[number]>()
+    for (const row of previous) {
+      if (row.part && !byPart.has(row.part)) byPart.set(row.part, row)
+      if (row.filename && !byName.has(row.filename)) byName.set(row.filename, row)
+    }
     run("DELETE FROM attachment WHERE message_id = ?", id)
+    const used = new Set<string>()
     for (const item of attachments) {
+      const match =
+        (item.part ? byPart.get(item.part) : undefined) ??
+        (item.filename ? byName.get(item.filename) : undefined)
+      const reusable = match && !used.has(match.id) ? match : undefined
+      if (reusable) used.add(reusable.id)
       run(
-        "INSERT INTO attachment (id, message_id, filename, mime, size, content_id, local_path, part) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        item.id || randomUUID(),
+        "INSERT INTO attachment (id, message_id, filename, mime, size, content_id, local_path, part, cached_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        item.id || reusable?.id || randomUUID(),
         id,
         item.filename,
         item.mime,
         item.size,
         item.contentId,
-        item.localPath,
-        item.part
+        reusable?.local_path ?? item.localPath ?? null,
+        item.part,
+        reusable?.cached_at ?? null
       )
     }
   })
@@ -1006,16 +1028,25 @@ export function archiveIntoLocalFolder(id: string, targetFolderId: string, at: n
   })
 }
 
-/** 附件缓存 LRU 用：这些邮件的附件是唯一副本，绝不能清 */
-export function archivedMessageIdSet(ids: string[]): Set<string> {
-  if (ids.length === 0) return new Set()
-  const placeholders = ids.map(() => "?").join(",")
-  return new Set(
-    all<{ id: string }>(
-      `SELECT id FROM message WHERE archived_at IS NOT NULL AND id IN (${placeholders})`,
-      ...ids
-    ).map((row) => row.id)
-  )
+/**
+ * 附件缓存 LRU 用：归档邮件与本地文件夹里的邮件（`folder.local = 1`），附件都是唯一副本，绝不能清。
+ * 按 500 个 id 分块，避免缓存目录很多时撞 SQLite 的参数上限。
+ */
+export function protectedMessageIds(ids: string[]): Set<string> {
+  const result = new Set<string>()
+  for (let offset = 0; offset < ids.length; offset += 500) {
+    const chunk = ids.slice(offset, offset + 500)
+    if (chunk.length === 0) continue
+    const placeholders = chunk.map(() => "?").join(", ")
+    const rows = all<{ id: string }>(
+      `SELECT m.id FROM message m
+       JOIN folder f ON f.id = m.folder_id
+       WHERE (m.archived_at IS NOT NULL OR f.local = 1) AND m.id IN (${placeholders})`,
+      ...chunk
+    )
+    for (const row of rows) result.add(row.id)
+  }
+  return result
 }
 
 /** FTS5 查询串按字面量匹配，避免用户输入被当成语法（未闭合引号会直接报错）。 */

@@ -174,7 +174,8 @@ export interface AttachmentListQuery {
 export interface AttachmentStateEvent {
   attachmentId: string
   messageId: string
-  status: "prefetching" | "downloading" | "cached" | "error" | "canceled"
+  /** removed = 本地副本被删除 / 被 LRU 清掉，持久状态回到「未下载」 */
+  status: "prefetching" | "downloading" | "cached" | "error" | "canceled" | "removed"
   /** 自动预取还是用户手动下载 */
   source: "manual" | "prefetch"
   /** 已缓存/已保存时的路径，供行内直接展示 */
@@ -664,8 +665,15 @@ export interface MailApi {
   attachments: {
     /** 弹保存对话框，把远程附件取下来写到用户选的路径。 */
     save(messageId: string, attachmentId: string): Promise<AttachmentSaveResult>
-    /** 一次选目录，把这封邮件的所有附件落盘。 */
-    saveAll(messageId: string): Promise<{ saved: number; dir?: string; error?: string }>
+    /** 一次选目录，把这封邮件的所有附件落盘；失败项单独返回，不再把部分失败当全部成功。 */
+    saveAll(messageId: string): Promise<{
+      saved: number
+      failed: number
+      savedIds: string[]
+      failedIds: string[]
+      dir?: string
+      error?: string
+    }>
     /** 图片附件的 data URL，只用于内联预览（上限 8MB）。 */
     preview(messageId: string, attachmentId: string): Promise<AttachmentPreviewResult>
     /** 取到临时目录并用系统默认程序打开（图片以外的附件走这条）。 */

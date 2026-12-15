@@ -2,8 +2,15 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { closeDb, openDb, run } from "./index"
-import { clearAttachmentCached, listAttachments, setAttachmentCached } from "./attachments"
+import { closeDb, get, openDb, run } from "./index"
+import {
+  clearAttachmentCached,
+  clearAttachmentLocalPath,
+  flaggedAttachmentRows,
+  listAttachments,
+  setAttachmentCached
+} from "./attachments"
+import { protectedMessageIds, setMessageBody } from "./messages"
 
 const dir = mkdtempSync(join(tmpdir(), "maildesk-attachments-"))
 const ACCOUNT = "acc-1"
@@ -180,5 +187,72 @@ describe("listAttachments", () => {
     expect(list({ status: "downloaded" }).total).toBe(3)
     clearAttachmentCached(["a-2"])
     expect(list({ status: "missing" }).items.map((item) => item.id)).toEqual(["a-2"])
+  })
+})
+
+describe("附件缓存保护与正文重写", () => {
+  it("protectedMessageIds：归档邮件与本地文件夹的邮件都受保护", () => {
+    run(
+      "INSERT INTO folder (id, account_id, path, name, enabled, local) VALUES (?, ?, ?, ?, ?, ?)",
+      "folder-local",
+      ACCOUNT,
+      "Local",
+      "本地",
+      1,
+      1
+    )
+    insertMessage({ id: "m-archived", folderId: INBOX, uid: 9, subject: "归档", sentAt: 1_700_000_500_000 })
+    run("UPDATE message SET archived_at = ? WHERE id = ?", 1_700_000_500_001, "m-archived")
+    insertMessage({ id: "m-local", folderId: "folder-local", uid: -1, subject: "本地", sentAt: 1_700_000_500_002 })
+    const protectedIds = protectedMessageIds(["m-1", "m-archived", "m-local"])
+    expect([...protectedIds].sort()).toEqual(["m-archived", "m-local"])
+  })
+
+  it("setMessageBody 保留已匹配附件的 id / local_path / cached_at，附件清空时删除旧行", () => {
+    insertMessage({ id: "m-body", folderId: INBOX, uid: 20, subject: "重取正文", sentAt: 1_700_000_600_000 })
+    run(
+      "INSERT INTO attachment (id, message_id, filename, mime, size, content_id, local_path, part, cached_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      "a-body",
+      "m-body",
+      "doc.pdf",
+      "application/pdf",
+      10,
+      null,
+      "C:/saved/doc.pdf",
+      "1.2",
+      1_700_000_600_001
+    )
+    setMessageBody("m-body", "新正文", null, false, [
+      {
+        id: "",
+        messageId: "m-body",
+        filename: "doc.pdf",
+        mime: "application/pdf",
+        size: 10,
+        contentId: null,
+        localPath: null,
+        cachedAt: null,
+        part: "1.2"
+      }
+    ])
+    const row = get<{ id: string; local_path: string | null; cached_at: number | null }>(
+      "SELECT id, local_path, cached_at FROM attachment WHERE message_id = ?",
+      "m-body"
+    )
+    expect(row).toEqual({ id: "a-body", local_path: "C:/saved/doc.pdf", cached_at: 1_700_000_600_001 })
+
+    setMessageBody("m-body", "没有附件了", null, false, [])
+    expect(get("SELECT id FROM attachment WHERE message_id = ?", "m-body")).toBeUndefined()
+  })
+
+  it("flaggedAttachmentRows 按游标翻页，并可按其他筛选收窄", () => {
+    insertAttachment({ id: "a-flag-1", messageId: "m-local", filename: "one.bin", size: 1, cachedAt: 1 })
+    insertAttachment({ id: "a-flag-2", messageId: "m-local", filename: "two.bin", size: 2, localPath: "C:/tmp/two.bin" })
+    const first = flaggedAttachmentRows({ folderId: "folder-local", offset: 0, limit: 10 }, "", 1)
+    expect(first.map((row) => row.id)).toEqual(["a-flag-1"])
+    const next = flaggedAttachmentRows({ folderId: "folder-local", offset: 0, limit: 10 }, first[0].id, 10)
+    expect(next.map((row) => row.id)).toEqual(["a-flag-2"])
+    clearAttachmentLocalPath(["a-flag-2"])
+    expect(listAttachments({ folderId: "folder-local", offset: 0, limit: 10 }).items.find((i) => i.id === "a-flag-2")?.localPath).toBeNull()
   })
 })

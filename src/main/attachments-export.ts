@@ -5,14 +5,19 @@
  * 避免 `ipc/index.ts` 继续堆文件对话框和路径处理。
  */
 import { app, BrowserWindow, clipboard, dialog, shell } from "electron"
-import { access, copyFile, mkdir, readFile } from "node:fs/promises"
+import { access, copyFile, mkdir, readFile, stat } from "node:fs/promises"
 import { join } from "node:path"
 import type { AttachmentSaveResult, AttachmentPreviewResult } from "@shared/types"
 import { getAttachment, getMessage, getMessageLocator, isMessageArchived, setAttachmentPath } from "./db/messages"
 import { getFolder } from "./db/folders"
 import { clearAttachmentLocalState } from "./db/attachments"
 import { attachmentCachePath, removeAttachmentCache } from "./attachments"
-import { cancelAttachmentDownload, downloadAttachment, recordDownloadPath } from "./sync/manager"
+import {
+  broadcastAttachmentState,
+  cancelAttachmentDownload,
+  downloadAttachment,
+  recordDownloadPath
+} from "./sync/manager"
 
 /** 批量保存时单张图片预览要读进内存，上限与渲染层提示保持一致。 */
 const PREVIEW_MAX_BYTES = 8 * 1024 * 1024
@@ -77,6 +82,13 @@ export async function previewAttachment(
   if ((meta.size ?? 0) > PREVIEW_MAX_BYTES) return { ok: false, error: "unsupported: 图片超过 8MB" }
   const file = await downloadAttachment(messageId, attachmentId)
   if (!file) return { ok: false, error: "network: 拉取附件失败" }
+  // 大小未知时不能直接 readFile：40MB 的附件会整块进内存再被拒
+  try {
+    const info = await stat(file.path)
+    if (info.size > PREVIEW_MAX_BYTES) return { ok: false, error: "unsupported: 图片超过 8MB" }
+  } catch {
+    return { ok: false, error: "network: 拉取附件失败" }
+  }
   const buffer = await readFile(file.path)
   if (buffer.length > PREVIEW_MAX_BYTES) return { ok: false, error: "unsupported: 图片超过 8MB" }
   return {
@@ -137,36 +149,48 @@ export async function deleteAttachment(
   } catch {
     return { ok: false, error: "not-found: message" }
   }
-  // 正在手动下载的先停掉，避免删完又被写回
-  cancelAttachmentDownload(attachmentId)
+  // 正在下载（手动或自动预取）的先停掉，避免删完又被写回
+  cancelAttachmentDownload(attachmentId, { allowPrefetch: true })
   await removeAttachmentCache(messageId, attachmentId)
   clearAttachmentLocalState(attachmentId)
+  // 阅读器 chip / 其他窗口同步回落成「未下载」
+  broadcastAttachmentState({ attachmentId, messageId, status: "removed", source: "manual" })
   return { ok: true }
 }
 
 export async function saveAllAttachments(
   win: BrowserWindow | null,
   messageId: string
-): Promise<{ saved: number; dir?: string }> {
+): Promise<{ saved: number; failed: number; savedIds: string[]; failedIds: string[]; dir?: string }> {
   const detail = getMessage(messageId)
-  if (detail.attachments.length === 0) return { saved: 0 }
+  if (detail.attachments.length === 0) return { saved: 0, failed: 0, savedIds: [], failedIds: [] }
   const options = {
     title: "选择保存附件的文件夹",
     properties: ["openDirectory" as const, "createDirectory" as const]
   }
   const picked = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
-  if (picked.canceled || picked.filePaths.length === 0) return { saved: 0 }
+  if (picked.canceled || picked.filePaths.length === 0) {
+    return { saved: 0, failed: 0, savedIds: [], failedIds: [] }
+  }
   const dir = picked.filePaths[0]
   await mkdir(dir, { recursive: true })
-  let saved = 0
+  const savedIds: string[] = []
+  const failedIds: string[] = []
   for (const item of detail.attachments) {
-    const file = await downloadAttachment(messageId, item.id)
-    if (!file) continue
-    const target = await uniquePath(dir, safeFilename(item.filename ?? "附件"))
-    await copyFile(file.path, target)
-    setAttachmentPath(item.id, target)
-    recordDownloadPath(item.id, target)
-    saved += 1
+    try {
+      const file = await downloadAttachment(messageId, item.id)
+      if (!file) {
+        failedIds.push(item.id)
+        continue
+      }
+      const target = await uniquePath(dir, safeFilename(item.filename ?? "附件"))
+      await copyFile(file.path, target)
+      setAttachmentPath(item.id, target)
+      recordDownloadPath(item.id, target)
+      savedIds.push(item.id)
+    } catch {
+      failedIds.push(item.id)
+    }
   }
-  return { saved, dir }
+  return { saved: savedIds.length, failed: failedIds.length, savedIds, failedIds, dir }
 }

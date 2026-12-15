@@ -292,7 +292,10 @@ facts（持久化） + server（本次 SELECT） + caps（连接能力）
 连接与 `stopped` 状态通过回调注入，engine 只保留 `downloadAttachment` / `prefetchMessageAttachments` / `cancelDownload` 三个转发方法。
 
 - 缓存目录：`<userData>/attachments/<messageId>/<attachmentId>/<原文件名>`（`src/main/attachments.ts`）。
-  按 mtime 做 LRU，超过 `CACHE_LIMIT`（1GB）从最旧的删；启动时与每次下载完成后各 prune 一次。
+  按 mtime 做 LRU，超过 `CACHE_LIMIT`（1GB）从最旧的删；启动时跑一次，下载完成后经 `pruneAttachmentCacheSoon` 防抖 5s 合并跑（并发调用共享同一轮，见 `docs/attachments-audit.md`）。
+  **保护集合**用 `protectedMessageIds()`（`archived_at IS NOT NULL OR folder.local = 1`，按 500 分块查询）：归档邮件与本地文件夹里的附件是唯一副本，不参与 LRU 也不计入上限；
+  保护查询失败时整轮 prune 放弃（fail-closed）。`.part` 半截文件不参与扫描；`rm` 失败的文件不计入 removed、不扣减总量。
+  prune 返回真正删掉的附件 id，调用方清 `cached_at` 并广播 `attachments:state` 的 `removed`。
 - 删除随库走：永久删除邮件、删除文件夹、删除账户时，
   先用 `messageIdsInFolder()` / `messageIdsInAccount()` 取 id，再 `dropMessageCaches(ids)`
   把 `<messageId>` 目录整个删掉，不等 LRU 兜底（账户删除走外键级联，必须在 `removeAccount()` 之前取）。
@@ -335,16 +338,21 @@ facts（持久化） + server（本次 SELECT） + caps（连接能力）
   预取进度也以 `source: "prefetch"` 广播；自动预取在进行中会出现在下载管理器快照与附件页「下载中」筛选里，完成后不保留历史。
 - **统一状态（2026-12-01）**：`attachments:state` 在开始/结束时广播
   `prefetching / downloading / cached / error / canceled`，并带 `source`（manual / prefetch）与失败原因；
+  删除本地副本与 LRU 清理广播 `removed`（2026-12-15），渲染层据此清掉行的 `cachedAt/localPath` 与进度；
+  引擎 `stop()` 会 `cancelAll()` 终止全部附件任务并补发 `canceled`，`cancel()` 在重试退避 sleep 期间同样生效；
   `attachments:progress` 也带 `source`。下载管理器快照（`attachments:downloads`）=
   **只含进行中（自动 + 手动）**；完成 / 失败 / 取消即从内存表移除（2026-12-07 起不再保留手动历史，
   标题栏下载浮层已下线，`attachment.cached_at` 才是「已缓存」的唯一事实源）。
   正文 chips 与附件管理页都只订阅这组事件与 `attachment.cached_at`，不各自维护状态机。
-- **断流重试**（2026-11-30）：附件下载整段重试，最多 5 次（1s、2s、4s、8s 退避）。
+- **断流重试**（2026-11-30）：附件下载整段重试，最多尝试 5 次（首次 + 4 次重试，退避 1s / 2s / 4s / 8s）。
   `socket / timeout / closed / stalled` 这类瞬时错误会重下整段（IMAP part 没有简单的断点续传；
   速度让位于稳定），重试前把进度回到 0 并重新 `ensureConnected` + 取可用 worker 连接；
   取消（用户点 ×）不重试。60s 无新字节的 `ATTACHMENT_STALL_MS` 现在也走重试而不是静默失败。
 - 保存/打开/预览：一律先查缓存。命中时保存是 `copyFile`、打开是 `shell.openPath(缓存文件)`、
   预览是 `readFile` → data URL，都不再联网。
+- **删服务器副本 / 复制前不复用 DB 的 `cachedAt` 跳过**（2026-12-15）：归档与「移动到本地 / 复制到本地」统一调 `AttachmentDownloader.download()` 校验文件并补下，避免标记还在、文件已丢时删掉唯一一份。
+  复制到本地时 `copyAttachmentCache` 失败会删掉新复制的消息行与缓存并计为失败；复制到服务器时只删本地镜像行（APPEND 已成功，交给对账拉回）。
+- **`setMessageBody` 重取正文不重置附件身份**：按 `part`（其次文件名）复用旧 `attachment` 行的 id、`local_path`、`cached_at`，附件列表为空时清掉旧行。
 
 ## 8. 后台维护链（`startBackfill` → `backgroundUpkeep`）
 
@@ -520,7 +528,7 @@ facts（持久化） + server（本次 SELECT） + caps（连接能力）
   结束后 `openInboxForIdle()` 切回收件箱（否则 IDLE 会挂在最后处理的自建箱上）。`moveToLocalFolder` 同样收尾。
 - 删除成功后该行在服务器上已无 UID：`reconcile` 跳过 `archivedAt !== null` 的 vanished 判定；
   `markRead` 不再推送已读；`moveByFolder` 用合成负数 UID 只改本地 `folder_id`；`deleteMessages` 直接清本地行。
-- 附件缓存 LRU（`pruneAttachmentCache`）通过 `archivedMessageIdSet` 排除归档邮件的附件：它们是唯一副本。
+- 附件缓存 LRU（`pruneAttachmentCache`）通过 `protectedMessageIds` 排除归档邮件与本地文件夹（`folder.local = 1`）的附件：它们是唯一副本；查询失败时整轮放弃。
 - 每轮结束写回 `lastRunAt` / `lastResult` 并发 `archive` 事件（界面据此重拉列表徽标与角标）。
 - 归档进度（2026-12-14）：`runArchive` 每封开始前与整轮结束通过 `onProgress` 回调上报
   `{ done, total, archived, skipped, failed, subject }`；引擎 hooks 转发到 `sync/manager.ts` 的
@@ -815,3 +823,4 @@ FTS5 的触发器挂在 `message` 的 INSERT/DELETE/UPDATE 上；删文件夹必
 | 2026-12-14 | 批量清空文件夹：服务器按 500 UID 分批删除/复查并推 `folders:empty-progress`；本地按 800 行分批删行；失败以服务器复核结果为准；清空后清 `pending_flag` 与 carry；新增 `folders:empty-local`；占用统计改用 `message.body_bytes`（v24），不再扫正文 BLOB |
 | 2026-12-14 | 清空文件夹收尾：`emptyPromise` 互斥、`sync_pass(kind='empty')`、`folder.last_error`、本地清空进度、面板「清空中」；附件下载完成复查消息存在性，避免清空后缓存复活 |
 | 2026-12-14 | 归档 / 清空支持安全点停止（`archive:stop` / `folders:empty-stop`）：当前一封/一批结束后收尾，未处理部分保留，结果带 `stopped` 而不计入失败 |
+| 2026-12-15 | 附件系统审计修复（`docs/attachments-audit.md`）：LRU 保护改为 `protectedMessageIds`（归档 + 本地文件夹），保护查询失败 fail-closed，prune 只统计真正删除的文件并跳过 `.part`、下载后防抖 5s 合并；归档与复制到本地统一经下载器校验缓存文件；`setMessageBody` 保留附件 id / `local_path` / `cached_at`；复制到本地缓存失败回滚新行；`cancelAttachmentDownload` 支持预取、`AttachmentDownloader` 任务级取消 + 引擎 `stop()` 的 `cancelAll()` 补发 `canceled`；新增 `attachments:state` 的 `removed` 事件；附件页状态筛选先校验后出页/计数（并发 20）；0 字节附件可缓存；`saveAll` 返回 `savedIds/failedIds` |

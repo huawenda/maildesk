@@ -16,7 +16,7 @@ import { clearAttachmentCached, setAttachmentCached } from "../db/attachments"
 import {
   attachmentCachePath,
   cachedFile,
-  pruneAttachmentCache,
+  pruneAttachmentCacheSoon,
   streamToFile,
   touchCacheFile,
   type CachedAttachment
@@ -44,7 +44,7 @@ const ATTACHMENT_CHUNK_MIN = 256 * 1024
 
 /** 服务器半路不吐数据时别无限等。 */
 const ATTACHMENT_STALL_MS = 60_000
-/** 一段 part 中途断流的重试次数（不含首次）；弱网优先保证能下完，不追求速度。 */
+/** 一段 part 最多尝试几次（含首次，即首次 + 4 次重试，退避 1s / 2s / 4s / 8s）。 */
 const ATTACHMENT_RETRIES = 5
 /** 值得整段重下的错误；权限/附件不存在这类重试也没用。 */
 const ATTACHMENT_TRANSIENT =
@@ -64,16 +64,21 @@ export interface AttachmentDownloadContext {
   messageExists(messageId: string): boolean
 }
 
-export class AttachmentDownloader {
-  private readonly jobs = new Map<
-    string,
-    {
-      promise: Promise<CachedAttachment | null>
-      listeners: Set<(loaded: number, total: number | null) => void>
-    }
-  >()
+interface DownloadJob {
+  promise: Promise<CachedAttachment | null>
+  listeners: Set<(loaded: number, total: number | null) => void>
+  messageId: string
+  source: "manual" | "prefetch"
+  /** 取消标记挂在任务上：重试退避 sleep 期间也能被 cancel() 打断 */
+  canceled: boolean
+  /** 是否已经广播过进行中状态；终态（cached / error / canceled）只需发一次 */
+  announced: boolean
+  /** 正在收的流中止函数（仅 downloadAttempt 期间有值） */
+  abort: (() => void) | null
+}
 
-  private readonly active = new Map<string, () => void>()
+export class AttachmentDownloader {
+  private readonly jobs = new Map<string, DownloadJob>()
 
   constructor(private readonly ctx: AttachmentDownloadContext) {}
 
@@ -88,20 +93,28 @@ export class AttachmentDownloader {
     source: "manual" | "prefetch" = "manual",
     workerOnly = false
   ): Promise<CachedAttachment | null> {
-    const job = this.jobs.get(attachmentId)
-    if (job) {
-      if (onProgress) job.listeners.add(onProgress)
-      return job.promise
+    const existing = this.jobs.get(attachmentId)
+    if (existing) {
+      if (onProgress) existing.listeners.add(onProgress)
+      return existing.promise
     }
     const listeners = new Set<(loaded: number, total: number | null) => void>()
     if (onProgress) listeners.add(onProgress)
     // 先建任务壳再挂 promise：cancel() 会把它从 jobs 摘掉，旧任务的 finally 不能误删新任务
-    const task = { promise: Promise.resolve(null as CachedAttachment | null), listeners }
-    task.promise = this.run(messageId, attachmentId, listeners, source, workerOnly).finally(() => {
-      if (this.jobs.get(attachmentId) === task) this.jobs.delete(attachmentId)
+    const job: DownloadJob = {
+      promise: Promise.resolve(null as CachedAttachment | null),
+      listeners,
+      messageId,
+      source,
+      canceled: false,
+      announced: false,
+      abort: null
+    }
+    job.promise = this.run(job, attachmentId, workerOnly).finally(() => {
+      if (this.jobs.get(attachmentId) === job) this.jobs.delete(attachmentId)
     })
-    this.jobs.set(attachmentId, task)
-    return task.promise
+    this.jobs.set(attachmentId, job)
+    return job.promise
   }
 
   /** 新邮件自动预取；设置关闭或超过大小上限时跳过，失败只记日志。 */
@@ -137,31 +150,57 @@ export class AttachmentDownloader {
     }
   }
 
-  /** 取消正在进行的附件下载（下载管理器用）。 */
+  /** 取消正在进行的附件下载（下载管理器 / 删除本地副本用）；重试退避期间也能取消。 */
   cancel(attachmentId: string): boolean {
-    const abort = this.active.get(attachmentId)
-    if (!abort) return false
-    abort()
+    const job = this.jobs.get(attachmentId)
+    if (!job) return false
+    job.canceled = true
+    job.abort?.()
     // 取消后立刻允许重试：把任务表里的旧 promise 摘掉，否则重试会复用这条即将返回 null 的任务
     this.jobs.delete(attachmentId)
+    this.finishCanceled(job, attachmentId)
     return true
   }
 
+  /** 引擎停止 / 删除账户时终止全部任务，避免下载管理器里留下永远「下载中」的行。 */
+  cancelAll(): void {
+    for (const attachmentId of [...this.jobs.keys()]) this.cancel(attachmentId)
+  }
+
+  /** 只对已经广播过进行中的任务补发 canceled；未开始的静默任务不发事件。 */
+  private finishCanceled(job: DownloadJob, attachmentId: string): void {
+    if (!job.announced) return
+    job.announced = false
+    this.ctx.emitState({
+      attachmentId,
+      messageId: job.messageId,
+      status: "canceled",
+      source: job.source
+    })
+  }
+
   private async run(
-    messageId: string,
+    job: DownloadJob,
     attachmentId: string,
-    listeners: Set<(loaded: number, total: number | null) => void>,
-    source: "manual" | "prefetch",
     workerOnly: boolean
   ): Promise<CachedAttachment | null> {
+    const { messageId, listeners, source } = job
     const locator = getMessageLocator(messageId)
     const folder = getFolder(locator.folderId)
     const attachment = getAttachment(attachmentId)
     if (!folder || !attachment) return null
     const name = attachment.filename ?? "附件"
     const target = attachmentCachePath(messageId, attachmentId, name)
+    if (job.canceled || this.ctx.stopped()) {
+      this.finishCanceled(job, attachmentId)
+      return null
+    }
     if (await cachedFile(target)) {
       await touchCacheFile(target)
+      if (job.canceled) {
+        this.finishCanceled(job, attachmentId)
+        return null
+      }
       // 下载期间邮件可能已被清空/删除：落盘完成后再核一次，避免把缓存目录重新建回来
       if (!this.ctx.messageExists(messageId)) {
         await rm(target, { force: true }).catch(() => undefined)
@@ -174,32 +213,28 @@ export class AttachmentDownloader {
       return { filename: name, mime: attachment.mime, path: target }
     }
 
-    // 弱网/公司网关会在一段 part 中途断流：整段重下，最多 ATTACHMENT_RETRIES 次。
+    // 弱网/公司网关会在一段 part 中途断流：整段重下，最多尝试 ATTACHMENT_RETRIES 次。
     // 断点续传要自己拼 BODY[part]<offset.length>，这里优先保证「一定能下完」；
     // 每次失败后把取回窗口对半缩小——网关按响应时长掐流时，小窗口能绕过去。
     let lastError: unknown
     let chunkSize = ATTACHMENT_CHUNK
     for (let attempt = 0; attempt < ATTACHMENT_RETRIES; attempt += 1) {
-      if (this.ctx.stopped()) return null
+      if (job.canceled || this.ctx.stopped()) {
+        this.finishCanceled(job, attachmentId)
+        return null
+      }
       try {
-        return await this.downloadAttempt(
-          messageId,
-          attachmentId,
-          folder,
-          locator.uid,
-          attachment,
-          target,
-          listeners,
-          source,
-          chunkSize,
-          workerOnly
-        )
+        return await this.downloadAttempt(job, attachmentId, folder, locator.uid, attachment, target, chunkSize, workerOnly)
       } catch (error) {
         lastError = error
-        if (this.ctx.stopped()) return null
+        if (job.canceled || this.ctx.stopped()) {
+          this.finishCanceled(job, attachmentId)
+          return null
+        }
         const message = error instanceof Error ? error.message : String(error)
         const transient = ATTACHMENT_TRANSIENT.test(message)
         if (!transient || attempt >= ATTACHMENT_RETRIES - 1) {
+          job.announced = false
           this.ctx.emitState({
             attachmentId,
             messageId,
@@ -236,17 +271,16 @@ export class AttachmentDownloader {
 
   /** 一次完整的 part 下载；失败由 `run()` 决定是否重试。 */
   private async downloadAttempt(
-    messageId: string,
+    job: DownloadJob,
     attachmentId: string,
     folder: { path: string },
     uid: number,
     attachment: Attachment,
     target: string,
-    listeners: Set<(loaded: number, total: number | null) => void>,
-    source: "manual" | "prefetch",
     chunkSize: number,
     workerOnly: boolean
   ): Promise<CachedAttachment | null> {
+    const { messageId, listeners, source } = job
     await this.ctx.ensureConnected()
     // 附件走独立连接：不排在正文补齐/历史回溯那条串行队列后面。
     // 自动预取（收到新邮件时）只用 worker：调用方可能正握着主连接的文件夹锁，
@@ -254,6 +288,11 @@ export class AttachmentDownloader {
     const worker = await this.ctx.workerClient()
     const client = worker ?? (workerOnly ? null : this.ctx.client())
     if (!client) return null
+    if (job.canceled || this.ctx.stopped()) {
+      this.finishCanceled(job, attachmentId)
+      return null
+    }
+    job.announced = true
     this.ctx.emitState({
       attachmentId,
       messageId,
@@ -313,18 +352,16 @@ export class AttachmentDownloader {
       // pipe 不转发 error：源流出错时必须让 pipeline 也能 reject，否则 watchdog 之前会一直挂着
       download.content.once("error", (error) => output.destroy(error))
       let finalized = false
-      let canceled = false
       let lastReport = 0
       let lastBytes = 0
       let lastBytesAt = Date.now()
       const streamStartedAt = lastBytesAt
-      this.active.set(attachmentId, () => {
-        // 取消标记只属于这一次尝试：不要用全局 Set，否则重试会被上一次的标记误伤（2026-12-08）
-        canceled = true
+      job.abort = () => {
         download.content?.unpipe(output)
         download.content?.destroy(new Error("canceled"))
         output.destroy(new Error("canceled"))
-      })
+      }
+      if (job.canceled) job.abort()
       const watchdog = setInterval(() => {
         const idle = Date.now() - lastBytesAt
         // 数据已齐、只是协议流没结束：别把完整文件当成 stalled 重下；是否安全收尾见 attachment-tail.ts
@@ -356,12 +393,15 @@ export class AttachmentDownloader {
             report(bytes)
           }
         })
-        if (canceled) return null
+        if (job.canceled) {
+          await rm(target, { force: true }).catch(() => undefined)
+          return null
+        }
         report(loaded)
       } catch (error) {
-        if (canceled) {
+        if (job.canceled) {
           logger.error("[sync] attachment download canceled", attachmentId, lastBytes)
-          this.ctx.emitState({ attachmentId, messageId, status: "canceled", source })
+          this.finishCanceled(job, attachmentId)
           return null
         }
         // stalled / socket 错误交给 run() 重试；不要当成用户取消静默吞掉
@@ -375,16 +415,28 @@ export class AttachmentDownloader {
         clearInterval(watchdog)
         // 正常结束时也要解绑：source 已经 end，destroy 不会影响已完成的 output
         download.content?.unpipe(output)
+        job.abort = null
       }
       // 下载期间邮件可能已被清空/删除：落盘完成后再核一次，避免把缓存目录重新建回来
-      if (!this.ctx.messageExists(messageId)) {
+      if (job.canceled || !this.ctx.messageExists(messageId)) {
         await rm(target, { force: true }).catch(() => undefined)
+        if (job.canceled) this.finishCanceled(job, attachmentId)
         return null
       }
+      job.announced = false
       setAttachmentCached(attachmentId, Date.now())
       this.ctx.emitState({ attachmentId, messageId, status: "cached", source, path: target })
-      void pruneAttachmentCache().then((removed) => {
-        if (removed.length > 0) clearAttachmentCached(removed.map((item) => item.attachmentId))
+      // 下载完成后的 LRU 清理防抖合并；被清掉的附件广播 removed，让阅读器 chip / 附件页同步回落
+      pruneAttachmentCacheSoon((removed) => {
+        clearAttachmentCached(removed.map((item) => item.attachmentId))
+        for (const item of removed) {
+          this.ctx.emitState({
+            attachmentId: item.attachmentId,
+            messageId: item.messageId,
+            status: "removed",
+            source: "prefetch"
+          })
+        }
       })
       return {
         filename: attachment.filename ?? download.meta?.filename ?? fallbackName ?? "附件",
@@ -392,7 +444,7 @@ export class AttachmentDownloader {
         path: target
       }
     } finally {
-      this.active.delete(attachmentId)
+      job.abort = null
       lock.release()
     }
   }

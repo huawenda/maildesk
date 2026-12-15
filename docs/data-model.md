@@ -52,7 +52,8 @@
 - 正文在同步阶段解析后一次写入：`body_text` 供搜索与纯文本渲染，`body_html` 是**未净化**的原始 HTML，
   渲染前必须过 `HtmlBody` 的 DOMPurify/CSP（见 `docs/rendering.md`）。
 - `has_html` / `has_attachments` 是列表用的冗余标记；内嵌 cid 图片**不算附件**（迁移 v6）。
-- `setMessageBody` 在同一个事务里更新正文并按 `attachment` 全量重建附件元数据；
+- `setMessageBody` 在同一个事务里更新正文并重建 `attachment` 元数据：按 `part`（其次文件名）匹配旧行，
+  保留其 `id`、`local_path`、`cached_at`（正文重取不会把已下载附件变成未下载）；新正文没有附件时同样清掉旧行；
   `attachments` 为空时只更新正文；旧附件行保留（同步路径不会出现「正文有附件却传空数组」的组合）。
 - 附件二进制不落库：`attachments.ts` 把下载结果写到
   `<userData>/attachments/<messageId>/<attachmentId>/<文件名>`，库里只记 `local_path`；
@@ -61,8 +62,9 @@
   由列表查询时 `cachedFile()` 校验，LRU 删除与懒校验都会把它清空。`local_path` 仍是用户另存的路径，
   两者是两份文件，不要混用。
 - `message.archived_at`（迁移 v12）非空表示**本地归档**：服务器副本已删除，本地正文与附件是唯一一份。
-  归档行不参与对账删除（服务器上本来就没有对应 UID），其附件缓存也不参与 1GB LRU（见 `attachments.ts`
-  的 `archivedMessageIdSet`）。归档规则本身存在 `setting` 表（key `archive:<accountId>`），不是新表。
+  归档行不参与对账删除（服务器上本来就没有对应 UID），其附件缓存也不参与 1GB LRU；同样受保护的还有
+  `folder.local = 1` 的本地文件夹邮件（见 `attachments.ts` prune 与 `db/messages.ts` 的 `protectedMessageIds`，
+  保护查询失败时整轮放弃）。归档规则本身存在 `setting` 表（key `archive:<accountId>`），不是新表。
 - 迁移 v13 增加 `account.kind` 与 `folder.local`：`maildesk-local` 是 `kind='local'` 的隐藏账户，
   它的文件夹 `local=1`，归档邮件搬进来后 `folder_id` 指向本地收件箱。`listAccounts` 只返回 `kind='imap'`，
   ☰ / 设置 / 同步引擎都看不到本地账户；本地文件夹也不参与 `refreshFolders` 的服务器清单对比。

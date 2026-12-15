@@ -486,6 +486,8 @@ export class SyncEngine {
     this.nextPollAt = undefined
     this.nextReconcileAt = undefined
     this.nextRetryAt = undefined
+    // 终止进行中的附件下载（含重试退避中的任务）并广播 canceled，下载管理器里不会留下永远「下载中」的行
+    this.attachments.cancelAll()
     const client = this.client
     this.client = null
     if (client) void client.logout().catch(() => undefined)
@@ -859,7 +861,7 @@ export class SyncEngine {
         try {
           if (!(await this.fetchBodyNow(id))) throw new Error("正文未取全")
           for (const attachment of getMessageAttachments(id)) {
-            if (attachment.cachedAt) continue
+            // 统一经下载器校验文件（cachedAt 可能过期），缺了就补下
             const cached = await this.attachments.download(id, attachment.id, undefined, "prefetch")
             if (!cached) throw new Error("附件未取全")
           }
@@ -978,13 +980,21 @@ export class SyncEngine {
           // 复制到本地后没有服务器 UID：正文与附件必须先齐全，再把缓存文件复制给新行
           if (!(await this.fetchBodyNow(id))) throw new Error("正文未取全")
           for (const attachment of getMessageAttachments(id)) {
-            if (attachment.cachedAt) continue
+            // 统一经下载器校验文件（cachedAt 可能过期），缺了就补下
             const cached = await this.attachments.download(id, attachment.id, undefined, "prefetch")
             if (!cached) throw new Error("附件未取全")
           }
           const duplicated = duplicateMessage(id, targetFolderId, nextLocalUid(targetFolderId), Date.now())
-          for (const item of duplicated.attachments) {
-            await copyAttachmentCache(id, item.fromId, item.filename, duplicated.id, item.toId)
+          try {
+            for (const item of duplicated.attachments) {
+              const ok = await copyAttachmentCache(id, item.fromId, item.filename, duplicated.id, item.toId)
+              if (!ok) throw new Error("附件缓存复制失败")
+            }
+          } catch (error) {
+            // 本地新邮件没有服务器副本：缓存复制失败必须回滚新行，否则留下永远下不了的「未下载」附件
+            deleteMessageRows([duplicated.id])
+            dropMessageCaches([duplicated.id])
+            throw error
           }
           copied += 1
         } catch (error) {
@@ -1017,8 +1027,16 @@ export class SyncEngine {
           const uid = await this.appendMessage(id, target, client)
           if (typeof uid === "number") {
             const duplicated = duplicateMessage(id, target.id, uid, null)
-            for (const item of duplicated.attachments) {
-              await copyAttachmentCache(id, item.fromId, item.filename, duplicated.id, item.toId)
+            try {
+              for (const item of duplicated.attachments) {
+                const ok = await copyAttachmentCache(id, item.fromId, item.filename, duplicated.id, item.toId)
+                if (!ok) throw new Error("附件缓存复制失败")
+              }
+            } catch (error) {
+              // APPEND 已成功、服务器副本存在：只清掉本地镜像行，交给下一次对账重新拉回
+              deleteMessageRows([duplicated.id])
+              dropMessageCaches([duplicated.id])
+              logger.warn("[sync] copy to server mirror cache failed", this.account.email, id, String(error))
             }
           }
           copied += 1

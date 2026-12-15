@@ -10,7 +10,8 @@ import {
   markAttachmentCacheBackfilled,
   setAttachmentCached
 } from "./db/attachments"
-import { archivedMessageIdSet } from "./db/messages"
+import { logger } from "./log"
+import { protectedMessageIds } from "./db/messages"
 
 /**
  * 附件本地缓存（对齐 Foxmail 的做法：后台先落盘，点保存只是拷文件）。
@@ -41,11 +42,11 @@ export function attachmentCachePath(messageId: string, attachmentId: string, fil
   return join(cacheRoot(), messageId, attachmentId, safeFilename(filename))
 }
 
-/** 缓存文件是否可用（存在且非空；中断留下的半截文件不算）。 */
+/** 缓存文件是否可用：必须是已改名的最终文件（`.part` 不算）。0 字节附件也是合法的完整文件。 */
 export async function cachedFile(path: string): Promise<boolean> {
   try {
     const info = await stat(path)
-    return info.isFile() && info.size > 0
+    return info.isFile()
   } catch {
     return false
   }
@@ -173,6 +174,8 @@ async function collectEntries(): Promise<CacheEntry[]> {
         continue
       }
       for (const name of files) {
+        // 正在写入的 .part 不参与 LRU：它可能刚被新一轮重试创建，也可能被另一个下载误删
+        if (name.endsWith(".part")) continue
         const path = join(dir, name)
         try {
           const info = await stat(path)
@@ -189,28 +192,48 @@ async function collectEntries(): Promise<CacheEntry[]> {
 }
 
 /**
- * 超上限就按 mtime 从旧到新删；启动后与每次下载完成后各跑一次（成本是几次 readdir）。
- * 返回被删掉的文件所属的附件 id，调用方据此清 `attachment.cached_at`（LRU 删了文件但库里还标着已下载）。
+ * 超上限就按 mtime 从旧到新删；启动时与下载完成后（防抖）各跑一次。
+ * 返回真正被删掉的文件所属的附件 id，调用方据此清 `attachment.cached_at`：
+ * - 保护集合查询失败时整轮放弃（fail-closed），绝不把归档 / 本地文件夹的唯一副本当普通缓存删；
+ * - `rm` 失败的文件不计入 removed、也不扣减总量（文件还在，标记不能清）；
+ * - 并发调用共享同一次运行，避免多次全树扫描同时发生。
  */
-export async function pruneAttachmentCache(
+let prunePromise: Promise<{ messageId: string; attachmentId: string }[]> | null = null
+let pruneTimer: NodeJS.Timeout | null = null
+
+export function pruneAttachmentCache(
   limit = CACHE_LIMIT
 ): Promise<{ messageId: string; attachmentId: string }[]> {
-  const entries = await collectEntries()
-  // 已归档邮件的附件是唯一副本（服务器上已经删了）：不参与 LRU，也不计入上限
-  let archived = new Set<string>()
-  try {
-    archived = archivedMessageIdSet([...new Set(entries.map((entry) => entry.messageId))])
-  } catch {
-    // 库还没打开（极端启动顺序）：这一轮不保护，下一轮再按库里的标记来
+  if (!prunePromise) {
+    prunePromise = runPrune(limit).finally(() => {
+      prunePromise = null
+    })
   }
-  const live = archived.size > 0 ? entries.filter((entry) => !archived.has(entry.messageId)) : entries
+  return prunePromise
+}
+
+async function runPrune(limit: number): Promise<{ messageId: string; attachmentId: string }[]> {
+  const entries = await collectEntries()
+  let protectedIds: Set<string>
+  try {
+    protectedIds = protectedMessageIds([...new Set(entries.map((entry) => entry.messageId))])
+  } catch (error) {
+    logger.warn("[attachments] prune skipped: protection query failed", String(error))
+    return []
+  }
+  // 归档邮件与本地文件夹里的附件是唯一副本：不参与 LRU，也不计入上限
+  const live = entries.filter((entry) => !protectedIds.has(entry.messageId))
   let total = live.reduce((sum, entry) => sum + entry.size, 0)
   if (total <= limit) return []
   live.sort((a, b) => a.mtime - b.mtime)
   const removed = new Map<string, { messageId: string; attachmentId: string }>()
   for (const entry of live) {
     if (total <= limit) break
-    await rm(entry.path, { force: true }).catch(() => undefined)
+    try {
+      await rm(entry.path, { force: true })
+    } catch {
+      continue
+    }
     total -= entry.size
     removed.set(entry.attachmentId, {
       messageId: entry.messageId,
@@ -218,6 +241,23 @@ export async function pruneAttachmentCache(
     })
   }
   return [...removed.values()]
+}
+
+/** 下载完成后延迟触发一次 prune，避免自动预取一批附件时每封都全树扫描。 */
+export function pruneAttachmentCacheSoon(
+  onRemoved: (removed: { messageId: string; attachmentId: string }[]) => void,
+  delayMs = 5_000
+): void {
+  if (pruneTimer) return
+  pruneTimer = setTimeout(() => {
+    pruneTimer = null
+    void pruneAttachmentCache()
+      .then((removed) => {
+        if (removed.length > 0) onRemoved(removed)
+      })
+      .catch(() => undefined)
+  }, delayMs)
+  pruneTimer.unref?.()
 }
 
 /**

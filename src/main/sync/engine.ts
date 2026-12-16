@@ -14,27 +14,15 @@ import type {
   SyncState,
   SyncStatus
 } from "@shared/types"
-import { ipcError } from "@shared/errors"
-import {
-  getFolder,
-  listFolders,
-  updateFolderCounts,
-} from "../db/folders"
-import {
-  countFolder,
-  getMessageLocator,
-  markFolderReadRows,
-  messageLocators,
-} from "../db/messages"
+import { listFolders } from "../db/folders"
+import { getMessageLocator } from "../db/messages"
 import { getSettings } from "../db/settings"
 import {
   abandonIncompletePasses,
   deletePendingFlag,
-  getFolderSyncFacts,
   loadFolderServerSnapshots,
   loadPendingFlags,
   saveFolderServerSnapshot,
-  upsertPendingFlag
 } from "../db/sync-state"
 import { getArchiveRule } from "../db/archive"
 import type { ArchiveRunOutcome } from "./archive"
@@ -60,6 +48,7 @@ import { fetchBodyNow as fetchBodyNowOp } from "./body-fetch"
 import { fetchChangedFlags as fetchChangedFlagsOp, serverCaps as serverCapsOf } from "./condstore"
 import { buildSyncSnapshot } from "./snapshot"
 import { SyncLifecycle, pollFoldersWith } from "./lifecycle"
+import * as messageFacade from "./message-facade"
 import { syncFolder as runSyncFolder, type SyncPassContext } from "./sync-pass"
 import { runArchivePass } from "./archive-pass"
 import { runEmptyPass } from "./empty-pass"
@@ -69,7 +58,6 @@ import {
   copyToServerFolder as copyToServerFolderOp,
   deleteMessages as deleteMessagesOp,
   deleteServerCopy as deleteServerCopyOp,
-  moveByFolder as moveByFolderOp,
   moveToLocalFolder as moveToLocalFolderOp,
   moveToServerFolder as moveToServerFolderOp,
   type MessageOpsContext
@@ -1003,62 +991,48 @@ export class SyncEngine {
 
   /** 本地标记已读/未读后推送到服务器；断线时留在队列，等下一次对账前补发。 */
   markRead(ids: string[], read: boolean): Promise<void> {
-    return this.schedule(async () => {
-      const locators = messageLocators(ids)
-      for (const locator of locators) {
-        // 归档邮件服务器上没有 UID；负数 UID 是无 UIDPLUS 移动的 pending 行，
-        // 目标文件夹认领后会回填真实 UID，这一轮先只改本地
-        if (locator.archivedAt !== null || locator.uid < 1) continue
-        const key = locator.folderId + ":" + String(locator.uid)
-        this.pendingFlags.set(key, read)
-        // 先落库再联网：进程在 flush 之前退出，重启后仍会把这次已读推上去
-        upsertPendingFlag(this.account.id, locator.folderId, locator.uid, read)
-      }
-      // 全是本地归档邮件时不联网；本地已读态由 IPC 层直接写库
-      if (!locators.some((locator) => locator.archivedAt === null && locator.uid >= 1)) return
-      await this.ensureConnected()
-      await this.flushFlags()
-    })
+    return this.schedule(() =>
+      messageFacade.markRead(
+        {
+          accountId: this.account.id,
+          pendingFlags: this.pendingFlags,
+          ensureConnected: () => this.ensureConnected(),
+          flushFlags: () => this.flushFlags()
+        },
+        ids,
+        read
+      )
+    )
   }
 
   /** 本地发起的移动：MOVE 一次到位；服务器回了 COPYUID 就原地改行，正文缓存与已读态都不丢。 */
   moveMessages(ids: string[], targetFolderId: string): Promise<{ moved: number; failed: number }> {
-    return this.schedule(async () => {
-      const target = getFolder(targetFolderId)
-      if (!target) throw ipcError("not-found", "folder")
-      const locators = messageLocators(ids)
-      // 只有服务器上还有副本的邮件才需要联网；归档邮件只在本地换文件夹
-      if (locators.some((item) => item.archivedAt === null)) await this.ensureConnected()
-      const result = await moveByFolderOp(this.opsContext(), locators, target)
-      this.afterLocalChange(locators.map((item) => item.folderId).concat(target.id))
-      return result
-    })
+    return this.schedule(() =>
+      messageFacade.moveMessages(
+        {
+          ensureConnected: () => this.ensureConnected(),
+          opsContext: () => this.opsContext(),
+          afterLocalChange: (folderIds) => this.afterLocalChange(folderIds)
+        },
+        ids,
+        targetFolderId
+      )
+    )
   }
 
   /** 整个文件夹标为已读：服务端一次 STORE 1:*，本地一次 SQL，不同步逐封推送。 */
   markFolderRead(folderId: string): Promise<{ updated: number }> {
-    return this.schedule(async () => {
-      const folder = getFolder(folderId)
-      if (!folder) throw ipcError("not-found", "folder")
-      await this.ensureConnected()
-      const client = this.client
-      if (!client) throw ipcError("network", "未连接")
-      const updated = countFolder(folder.id).unread
-      const lock = await client.getMailboxLock(folder.path)
-      try {
-        const mailbox = client.mailbox
-        if (mailbox && Number(mailbox.exists ?? 0) > 0) {
-          // 整箱 STORE 会为每封触发 flags 事件；本地下面一次性标完，事件无需再逐封处理
-          await this.withoutServerEvents(() => client.messageFlagsAdd("1:*", ["\\Seen"], { uid: false }))
-        }
-      } finally {
-        lock.release()
-      }
-      markFolderReadRows(folder.id)
-      updateFolderCounts(folder.id, countFolder(folder.id))
-      this.afterLocalChange([folder.id])
-      return { updated }
-    })
+    return this.schedule(() =>
+      messageFacade.markFolderRead(
+        {
+          ensureConnected: () => this.ensureConnected(),
+          client: () => this.client,
+          withoutServerEvents: (fn) => this.withoutServerEvents(fn),
+          afterLocalChange: (folderIds) => this.afterLocalChange(folderIds)
+        },
+        folderId
+      )
+    )
   }
 
   /** 清空文件夹：按批推进并上报进度；同一文件夹重复点击复用同一个 Promise。 */
@@ -1112,12 +1086,10 @@ export class SyncEngine {
 
   /** 本地改完之后刷新计数并通知界面重拉列表（added 为 0，不触发通知气泡）。 */
   private afterLocalChange(folderIds: string[]): void {
-    for (const folderId of new Set(folderIds)) {
-      const folder = getFolder(folderId)
-      if (!folder) continue
-      updateFolderCounts(folder.id, countFolder(folder.id))
-    }
-    this.hooks.emit({ type: "messages", accountId: this.account.id, folderId: "", added: 0 })
+    messageFacade.afterLocalChange(
+      { accountId: this.account.id, emit: (event) => this.hooks.emit(event) },
+      folderIds
+    )
   }
 
   /** 把待推送的已读态发给服务器。必须在拿锁之前调用，内部自己加锁。 */
@@ -1178,25 +1150,11 @@ export class SyncEngine {
   }
 
   /** 让 INBOX 保持选中，imapflow 才会自动进入 IDLE 并在新邮件时派发 exists。 */
-  private async openInboxForIdle(): Promise<void> {
-    const client = this.client
-    const inbox = this.inboxFolder()
-    if (!client || !inbox) return
-    try {
-      // 重连/首次进入 IDLE 时带上 QRESYNC 基线：离线期间的删除与已读在 SELECT
-      // 阶段就以事件补齐；已经选中的邮箱 imapflow 会忽略这些参数，不会重复 SELECT。
-      const facts = getFolderSyncFacts(inbox.id)
-      const caps = this.serverCaps(client)
-      const options =
-        facts?.highestModseq &&
-        facts.uidValidity !== null &&
-        facts.lastSyncedUid > 0 &&
-        caps.qresync
-          ? { changedSince: BigInt(facts.highestModseq), uidValidity: BigInt(facts.uidValidity) }
-          : undefined
-      await client.mailboxOpen(inbox.path, options)
-    } catch (error) {
-      logger.error("[sync] mailboxOpen inbox failed", String(error))
-    }
+  private openInboxForIdle(): Promise<void> {
+    return messageFacade.openInboxForIdle({
+      client: () => this.client,
+      inboxFolder: () => this.inboxFolder()
+    })
   }
+
 }

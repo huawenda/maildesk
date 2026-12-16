@@ -119,7 +119,7 @@ src/renderer/src/
 - `main/index.ts`：`before-quit` 首次 `preventDefault` → `await stopAllWithTimeout(5s)` → `closeDb()` → `app.quit()`。
 - 更新 `docs/sync.md`、`docs/sync-engine-rework.md`。
 
-**实施备注**：`WorkTracker`、`stopAndDrain`（覆盖 queue/backfill/archive/empty + 附件 `whenIdle`）、`before-quit` 优雅停机、`message-ops.ts` / `archive-pass.ts` / `empty-pass.ts` 已落地，`engine.ts` 3,135 → 2,478 行，新增 `work-tracker.test.ts`（5 例）。续一轮再抽出 `connection-host.ts`（主连接/正文 worker/健康检查/断开回收）与 `sync-pass.ts`（`syncFolder` / `syncFolderOnce` + 断流重试），随后再抽出 `prefetch.ts`（自动预取队列/重试/暂停）、`backfill.ts`（历史回溯与旧数据修补）、`first-sync-flow.ts`（首次同步状态机/暂停恢复）、`reconcile-account.ts`（账户级对账编排）、`pending-flags.ts`（待推送已读推送/清理）、`server-events.ts`（VANISHED/FLAGS 落库与合并上报）、`lifecycle.ts`（定时器与断线重连调度/兜底轮询）、`condstore.ts`、`body-fetch.ts` 与 `snapshot.ts`，`engine.ts` 1,201 行（较整改前减少约 62%）。剩余主要是字段声明、构造函数装配、状态切换与对外方法转发；真实账户同步/归档/移动回归需手测。
+**实施备注**：`WorkTracker`、`stopAndDrain`（覆盖 queue/backfill/archive/empty + 附件 `whenIdle`）、`before-quit` 优雅停机、`message-ops.ts` / `archive-pass.ts` / `empty-pass.ts` 已落地，`engine.ts` 3,135 → 2,478 行，新增 `work-tracker.test.ts`（5 例）。续一轮再抽出 `connection-host.ts`（主连接/正文 worker/健康检查/断开回收）与 `sync-pass.ts`（`syncFolder` / `syncFolderOnce` + 断流重试），随后再抽出 `prefetch.ts`（自动预取队列/重试/暂停）、`backfill.ts`（历史回溯与旧数据修补）、`first-sync-flow.ts`（首次同步状态机/暂停恢复）、`reconcile-account.ts`（账户级对账编排）、`pending-flags.ts`（待推送已读推送/清理）、`server-events.ts`（VANISHED/FLAGS 落库与合并上报）、`lifecycle.ts`（定时器与断线重连调度/兜底轮询）、`condstore.ts`、`body-fetch.ts`、`snapshot.ts` 与 `message-facade.ts`（已读登记/移动/整箱已读/本地变更刷新/进入 IDLE），`engine.ts` 1,159 行（较整改前减少约 63%）。剩余主要是字段声明、构造函数装配、状态切换与对外方法转发；真实账户同步/归档/移动回归需手测。
 
 ### 第 4.5 期（可选，需先改 PRD）：大文件夹列表
 

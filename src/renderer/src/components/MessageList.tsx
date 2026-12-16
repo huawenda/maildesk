@@ -1146,7 +1146,7 @@ function GroupHeader({
           onClick={onToggle}
           aria-expanded={!collapsed}
           className={cn(
-            "flex h-full w-full items-center gap-1 px-2 text-left text-mac-callout font-semibold text-mac-label transition-colors",
+            "flex h-full w-full items-center gap-1 px-2 text-left text-mac-callout font-semibold text-muted-foreground transition-colors",
             // 紧凑视图是无底色的纯文字组头条（QQ 邮箱口径，2026-11-24 用户指定）；吸顶时必须实底，否则下方行会透上来
             floating ? "bg-card" : "bg-transparent hover:bg-row-hover"
           )}

@@ -2,15 +2,12 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import type { FirstSyncPhase, FirstSyncSnapshot, SyncEvent, SyncState } from "@shared/types"
 import { clearSyncLog, pushSyncLog } from "@/lib/sync-log"
 import { syncEventAccountId } from "@/lib/sync-events"
+import { invalidateFromEvent, type SyncInvalidation } from "@/lib/invalidation"
 import { mail } from "@/lib/ipc"
 
 export interface SyncFeedHandlers {
-  /** 文件夹清单变了：侧栏/列表的文件夹级数据要重拉。 */
-  onFolderTick: () => void
-  /** 列表数据变了（新邮件、正文补齐、对账、收件人修正）。 */
-  onRefresh: () => void
-  /** 未读数变了（对账后）。 */
-  onUnread: () => void
+  /** 需要失效的界面缓存（文件夹清单 / 未读 / 具体文件夹列表），由调用方决定重取范围。 */
+  onInvalidate: (invalidation: SyncInvalidation) => void
   /** 删除守卫拦下了一次可疑的批量删除：界面提示，不重拉数据。 */
   onGuard?: (event: Extract<SyncEvent, { type: "guard" }>) => void
   /** 首次同步完成：Toast 总结（文件夹数 / 封数 / 用时）。 */
@@ -192,38 +189,16 @@ export function useSyncFeed({
           apply(accountId, { bodies: event.finished ? null : { done: event.done, total: event.total } })
         }
       } else if (event.type === "messages") {
-        handlersRef.current.onFolderTick()
-        // 主进程的本地变更回执（移动/删除/已读）added 恒为 0，界面已经改好了，
-        // 再整箱重取就是白白闪一下；只有真来了新邮件（added > 0）或正文刚下完
-        // （bodiesDone，摘要/附件标记已写库）才重拉列表
-        if (event.added > 0 || event.bodiesDone) handlersRef.current.onRefresh()
-      } else if (event.type === "reconcile") {
-        // 服务器侧的删除/移动/已读/文件夹增删已被本地对齐，重拉列表与计数
-        if (event.added + event.removed + event.moved + event.flags + (event.folders ?? 0) > 0) {
-          handlersRef.current.onFolderTick()
-          handlersRef.current.onRefresh()
-          handlersRef.current.onUnread()
-        }
+        // 失效范围由 invalidateFromEvent 统一给出：本地变更回执（added = 0）不重取列表
       } else if (event.type === "folders") {
         // 首轮 LIST 只有增删、没有邮件事件（空邮箱）：侧栏必须立刻建树
-        handlersRef.current.onFolderTick()
-        if (event.removed > 0) handlersRef.current.onRefresh()
       } else if (event.type === "archive") {
-        // 自动归档改了本地行的 archived_at：重拉列表（徽标）与未读/文件夹计数
-        if (event.archived > 0) {
-          handlersRef.current.onRefresh()
-          handlersRef.current.onFolderTick()
-          handlersRef.current.onUnread()
-        }
         handlersRef.current.onArchiveDone?.({
           archived: event.archived,
           skipped: event.skipped,
           failed: event.failed,
           ...(event.stopped ? { stopped: true } : {})
         })
-      } else if (event.type === "recipients") {
-        // 收件人姓名被原始头修正：列表项里的 to/cc 是旧的，重拉一次即可
-        if (event.updated > 0) handlersRef.current.onRefresh()
       } else if (event.type === "guard") {
         handlersRef.current.onGuard?.(event)
       } else if (event.type === "backfill") {
@@ -233,6 +208,8 @@ export function useSyncFeed({
           })
         }
       }
+      const invalidation = invalidateFromEvent(event)
+      if (invalidation) handlersRef.current.onInvalidate(invalidation)
     })
     return off
   }, [live, apply])

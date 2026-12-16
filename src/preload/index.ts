@@ -1,178 +1,141 @@
 import { contextBridge, ipcRenderer } from "electron"
 import { CH } from "@shared/channels"
 import type {
-  ArchiveProgress,
-  FolderEmptyProgress,
-  AttachmentBatchState,
-  AttachmentProgress,
-  AttachmentStateEvent,
-  DownloadTask,
-  MailApi,
-  SyncEvent
-} from "@shared/types"
+  EventKey,
+  EventPayload,
+  InvokeKey,
+  InvokePayload,
+  InvokeResult
+} from "@shared/contract"
+import type { MailApi } from "@shared/types"
+
+type InvokeCallArgs<K extends InvokeKey> = undefined extends InvokePayload<K>
+  ? [payload?: InvokePayload<K>]
+  : [payload: InvokePayload<K>]
+
+/** 按契约表发起 invoke：通道名与 payload 类型由 `@shared/contract` 约束。 */
+function invoke<K extends InvokeKey>(key: K, ...args: InvokeCallArgs<K>): Promise<InvokeResult<K>> {
+  return ipcRenderer.invoke(CH[key], args[0]) as Promise<InvokeResult<K>>
+}
+
+/** 订阅主进程推送：返回取消订阅函数，监听器样板集中在这里。 */
+function subscribe<K extends EventKey>(
+  key: K,
+  cb: (payload: EventPayload<K>) => void
+): () => void {
+  const listener = (_event: unknown, payload: EventPayload<K>) => cb(payload)
+  const wrapped = listener as Parameters<typeof ipcRenderer.on>[1]
+  ipcRenderer.on(CH[key], wrapped)
+  return () => {
+    ipcRenderer.removeListener(CH[key], wrapped)
+  }
+}
 
 const api: MailApi = {
   accounts: {
-    list: () => ipcRenderer.invoke(CH.accountsList),
-    test: (input) => ipcRenderer.invoke(CH.accountsTest, input),
-    discover: (input) => ipcRenderer.invoke(CH.accountsDiscover, input),
-    create: (input) => ipcRenderer.invoke(CH.accountsCreate, input),
-    update: (id, patch) => ipcRenderer.invoke(CH.accountsUpdate, { id, patch }),
-    remove: (id) => ipcRenderer.invoke(CH.accountsRemove, id)
+    list: () => invoke("accountsList"),
+    test: (input) => invoke("accountsTest", input),
+    discover: (input) => invoke("accountsDiscover", input),
+    create: (input) => invoke("accountsCreate", input),
+    update: (id, patch) => invoke("accountsUpdate", { id, patch }),
+    remove: (id) => invoke("accountsRemove", id)
   },
   folders: {
-    list: (accountId) => ipcRenderer.invoke(CH.foldersList, accountId),
-    scan: (accountId) => ipcRenderer.invoke(CH.foldersScan, accountId),
-    setEnabled: (accountId, paths) => ipcRenderer.invoke(CH.foldersSetEnabled, accountId, paths),
-    reorder: (ids) => ipcRenderer.invoke(CH.foldersReorder, ids),
-    markRead: (folderId) => ipcRenderer.invoke(CH.foldersMarkRead, folderId),
-    empty: (folderId) => ipcRenderer.invoke(CH.foldersEmpty, folderId),
-    trashAll: (folderId) => ipcRenderer.invoke(CH.foldersTrashAll, folderId),
-    emptyLocal: (folderId) => ipcRenderer.invoke(CH.foldersEmptyLocal, folderId),
-    stopEmpty: (folderId) => ipcRenderer.invoke(CH.foldersEmptyStop, folderId),
-    onEmptyProgress: (cb) => {
-      const listener = (_event: unknown, payload: FolderEmptyProgress) => cb(payload)
-      ipcRenderer.on(CH.foldersEmptyProgress, listener)
-      return () => {
-        ipcRenderer.removeListener(CH.foldersEmptyProgress, listener)
-      }
-    },
-    usage: (accountId) => ipcRenderer.invoke(CH.foldersUsage, accountId),
-    local: () => ipcRenderer.invoke(CH.foldersLocal),
-    ensureArchive: (accountId) => ipcRenderer.invoke(CH.foldersEnsureArchive, accountId),
-    createLocal: (name) => ipcRenderer.invoke(CH.foldersCreateLocal, name),
-    renameLocal: (id, name) => ipcRenderer.invoke(CH.foldersRenameLocal, id, name),
-    deleteLocal: (id) => ipcRenderer.invoke(CH.foldersDeleteLocal, id)
+    list: (accountId) => invoke("foldersList", accountId),
+    scan: (accountId) => invoke("foldersScan", accountId),
+    setEnabled: (accountId, paths) => invoke("foldersSetEnabled", { accountId, paths }),
+    reorder: (ids) => invoke("foldersReorder", ids),
+    markRead: (folderId) => invoke("foldersMarkRead", folderId),
+    empty: (folderId) => invoke("foldersEmpty", folderId),
+    trashAll: (folderId) => invoke("foldersTrashAll", folderId),
+    emptyLocal: (folderId) => invoke("foldersEmptyLocal", folderId),
+    stopEmpty: (folderId) => invoke("foldersEmptyStop", folderId),
+    onEmptyProgress: (cb) => subscribe("foldersEmptyProgress", cb),
+    usage: (accountId) => invoke("foldersUsage", accountId),
+    local: () => invoke("foldersLocal"),
+    ensureArchive: (accountId) => invoke("foldersEnsureArchive", accountId),
+    createLocal: (name) => invoke("foldersCreateLocal", name),
+    renameLocal: (id, name) => invoke("foldersRenameLocal", { id, name }),
+    deleteLocal: (id) => invoke("foldersDeleteLocal", id)
   },
   archive: {
-    rule: (accountId) => ipcRenderer.invoke(CH.archiveRule, accountId),
-    saveRule: (accountId, rule) => ipcRenderer.invoke(CH.archiveSave, accountId, rule),
-    preview: (accountId, rule) => ipcRenderer.invoke(CH.archivePreview, accountId, rule),
-    run: (accountId) => ipcRenderer.invoke(CH.archiveRun, accountId),
-    stop: (accountId) => ipcRenderer.invoke(CH.archiveStop, accountId),
-    onProgress: (cb) => {
-      const listener = (_event: unknown, payload: ArchiveProgress) => cb(payload)
-      ipcRenderer.on(CH.archiveProgress, listener)
-      return () => {
-        ipcRenderer.removeListener(CH.archiveProgress, listener)
-      }
-    }
+    rule: (accountId) => invoke("archiveRule", accountId),
+    saveRule: (accountId, rule) => invoke("archiveSave", { accountId, rule }),
+    preview: (accountId, rule) => invoke("archivePreview", { accountId, rule }),
+    run: (accountId) => invoke("archiveRun", accountId),
+    stop: (accountId) => invoke("archiveStop", accountId),
+    onProgress: (cb) => subscribe("archiveProgress", cb)
   },
   messages: {
-    list: (folderId) => ipcRenderer.invoke(CH.messagesList, { folderId }),
-    get: (id) => ipcRenderer.invoke(CH.messagesGet, id),
-    summary: (id) => ipcRenderer.invoke(CH.messagesSummary, id),
-    setRead: (ids, read) => ipcRenderer.invoke(CH.messagesSetRead, { ids, read }),
-    setFlagged: (ids, flagged) => ipcRenderer.invoke(CH.messagesSetFlagged, { ids, flagged }),
-  move: (ids, targetFolderId) => ipcRenderer.invoke(CH.messagesMove, { ids, targetFolderId }),
-  copy: (ids, targetFolderId) => ipcRenderer.invoke(CH.messagesCopy, { ids, targetFolderId }),
-  remove: (ids, permanent) => ipcRenderer.invoke(CH.messagesDelete, { ids, permanent }),
-    unreadCounts: () => ipcRenderer.invoke(CH.messagesUnreadCounts)
+    list: (folderId) => invoke("messagesList", { folderId }),
+    get: (id) => invoke("messagesGet", id),
+    summary: (id) => invoke("messagesSummary", id),
+    setRead: (ids, read) => invoke("messagesSetRead", { ids, read }),
+    setFlagged: (ids, flagged) => invoke("messagesSetFlagged", { ids, flagged }),
+    move: (ids, targetFolderId) => invoke("messagesMove", { ids, targetFolderId }),
+    copy: (ids, targetFolderId) => invoke("messagesCopy", { ids, targetFolderId }),
+    remove: (ids, permanent) => invoke("messagesDelete", { ids, permanent }),
+    unreadCounts: () => invoke("messagesUnreadCounts")
   },
   attachments: {
-    save: (messageId, attachmentId) =>
-      ipcRenderer.invoke(CH.attachmentsSave, { messageId, attachmentId }),
-    saveAll: (messageId) => ipcRenderer.invoke(CH.attachmentsSaveAll, messageId),
-    preview: (messageId, attachmentId) =>
-      ipcRenderer.invoke(CH.attachmentsPreview, { messageId, attachmentId }),
-    open: (messageId, attachmentId) =>
-      ipcRenderer.invoke(CH.attachmentsOpen, { messageId, attachmentId }),
-    /** 订阅下载进度（保存 / 打开 / 预览共用），返回取消订阅函数 */
-    onProgress: (cb) => {
-      const listener = (_event: unknown, payload: AttachmentProgress) => cb(payload)
-      ipcRenderer.on(CH.attachmentsProgress, listener)
-      return () => {
-        ipcRenderer.removeListener(CH.attachmentsProgress, listener)
-      }
-    },
-    downloads: () => ipcRenderer.invoke(CH.attachmentsDownloads),
-    cancelDownload: (attachmentId) => ipcRenderer.invoke(CH.attachmentsCancel, attachmentId),
-    reveal: (attachmentId) => ipcRenderer.invoke(CH.attachmentsReveal, attachmentId),
-    /** 清空已完成/已取消/失败的记录（进行中的不动） */
-    clearDownloads: () => ipcRenderer.invoke(CH.attachmentsClearDownloads),
-    onDownloads: (cb) => {
-      const listener = (_event: unknown, payload: DownloadTask[]) => cb(payload)
-      ipcRenderer.on(CH.attachmentsDownloads, listener)
-      return () => {
-        ipcRenderer.removeListener(CH.attachmentsDownloads, listener)
-      }
-    },
-    list: (query) => ipcRenderer.invoke(CH.attachmentsList, query),
+    save: (messageId, attachmentId) => invoke("attachmentsSave", { messageId, attachmentId }),
+    saveAll: (messageId) => invoke("attachmentsSaveAll", messageId),
+    preview: (messageId, attachmentId) => invoke("attachmentsPreview", { messageId, attachmentId }),
+    open: (messageId, attachmentId) => invoke("attachmentsOpen", { messageId, attachmentId }),
+    onProgress: (cb) => subscribe("attachmentsProgress", cb),
+    downloads: () => invoke("attachmentsDownloads"),
+    cancelDownload: (attachmentId) => invoke("attachmentsCancel", attachmentId),
+    reveal: (attachmentId) => invoke("attachmentsReveal", attachmentId),
+    clearDownloads: () => invoke("attachmentsClearDownloads"),
+    onDownloads: (cb) => subscribe("attachmentsDownloads", cb),
+    list: (query) => invoke("attachmentsList", query),
     download: (messageId, attachmentId) =>
-      ipcRenderer.invoke(CH.attachmentsDownload, { messageId, attachmentId }),
+      invoke("attachmentsDownload", { messageId, attachmentId }),
     locate: (messageId, attachmentId, action) =>
-      ipcRenderer.invoke(CH.attachmentsLocate, { messageId, attachmentId, action }),
-    /** 删除本地副本（缓存目录），状态回到「未下载」；用户另存的文件保留 */
+      invoke("attachmentsLocate", { messageId, attachmentId, action }),
     remove: (messageId, attachmentId) =>
-      ipcRenderer.invoke(CH.attachmentsDelete, { messageId, attachmentId }),
-    batchDownload: (items) => ipcRenderer.invoke(CH.attachmentsBatchDownload, { items }),
-    batchSave: (items) => ipcRenderer.invoke(CH.attachmentsBatchSave, { items }),
-    batchRemove: (items) => ipcRenderer.invoke(CH.attachmentsBatchRemove, { items }),
-    cancelBatch: (batchId) => ipcRenderer.invoke(CH.attachmentsBatchCancel, batchId),
-    onBatch: (cb) => {
-      const listener = (_event: unknown, payload: AttachmentBatchState) => cb(payload)
-      ipcRenderer.on(CH.attachmentsBatch, listener)
-      return () => {
-        ipcRenderer.removeListener(CH.attachmentsBatch, listener)
-      }
-    },
-    onState: (cb) => {
-      const listener = (_event: unknown, payload: AttachmentStateEvent) => cb(payload)
-      ipcRenderer.on(CH.attachmentsState, listener)
-      return () => {
-        ipcRenderer.removeListener(CH.attachmentsState, listener)
-      }
-    }
+      invoke("attachmentsDelete", { messageId, attachmentId }),
+    batchDownload: (items) => invoke("attachmentsBatchDownload", { items }),
+    batchSave: (items) => invoke("attachmentsBatchSave", { items }),
+    batchRemove: (items) => invoke("attachmentsBatchRemove", { items }),
+    cancelBatch: (batchId) => invoke("attachmentsBatchCancel", batchId),
+    onBatch: (cb) => subscribe("attachmentsBatch", cb),
+    onState: (cb) => subscribe("attachmentsState", cb)
   },
   search: {
-    query: (q, opts) => ipcRenderer.invoke(CH.searchQuery, { q, opts }),
-    count: (q, opts) => ipcRenderer.invoke(CH.searchCount, { q, opts })
+    query: (q, opts) => invoke("searchQuery", { q, opts }),
+    count: (q, opts) => invoke("searchCount", { q, opts })
   },
   sync: {
-    now: (accountId) => ipcRenderer.invoke(CH.syncNow, accountId),
-    status: (accountId) => ipcRenderer.invoke(CH.syncStatus, accountId),
-    overview: () => ipcRenderer.invoke(CH.syncOverview),
-    reconnect: (accountId) => ipcRenderer.invoke(CH.syncReconnect, accountId),
-    pauseFirstSync: (accountId) => ipcRenderer.invoke(CH.syncPauseFirst, accountId),
-    resumeFirstSync: (accountId) => ipcRenderer.invoke(CH.syncResumeFirst, accountId),
-    onEvent: (cb) => {
-      const listener = (_event: unknown, payload: SyncEvent) => cb(payload)
-      ipcRenderer.on(CH.syncEvent, listener)
-      return () => {
-        ipcRenderer.removeListener(CH.syncEvent, listener)
-      }
-    }
+    now: (accountId) => invoke("syncNow", accountId),
+    status: (accountId) => invoke("syncStatus", accountId),
+    overview: () => invoke("syncOverview"),
+    reconnect: (accountId) => invoke("syncReconnect", accountId),
+    pauseFirstSync: (accountId) => invoke("syncPauseFirst", accountId),
+    resumeFirstSync: (accountId) => invoke("syncResumeFirst", accountId),
+    onEvent: (cb) => subscribe("syncEvent", cb)
   },
   notify: {
-    onOpen: (cb) => {
-      const listener = (_event: unknown, messageId: string) => cb(messageId)
-      ipcRenderer.on(CH.notifyOpen, listener)
-      return () => {
-        ipcRenderer.removeListener(CH.notifyOpen, listener)
-      }
-    }
+    onOpen: (cb) => subscribe("notifyOpen", cb)
   },
   settings: {
-    get: () => ipcRenderer.invoke(CH.settingsGet),
-    set: (patch) => ipcRenderer.invoke(CH.settingsSet, patch)
+    get: () => invoke("settingsGet"),
+    set: (patch) => invoke("settingsSet", patch)
   },
   app: {
-    getInfo: () => ipcRenderer.invoke(CH.appInfo),
-    openExternal: (url) => ipcRenderer.invoke(CH.appOpenExternal, url),
-    setChrome: (color) => ipcRenderer.invoke(CH.appChrome, color),
-    minimizeWindow: () => ipcRenderer.invoke(CH.windowMinimize),
-    toggleMaximizeWindow: () => ipcRenderer.invoke(CH.windowToggleMaximize),
-    closeWindow: () => ipcRenderer.invoke(CH.windowClose),
+    getInfo: () => invoke("appInfo"),
+    openExternal: (url) => invoke("appOpenExternal", url),
+    setChrome: (color) => invoke("appChrome", color),
+    minimizeWindow: () => invoke("windowMinimize"),
+    toggleMaximizeWindow: () => invoke("windowToggleMaximize"),
+    closeWindow: () => invoke("windowClose"),
     onMaximizeChange: (cb) => {
-      const listener = (_event: unknown, maximized: boolean) => cb(maximized)
-      ipcRenderer.on(CH.windowStateEvent, listener)
-      void ipcRenderer.invoke(CH.windowStateGet).then((maximized: boolean) => cb(maximized))
-      return () => {
-        ipcRenderer.removeListener(CH.windowStateEvent, listener)
-      }
+      const unsubscribe = subscribe("windowStateEvent", cb)
+      void invoke("windowStateGet").then((maximized) => cb(maximized))
+      return unsubscribe
     },
-    logPath: () => ipcRenderer.invoke(CH.appLogPath),
-    openLogFolder: () => ipcRenderer.invoke(CH.appOpenLogFolder)
+    logPath: () => invoke("appLogPath"),
+    openLogFolder: () => invoke("appOpenLogFolder")
   }
 }
 

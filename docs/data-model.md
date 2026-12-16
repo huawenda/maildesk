@@ -71,7 +71,7 @@
   ☰ / 设置 / 同步引擎都看不到本地账户；本地文件夹也不参与 `refreshFolders` 的服务器清单对比。
 - 新邮件附件预取的待办队列不建新表，按账户存 `setting` 表（key `attachmentPrefetch:<accountId>`，JSON 数组，元素 `{ messageId, addedAt, attempts, nextAttemptAt, skipped, skipAttachmentIds? }`），见 `db/attachment-prefetch.ts`；`skipAttachmentIds` 是用户手动删除过本地副本的附件（自动预取不再下载）；全部成功后删除该 key。
 - 迁移 v14 增加本地回收站 `local-trash`（`role='trash'`）：本地文件夹的「清空文件夹…」与非永久删除都把邮件移进这里
-  （可复原），在「已删除」里删除才是永久删库。`listLocalFolders` 先按 `archive_account_id IS NOT NULL` 把账户归档文件夹排最前，再用 `CASE WHEN role='trash' THEN 1 ELSE 0 END` 保证已删除恒排本地分组最后；已删除与账户归档文件夹禁止重命名/删除。迁移 v26 已删除旧固定「收件箱 / 已发送」。
+  （可复原），在「已删除」里删除才是永久删库。`listLocalFolders` 先按 `archive_account_id IS NOT NULL` 把账户归档文件夹排最前，再用 `CASE WHEN role='trash' THEN 1 ELSE 0 END` 保证已删除恒排本地分组最后；已删除禁止重命名/删除；账户归档文件夹禁止重命名但允许删除（二次确认，删除后下次归档或复原按需重建空文件夹）。迁移 v26 已删除旧固定「收件箱 / 已发送」。
 - 内嵌 cid 图在同步时转成 data URL 写进 `body_html`（迁移 v9 / v10）；仍带 `cid:` 的正文说明是旧缓存，
   由启动时的 `bodyBackfillLoop` 重取。
 

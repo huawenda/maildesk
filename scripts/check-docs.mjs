@@ -28,7 +28,8 @@ const DOC_FILES = [
   "docs/pitfalls.md",
   "docs/rendering.md",
   "docs/data-model.md",
-  "docs/testing.md"
+  "docs/testing.md",
+  "docs/architecture-rework.md"
 ]
 
 const problems = []
@@ -257,15 +258,23 @@ for (const [anchor, title] of headingAnchors) {
   if (!tocAnchors.has(anchor)) problems.push(`docs/PRD.md: 章节「${title}」没有进目录（anchor #${anchor}）`)
 }
 
-// 3. IPC 通道 ↔ handler -----------------------------------------------------
+// 3. IPC 通道 ↔ 契约 ↔ handler --------------------------------------------
 const channelKeys = new Set(
   [...read("src/shared/channels.ts").matchAll(/^\s+([a-zA-Z0-9]+):\s*"/gm)].map((m) => m[1])
 )
-const handled = new Set(
-  [...read("src/main/ipc/index.ts").matchAll(/ipcMain\.handle\(\s*CH\.([a-zA-Z0-9]+)/g)].map(
-    (m) => m[1]
-  )
+const contractText = read("src/shared/contract.ts")
+const invokeBlock = contractText.match(/export const INVOKE = \{([\s\S]*?)\n\} satisfies/)?.[1] ?? ""
+const invokeKeys = new Set(
+  [...invokeBlock.matchAll(/^\s{2}([a-zA-Z0-9]+):\s*\{/gm)].map((m) => m[1])
 )
+const eventBlock = contractText.match(/export const EVENT_KEYS = \[([\s\S]*?)\] as const/)?.[1] ?? ""
+const eventKeys = new Set([...eventBlock.matchAll(/"([a-zA-Z0-9]+)"/g)].map((m) => m[1]))
+const handled = new Set()
+for (const file of walk(join(ROOT, "src/main/ipc"))) {
+  for (const match of readFileSync(file, "utf8").matchAll(/\bhandle\(\s*"([a-zA-Z0-9]+)"/g)) {
+    handled.add(match[1])
+  }
+}
 const usedInMain = new Set()
 for (const file of walk(join(ROOT, "src/main"))) {
   for (const match of readFileSync(file, "utf8").matchAll(/CH\.([a-zA-Z0-9]+)/g)) {
@@ -273,11 +282,20 @@ for (const file of walk(join(ROOT, "src/main"))) {
   }
 }
 
+for (const name of invokeKeys) {
+  if (!channelKeys.has(name)) problems.push(`contract.ts: INVOKE.${name} 没有在 channels.ts 里定义`)
+  if (!handled.has(name)) problems.push(`ipc: 通道 ${name} 在 contract.ts 里声明但没有 handle("${name}") 注册`)
+}
+for (const name of eventKeys) {
+  if (!channelKeys.has(name)) problems.push(`contract.ts: EVENT_KEYS.${name} 没有在 channels.ts 里定义`)
+}
 for (const name of handled) {
-  if (!channelKeys.has(name)) problems.push(`ipc/index.ts: CH.${name} 没有在 channels.ts 里定义`)
+  if (!invokeKeys.has(name)) problems.push(`ipc: handle("${name}") 不在 contract.ts 的 INVOKE 里`)
 }
 for (const name of channelKeys) {
-  if (!handled.has(name) && !usedInMain.has(name)) warnings.push(`channels.ts: "${name}" 没有任何一方使用`)
+  if (!invokeKeys.has(name) && !eventKeys.has(name) && !usedInMain.has(name)) {
+    warnings.push(`channels.ts: "${name}" 没有任何一方使用`)
+  }
 }
 
 function walk(dir) {
@@ -293,7 +311,7 @@ function walk(dir) {
 
 // 输出 ----------------------------------------------------------------------
 console.log(
-  `check:docs — 链接 ${linkCount} 个 · 路径 ${pathRefs} 个 · token ${designTokens.size}/${cssTokens.size} · PRD 取值 ${prdTokenRefs} 个 · 目录 ${tocAnchors.size} 项 · 色值 ${hexRefs} 个 · 通道 ${channelKeys.size}/${handled.size}`
+  `check:docs — 链接 ${linkCount} 个 · 路径 ${pathRefs} 个 · token ${designTokens.size}/${cssTokens.size} · PRD 取值 ${prdTokenRefs} 个 · 目录 ${tocAnchors.size} 项 · 色值 ${hexRefs} 个 · 通道 ${channelKeys.size}/${invokeKeys.size}`
 )
 for (const warning of warnings) console.warn(`warn  ${warning}`)
 for (const problem of problems) console.error(`error ${problem}`)

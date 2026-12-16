@@ -300,7 +300,7 @@ onState(cb: (event: AttachmentStateEvent) => void): () => void
 - `AttachmentDownloader` 的 `AttachmentDownloadContext` 增加 `emit(event: AttachmentStateEvent)`：
   - `download()` 开始时（缓存未命中）发 `downloading`；命中缓存直接发 `cached`；
   - `prefetch()` 每个附件开始前发 `prefetching`，成功发 `cached`，失败发 `error`；
-  - 手动下载成功由 `manager.downloadAttachment()` 统一发 `cached`（避免两处重复，以 manager 为准）。
+  - 手动下载成功由 `attachment-service.downloadAttachment()` 统一发 `cached`（避免两处重复，以 service 为准；`manager` 保留兼容导出）。
 - `prefetch()` 给 `download()` 传 `onProgress`，通过 `attachments:progress` 带上 `source: "prefetch"` 推进度。
 - 事件只广播给所有窗口（与现有 `attachments:downloads` 一致），渲染层按 `attachmentId` 合并。
 
@@ -308,14 +308,14 @@ onState(cb: (event: AttachmentStateEvent) => void): () => void
 
 - `AttachmentDownloader.run()` 在 `streamToFile` 成功后调用 `setAttachmentCached(attachmentId, Date.now())`；缓存命中同样补写。
 - `attachments.ts` 的 `pruneAttachmentCache()` 改成返回被删目录的 `{ messageId, attachmentId }[]`；
-  `manager`/启动流程拿到后调用 `clearAttachmentCached(ids)`。
+  `attachments.ts`/启动流程拿到后调用 `clearAttachmentCached(ids)`。
 - 启动时的 prune 在 DB 打开之后执行（现在是 `index.ts` 里 fire-and-forget，实现时确认顺序）。
 - **迁移 v11 之前的旧缓存没有标记**：启动时 `backfillCacheFlags()` 扫描一遍 `cached_at IS NULL` 的行、
   文件存在就补写，并用 `setting.attachmentCacheV1` 标记只跑一次；不补的话老缓存会全部显示未下载。
 
 ### 5.3 列表接口
 
-`manager.ts` 暴露 `listAttachments(query)`：
+`sync/attachment-service.ts` 暴露 `listAttachments(query)`（`manager.ts` 兼容 re-export）：
 
 0. `status === "downloading"` 时先取下载管理器里进行中的附件 id（`downloading` + `prefetching`），
    作为 id 集合传给 `db/attachments.ts`（空集合直接返回 `{ items: [], total: 0 }`，不查库）；
@@ -327,7 +327,7 @@ onState(cb: (event: AttachmentStateEvent) => void): () => void
 
 ### 5.4 下载与定位
 
-- `attachments:download` → `manager.downloadAttachment()`（已有，按账户路由到对应 engine；进度事件现成的）。
+- `attachments:download` → `attachment-service.downloadAttachment()`（按账户路由到对应 engine；进度事件现成的）。
 - `attachments:locate`：
   - 先看 `local_path` 是否 `existsSync`，有就用它；
   - 否则用 `attachmentCachePath(messageId, attachmentId, filename)`，存在才返回；
@@ -412,7 +412,7 @@ onState(cb: (event: AttachmentStateEvent) => void): () => void
 - **不要在列表里读正文**：查询只 JOIN 摘要字段；`SELECT *` 会把 `body_html` 拖进内存（列表查询已有先例，实测 43ms → 2ms）。
 - **页签与筛选的联动**：切到附件页签不改变当前文件夹；从附件页双击邮件会打开邮件页签，附件页签保持打开。
 - **不要在渲染层拼路径**：缓存目录由主进程计算，渲染层只展示 `locate` 返回的路径。
-- **批量任务只跑在主进程**：渲染层只发选中项与资格过滤；不要在前端循环调单条 IPC（无法统一串行、取消、暂停预取，还会绕过唯一副本再校验）。`AttachmentBatchRunner` 同一时间只允许一个任务，重复调用返回 `busy:` 错误而不抛 IPC 异常。
+- **批量任务只跑在主进程**：渲染层只发选中项与资格过滤；不要在前端循环调单条 IPC（无法统一串行、取消、暂停预取，还会绕过唯一副本再校验）。`src/main/attachment-batch.ts` 的 `createAttachmentBatchRunner(deps)` 实例（由 `attachments-runtime.ts` 组装）同一时间只允许一个任务，重复调用返回 `busy:` 错误而不抛 IPC 异常。
 - **附件页的 Ctrl+A / Esc 走捕获阶段**：否则会落到 App 的全局 `useHotkeys`；捕获监听只在该页签 `active` 且没有弹层 / 菜单时消费，输入框聚焦时放行。
 
 ## 9. 实施步骤

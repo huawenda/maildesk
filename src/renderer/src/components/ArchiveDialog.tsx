@@ -10,17 +10,10 @@ import { Spinner } from "@/components/ui/spinner"
 import { useFocusTrap } from "@/hooks/use-focus-trap"
 import { Switch } from "@/components/ui/switch"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import { formatSize } from "@/lib/format"
+import { formatDateTime, formatSize } from "@/lib/format"
 import { describeIpcError, mail } from "@/lib/ipc"
 
 const MONTH_OPTIONS = [1, 3, 6, 12]
-
-const formatTime = (at: number | null) => {
-  if (!at) return "还没有运行过"
-  const date = new Date(at)
-  const pad = (value: number) => String(value).padStart(2, "0")
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
-}
 
 /**
  * 自动存档（本地归档）：按年龄把旧邮件先缓存到本机（正文 + 全部附件），
@@ -294,7 +287,7 @@ export function ArchiveDialog({
             </div>
 
             <div className="text-mac-caption leading-relaxed text-mac-label-secondary">
-              上次运行：{formatTime(rule.lastResult?.at ?? rule.lastRunAt)}
+              上次运行：{rule.lastResult?.at ?? rule.lastRunAt ? formatDateTime((rule.lastResult?.at ?? rule.lastRunAt) as number) : "还没有运行过"}
               {rule.lastResult
                 ? ` · 归档 ${rule.lastResult.archived} 封` +
                   (rule.lastResult.skipped > 0 ? ` · 跳过 ${rule.lastResult.skipped} 封` : "") +

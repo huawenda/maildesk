@@ -2,6 +2,7 @@ import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import { IconContext } from "@phosphor-icons/react"
 import App from "./App"
+import { ErrorBoundary } from "./components/ErrorBoundary"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { devDiagnostics } from "@/lib/ro-debug"
 import "./styles/globals.css"
@@ -20,7 +21,9 @@ createRoot(document.getElementById("root") as HTMLElement).render(
   <StrictMode>
     <IconContext.Provider value={ICON_DEFAULTS}>
       <TooltipProvider delay={400}>
-        <App />
+        <ErrorBoundary>
+          <App />
+        </ErrorBoundary>
       </TooltipProvider>
     </IconContext.Provider>
   </StrictMode>

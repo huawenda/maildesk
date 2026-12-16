@@ -4,7 +4,7 @@
 >
 > 范围：`src/main/attachments.ts`、`src/main/attachments-export.ts`、`src/main/sync/attachment-download.ts`、
 > `src/main/sync/archive.ts`、`src/main/sync/engine.ts`（正文/复制/归档调用点）、`src/main/db/attachments.ts`、
-> `src/main/db/messages.ts`（`setMessageBody` / `duplicateMessage`）、`src/main/sync/manager.ts`（下载管理器）、
+> `src/main/db/messages.ts`（`setMessageBody` / `duplicateMessage`）、`src/main/sync/attachment-service.ts`（下载服务，manager 为兼容门面）、
 > 以及附件页 / 阅读器的状态投影。行为口径以 PRD FR-04.5 / FR-09 / FR-11 与 `docs/attachments-page.md` 为准。
 
 ## 1. 现状与结论
@@ -87,7 +87,7 @@ EML APPEND 前校验缓存存在。
 | U5 | **本地 / 归档邮件的附件缓存丢失后仍可「下载」**：后端没有服务器副本，点击只会得到误导性的 `network: 拉取附件失败，请先同步这封邮件` | **已修复**：未下载且 `removable === false` 的行状态显示「已丢失」（`text-mac-red`），右键菜单不再给「下载」，仅保留「打开所属邮件」 |
 | U6 | **预取等待重试 / 超限跳过在页面不可见**：重启后队列里的失败/跳过条目只显示「未下载」 | **已修复**：`AttachmentListItem.prefetchState`（`retrying / skipped`）由 `listAttachments` 从引擎队列读取；状态列显示「等待重试」「已跳过」（次要墨色）；右键仍可手动「下载」 |
 | U7 | **手动下载与自动预取不可区分、自动预取不能取消**；PRD 与实现文案漂移 | **已修复（方案 A）**：见下方进度设计；PRD FR-09 / `attachments-page.md` 同步改为新口径（自动预取仍不可取消，手动下载可 hover 取消 / 右键取消） |
-| U8 | 无批量下载 / 多选，历史大附件只能逐个右键下载 | **已完成（2026-12-16）**：附件管理页支持多选 + 批量下载 / 保存到… / 删除本地副本；主进程串行 `AttachmentBatchRunner` 复用单条链路，运行期间暂停新的自动预取，删除仍由 `deleteAttachment` 再校验唯一副本。见 `docs/attachments-page.md` §2.3 / §4.2 |
+| U8 | 无批量下载 / 多选，历史大附件只能逐个右键下载 | **已完成（2026-12-16）**：附件管理页支持多选 + 批量下载 / 保存到… / 删除本地副本；主进程 `attachment-batch.ts` 的 `createAttachmentBatchRunner(deps)` 会话级串行执行器复用单条链路，运行期间暂停新的自动预取，删除仍由 `deleteAttachment` 再校验唯一副本。见 `docs/attachments-page.md` §2.3 / §4.2 |
 | U9 | 回收站 / 已发送附件进入「全部附件」 | **保持现状**：范围是所有启用文件夹，文件夹下拉可筛；清空后靠 U4 刷新 |
 
 ### 下载进度设计（方案 A，2026-12-15 定稿）
@@ -119,9 +119,9 @@ EML APPEND 前校验缓存存在。
 
 | # | 问题 | 位置 | 修复 |
 | --- | --- | --- | --- |
-| 7 | 「删除本地副本」只取消手动下载，正在跑的预取会把缓存写回来 | `attachments-export.ts`、`manager.ts` | `cancelAttachmentDownload(..., { allowPrefetch })`；删除走全来源取消，并在成功写盘前再检查取消标记 |
-| 8 | 引擎停止 / 重连时下载任务不发终态，下载管理器里永远停在「下载中」；重试退避 sleep 期间无法取消 | `sync/attachment-download.ts`、`manager.ts` | 任务状态挂在 job 上（`canceled` / `abort` / `announced`）；`cancel()` 在任意阶段生效；引擎 `stop()` 调 `cancelAll()` 发 `canceled` 终态 |
-| 9 | 附件页列表先按 DB 标记过滤再懒校验文件，已下载筛选里出现「未下载」行且 `total` 偏大 | `sync/manager.ts` `listAttachments` | 筛选为 `downloaded` / `missing` 时先对带标记的行做一轮文件校验并清理失效标记，再查页；校验 stat/access 并发上限 20 |
+| 7 | 「删除本地副本」只取消手动下载，正在跑的预取会把缓存写回来 | `attachments-export.ts`、`sync/attachment-service.ts` | `cancelAttachmentDownload(..., { allowPrefetch })`；删除走全来源取消，并在成功写盘前再检查取消标记 |
+| 8 | 引擎停止 / 重连时下载任务不发终态，下载管理器里永远停在「下载中」；重试退避 sleep 期间无法取消 | `sync/attachment-download.ts`、`sync/download-tracker.ts` | 任务状态挂在 job 上（`canceled` / `abort` / `announced`）；`cancel()` 在任意阶段生效；引擎 `stop()` 调 `cancelAll()` 发 `canceled` 终态 |
+| 9 | 附件页列表先按 DB 标记过滤再懒校验文件，已下载筛选里出现「未下载」行且 `total` 偏大 | `sync/attachment-service.ts` `listAttachments` | 筛选为 `downloaded` / `missing` 时先对带标记的行做一轮文件校验并清理失效标记，再查页；校验 stat/access 并发上限 20 |
 | 10 | 删除本地副本 / LRU 清缓存不发事件，其他视图（阅读器 chip）仍显示已下载 / 已保存 | `attachments-export.ts`、`sync/attachment-download.ts`、renderer | `AttachmentStateEvent.status` 增加 `"removed"`；删除与 LRU 清标记时广播；附件页与阅读器清除对应行/进度、忽略旧的 `cachedAt/localPath` |
 | 11 | 「保存全部附件」部分失败时阅读器把全部 chip 标为已保存；全部失败与用户取消无法区分 | `attachments-export.ts`、`Reader.tsx` | 返回 `{ saved, failed, savedIds, dir }`；按 id 标记成功/失败；`saved=0 && failed>0` 走失败态 |
 | 12 | 0 字节附件能写盘但 `cachedFile` 要求 `size > 0`，永远缓存不成功、反复下载 | `attachments.ts` `cachedFile` | `cachedFile` 只判断文件存在且为普通文件（`.part` 改名保证完整） |
@@ -158,3 +158,4 @@ EML APPEND 前校验缓存存在。
 | 日期 | 内容 |
 | --- | --- |
 | 2026-12-15 | 初版：附件系统全量审计与修复方案（P0 ×6 / P1 ×7 / P2 若干） |
+| 2026-12-16 | 架构整改第 2 期：导出层改为 `createAttachmentExporter(deps)`（下载/取消/路径记录/预取抑制/广播注入）、批量执行器改为 `createAttachmentBatchRunner(deps)`，由 `attachments-runtime.ts` 组装；下载任务表与节流抽到 `sync/download-tracker.ts`，附件查询/下载从 manager 拆到 `sync/attachment-service.ts`；纯文件名/重名工具移到 `attachments-fs.ts` 并补单测 |

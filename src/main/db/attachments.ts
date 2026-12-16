@@ -3,7 +3,7 @@ import { all, get, run } from "./index"
 
 /**
  * 附件管理页的查询层：只读摘要字段（不 JOIN 正文），按启用文件夹与账户汇总。
- * 缓存文件是否存在由 `cached_at` 标记 + 列表时的 fs 校验共同决定（见 sync/manager.ts）。
+ * 缓存文件是否存在由 `cached_at` 标记 + 列表时的 fs 校验共同决定（见 sync/attachment-service.ts）。
  */
 interface AttachmentRow {
   id: string

@@ -11,7 +11,7 @@ npx vitest run src/main/db/search.test.ts  # 只跑一个文件
 npm run typecheck                          # node + web 两侧
 ```
 
-## 2. 覆盖范围（28 个文件 / 194 例）
+## 2. 覆盖范围（33 个文件 / 228 例）
 
 | 文件 | 覆盖 |
 | --- | --- |
@@ -35,11 +35,16 @@ npm run typecheck                          # node + web 两侧
 | `src/main/db/archive.test.ts` | 自动存档：候选筛选（已读 / 非星标 / 年龄 / 范围 / 已归档排除 / **未启用文件夹排除** / limit）、预览待下载附件、规则默认值与钳制、归档搬进本地收件箱、UIDVALIDITY 重置保留归档行、复制邮件生成新行 |
 | `src/main/db/local-folders.test.ts` | MailDesk 本地账户：迁移自带收件箱/已发送、新建文件夹落库排序、同名复用、重命名与重名拒绝、删除连同邮件、默认文件夹不可改名/删除 |
 | `src/main/db/attachments.test.ts` | 附件管理查询：只含启用文件夹、状态筛选、中文/`%` 搜索、分页与缓存标记 |
+| `src/main/attachments-fs.test.ts` | 附件落盘纯辅助：`safeFilename` 保留字符/空名/截断、`uniquePath` 重名追加 `(1)(2)…` 与无扩展名、`fileExists` |
+| `src/main/sync/work-tracker.test.ts` | 在途工作追踪：按组登记/自动移除、drain 等待指定组全部落定（含失败）、不等待其它组、超时返回 false、全组等待与空 tracker |
+| `src/main/sync/download-tracker.test.ts` | 下载任务表：开始/结束状态、进度 200ms 节流、手动与预取共用任务、完成/失败记录与 20 条上限、取消与清除 |
+| `src/main/attachment-batch.test.ts` | 批量任务：去重与上限、下载跳过/成功/失败/异常继续、目录取消不暂停预取、保存 skipped 归类、删除仅处理本地且可删项、取消中断当前项并恢复预取、并发 busy |
+| `src/renderer/src/lib/invalidation.test.ts` | 同步事件 → 界面失效映射：messages 仅新邮件/正文落地才失效对应文件夹、对账有变化才全量失效、folders/archive/recipients 条件失效、其余事件返回 null |
 | `src/renderer/src/lib/grouping.test.ts` | 日期 / 体积分组、边界（当天、跨年）、组内排序 |
 | `src/renderer/src/lib/format.test.ts` | 列表时间、紧凑时间、完整时间、文件大小、头像色与首字母 |
 | `src/renderer/src/lib/attachment-status.test.ts` | 附件展示状态优先级（进行中 / 保存中 / 已保存 / 已缓存 / 失败 / 未下载） |
 | `src/renderer/src/lib/attachment-selection.test.ts` | 附件管理页多选：单选 / Ctrl 增减 / Shift 区间（正反与小列表回落）/ 全选 / 刷新后 prune |
-| `src/main/db/local-folders.test.ts`（补充） | 按账户归档文件夹：`ensureArchiveFolder` 幂等与隔离、重名后缀、固定不可重命名/删除 |
+| `src/main/db/local-folders.test.ts`（补充） | 按账户归档文件夹：`ensureArchiveFolder` 幂等与隔离、重名后缀、不可重命名、允许删除后重建 |
 | `src/renderer/src/lib/live.test.ts` | 系统文件夹顺序、`\Noselect` 容器、`visibleNavList` 过滤、摘要/详情映射、附件类型 |
 | `src/renderer/src/lib/ipc.test.ts` | 从 Electron 包装错误里拆 code、错误码人话映射 |
 | `src/renderer/src/lib/hotkeys.test.ts` | 快捷键归一化（Ctrl/Meta 统一、Shift/Alt/特殊键）与忽略规则（局部已消费、输入法组词、长按只放行 J/K/↑↓、浮层打开） |
@@ -149,4 +154,7 @@ npm run imapkit:ctl -- kill all
 | 2026-12-14 | `archive.test.ts` 补未启用文件夹不进入归档候选，总数 27 个文件 / 179 例。 |
 | 2026-12-14 | `sync-state.test.ts` 补按文件夹清空待推送已读（批量删除收尾），总数 27 个文件 / 180 例。 |
 | 2026-12-14 | `folder-usage.test.ts` 补 `body_bytes`（写正文维护、旧行回填后统计改用实际字节），总数 27 个文件 / 182 例。 |
-| 2026-12-16 | 新增 `attachment-selection.test.ts`（5 例），总数 28 个文件 / 192 例；补 §4.2 Gmail 真实 provider 实测记录（CONDSTORE 增量、文件夹映射、跨文件夹重复行、网络限制）。 |
+| 2026-12-16 | 新增 `attachment-selection.test.ts`（5 例），总数 28 个文件 / 194 例；补 §4.2 Gmail 真实 provider 实测记录（CONDSTORE 增量、文件夹映射、跨文件夹重复行、网络限制）。 |
+| 2026-12-16 | 架构整改第 2 期：新增 `attachments-fs.test.ts`（5 例）、`download-tracker.test.ts`（10 例）、`attachment-batch.test.ts`（9 例），总数 31 个文件 / 218 例。 |
+| 2026-12-16 | 架构整改第 3 期：新增 `invalidation.test.ts`（5 例），总数 32 个文件 / 223 例。 |
+| 2026-12-16 | 架构整改第 4 期：新增 `work-tracker.test.ts`（5 例），总数 33 个文件 / 228 例。 |

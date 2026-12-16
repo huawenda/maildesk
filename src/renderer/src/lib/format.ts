@@ -84,3 +84,28 @@ export function initials(name: string): string {
   const first = trimmed[0]
   return /[a-zA-Z]/.test(first) ? first.toUpperCase() : first
 }
+
+/** 邮件列表大小列：空值不显示，避免出现 0 B 这种噪音；小单位保留一位小数。 */
+export function formatSizeCompact(bytes: number | null | undefined): string {
+  if (!bytes || !Number.isFinite(bytes) || bytes <= 0) return ""
+  if (bytes < 1024) return bytes + " B"
+  const kb = bytes / 1024
+  if (kb < 1024) return (kb < 10 ? kb.toFixed(1).replace(/\.0$/, "") : String(Math.round(kb))) + " KB"
+  const mb = kb / 1024
+  return (mb < 10 ? mb.toFixed(1) : String(Math.round(mb))) + " MB"
+}
+
+/** 归档对话框的「上次运行」时间：YYYY-MM-DD HH:mm。 */
+export function formatDateTime(at: number): string {
+  const date = new Date(at)
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+/** 首次同步用时：秒级以内写秒，超过一分钟写「N 分 M 秒」。 */
+export function formatDuration(ms: number): string {
+  const seconds = Math.max(0, Math.round(ms / 1000))
+  if (seconds < 60) return `${seconds} 秒`
+  const minutes = Math.floor(seconds / 60)
+  const rest = seconds % 60
+  return rest > 0 ? `${minutes} 分 ${rest} 秒` : `${minutes} 分`
+}

@@ -23,14 +23,24 @@
 
 | 文件 | 职责 |
 | --- | --- |
-| `src/main/sync/engine.ts` | 同步引擎：连接、队列、增量、正文、回溯、对账、本地操作（附件下载已拆到下一个文件） |
+| `src/main/sync/engine.ts` | 同步引擎门面：连接、串行队列调度、增量、正文、回溯、对账；消息/归档/清空实现已拆到下面模块 |
+| `src/main/sync/message-ops.ts` | 删除服务器副本、移动/复制（本地↔服务器）、删除（垃圾箱/永久），由引擎注入连接与调度上下文 |
+| `src/main/sync/archive-pass.ts` | 归档轮次执行（规则、sync_pass、进度与事件） |
+| `src/main/sync/empty-pass.ts` | 清空文件夹执行（服务器分批删除、复查、本地分批删行） |
+| `src/main/sync/work-tracker.ts` | 在途工作追踪（queue/archive/empty/backfill 等分组）与带超时的 drain |
 | `src/main/sync/attachment-download.ts` | 附件下载器：缓存优先、流式落盘、去重、取消、预取（`AttachmentDownloader`） |
 | `src/main/sync/bodies.ts` | 正文链：缺正文补齐、分块并发下载、内嵌图嵌入（`BodySync`，进度由 engine 快照读取） |
 | `src/main/sync/body-chunks.ts` | 正文 FETCH 分块（按封数与估算字节预算切块，纯函数） |
 | `src/main/sync/reconcile.ts` | 双向对账：枚举 UID/FLAGS、Message-ID 认领移动、补拉/删除/已读回写、游标与计数 |
 | `src/main/sync/maintenance.ts` | 一次性历史修补：附件标记（BODYSTRUCTURE 重算）、收件人姓名（重读 To/Cc 原始头） |
 | `src/main/sync/folder-refresh.ts` | 文件夹清单 / 收件箱 STATUS 刷新（含服务器删除文件夹的本地清理） |
-| `src/main/sync/manager.ts` | 引擎注册表、事件广播、按账户路由、下载管理器、状态聚合 |
+| `src/main/sync/manager.ts` | 兼容门面 + 组合根：注入窗口广播与下载任务表，re-export 下列模块的导出 |
+| `src/main/sync/events.ts` | 同步事件订阅与分发（窗口广播由组合根注入） |
+| `src/main/sync/engine-registry.ts` | 引擎注册表、启停/重连、首次同步暂停恢复、预取开关、同步状态聚合 |
+| `src/main/sync/attachment-service.ts` | 附件下载/任务查询/取消/分页查询与缓存标记对账 |
+| `src/main/sync/operations.ts` | 消息与文件夹操作编排、跨账户移动/复制/删除、归档规则、正文懒加载 |
+| `src/main/sync/download-tracker.ts` | 下载任务表与进度节流广播（纯类，可单测） |
+| `src/main/sync/broadcast.ts` | 主进程 → 渲染层广播的薄适配层（只在这里碰 Electron 窗口与通道名） |
 | `src/main/sync/parse.ts` | BODYSTRUCTURE 解析、正文/内嵌图/附件收集、MIME 解码与尺寸折算 |
 | `src/main/sync/connection.ts` | `buildImapOptions`：测试连接与真实同步共用的连接参数 |
 | `src/main/net/probe.ts` | 「测试连接」= verifyOnly 真实登录，不选箱、不拉信 |
@@ -540,8 +550,8 @@ facts（持久化） + server（本次 SELECT） + caps（连接能力）
 - 附件缓存 LRU（`pruneAttachmentCache`）通过 `protectedMessageIds` 排除归档邮件与本地文件夹（`folder.local = 1`）的附件：它们是唯一副本；查询失败时整轮放弃。
 - 每轮结束写回 `lastRunAt` / `lastResult` 并发 `archive` 事件（界面据此重拉列表徽标与角标）。
 - 归档进度（2026-12-14）：`runArchive` 每封开始前与整轮结束通过 `onProgress` 回调上报
-  `{ done, total, archived, skipped, failed, subject }`；引擎 hooks 转发到 `sync/manager.ts` 的
-  `broadcastArchiveProgress()`，经 `archive:progress` 只发给窗口（不进同步事件时间线）。
+  `{ done, total, archived, skipped, failed, subject }`；引擎 hooks 经 `sync/broadcast.ts` 的
+  `broadcast("archiveProgress", …)`，经 `archive:progress` 只发给窗口（不进同步事件时间线）。
   归档在账户同步队列里串行执行，但每封之间都有 await（正文、附件、IMAP 删除），主进程事件循环
   不会被占住；队列被占用期间该账户的新信同步与对账会等待，界面不受影响。
 - 候选查询多取一列 `subject`，仅用于进度文案。
@@ -549,19 +559,19 @@ facts（持久化） + server（本次 SELECT） + caps（连接能力）
 - MailDesk 本地账户（迁移 v13；v26 删除固定收件箱 / 已发送）：`account.kind='local'` 的隐藏账户 `maildesk-local` 持有 `folder.local=1` 的
   账户归档文件夹 / 已删除 / 自建文件夹；`listAccounts` 只返回 `kind='imap'`，同步引擎永远拿不到它，
   `refreshFolders` 的「服务器已删文件夹」清理也按账户隔离，不会误删本地文件夹。
-- **跨账户移动**（2026-12-02）：`manager.moveMessages` 按「来源是否本地 / 目标是否本地」拆四路——
+- **跨账户移动**（2026-12-02）：`operations.moveMessages`（`manager.moveMessages` 兼容导出）按「来源是否本地 / 目标是否本地」拆四路——
   本地→本地直接 `moveMessageRow`（合成负数 UID）；服务端→本地走 `engine.moveToLocalFolder`（正文 + 全部附件
   先落本地 → 删服务器副本 → 写 `archived_at`，失败整封跳过）；本地→服务端走 `engine.moveToServerFolder`
   （`sync/eml.ts` 用缓存重建 MIME → `APPEND`，成功用返回 UID 改行并清 `archived_at`，无 UID 则交给对账）；
   服务端→服务端沿用原 MOVE。本地账户没有引擎：非永久删除先把本地行移进本地「已删除」（`local-trash`，可复原），
   永久删除、或本来就在「已删除」里的邮件才删库 + 清附件缓存。
-- **复制**（2026-12-02）：`messages:copy` 走 `manager.copyMessages`，同四路——本地→本地复制行 + 复制附件缓存；
+- **复制**（2026-12-02）：`messages:copy` 走 `operations.copyMessages`（`manager.copyMessages` 兼容导出），同四路——本地→本地复制行 + 复制附件缓存；
   服务端→本地先缓存正文/附件再 `duplicateMessage`；本地→服务端 APPEND 后用返回 UID 在本地建镜像；
   服务端→服务端 IMAP `COPY`，按 COPYUID 建本地镜像（没有 COPYUID 就交给对账）。源邮件与服务器副本都不动。
 
 ## 12.2 批量清空文件夹
 
-- `folders:empty` → `manager.emptyFolder` → `engine.emptyFolder()`，在账户串行队列里执行；`folders:trash-all` 仍是可恢复的“移到已删除”，两者语义不同。
+- `folders:empty` → `operations.emptyFolder` → `engine.emptyFolder()`，在账户串行队列里执行；`folders:trash-all` 仍是可恢复的“移到已删除”，两者语义不同。
 - 服务器删除按 **500 UID 一批**：先 `fetch 1:*` 拿本次要处理的 UID，逐批 `messageDelete` → 复查该批剩余 → 补删 → 再复查。每批结束推一次 `folders:empty-progress`（`phase=server`）。没有 UIDPLUS 时普通 EXPUNGE 会清掉本箱所有 `\Deleted`，这是“整箱清空”本身要的结果。
 - 本地删行每 **800 行**一批（每条触发 FTS 触发器），批间 `setImmediate` 让出事件循环，并推 `phase=local` 进度。只有服务器确认消失的 UID 才删本地行；服务器复核失败时不删本地，避免守卫事后把本地锁死。
 - 清空成功后清 `pending_flag` 与 UIDVALIDITY carry，游标推到 `uidNext - 1`；部分成功只清对应 UID 的待推送记录，返回 `failed` 并在日志写明剩余。
@@ -621,7 +631,7 @@ facts（持久化） + server（本次 SELECT） + caps（连接能力）
   `firstSync` 只在首次同步未 ready 时有值（来自 `first_sync` 的内存缓存），完成后为 null；
   `folder` 只在 `selecting`/`fetching`/`error` 时表示当前文件夹，`idling` 与 `disconnected` 时清空
   （避免出现「已同步（某个文件夹）」这种误导性状态）；
-  多账户时 `manager.syncStatus()` 按 `error > fetching > selecting > connecting > idling > disconnected`
+  多账户时 `engine-registry.syncStatus()`（manager 兼容导出）按 `error > fetching > selecting > connecting > idling > disconnected`
   取一个代表值；**界面按账户投影时必须传 `sync:status` 的 `accountId` 参数**，这时只返回该账户的
   状态（引擎不存在时返回 `disconnected`），避免第二个账户的进度覆盖当前账户（2026-12-14）。
 
@@ -841,3 +851,5 @@ FTS5 的触发器挂在 `message` 的 INSERT/DELETE/UPDATE 上；删文件夹必
 | 2026-12-16 | 自动存档按账户区分归档文件夹（迁移 v25）：`folder.archive_account_id` + `ensureArchiveFolder(account)`，归档目标从共享 `local-inbox` 改为账户专属文件夹；旧共享归档在来源账户唯一时迁入；账户删除保留文件夹并解除绑定 |
 | 2026-12-16 | 迁移 v26：删除本地固定 `local-inbox` / `local-sent`（残留邮件落通用 `local-archive`）；侧栏按当前账户过滤归档文件夹；新增 `folders:ensure-archive` 供本地已删除复原 |
 | 2026-12-16 | 账户归档文件夹允许删除（界面二次确认，主进程只拒绝重命名）；删除后下次归档 / 复原重建空文件夹 |
+| 2026-12-16 | 架构整改第 4 期：`WorkTracker` 追踪 queue/backfill/archive/empty 分组，`stopAndDrain` 改等全部登记工作并追加等待附件下载 `whenIdle()`；退出链路改为 `before-quit` 阻止退出 → `stopSyncAndDrain(5s)` → `closeDb()` → `app.quit()`；消息写操作拆到 `sync/message-ops.ts`，归档轮次拆到 `sync/archive-pass.ts`，清空轮次拆到 `sync/empty-pass.ts`（`engine.ts` 3135 → 2478 行，语义不变）。连接主机与 `syncFolderOnce` 轮次仍未拆 |
+| 2026-12-16 | 架构整改第 2 期：`sync/manager.ts` 拆为 `events.ts`（事件订阅，广播由组合根注入）、`engine-registry.ts`（引擎生命周期/预取开关/状态）、`attachment-service.ts`（下载与附件查询）、`operations.ts`（消息/文件夹操作与归档规则）、`download-tracker.ts`（纯任务表+节流）、`broadcast.ts`（窗口广播适配）；`manager.ts` 保留兼容导出与组合接线。附件导出层改为 `createAttachmentExporter(deps)` 注入下载/取消/抑制/广播，批量执行器改为 `createAttachmentBatchRunner(deps)`，依赖由 `attachments-runtime.ts` 组装，不再反向依赖 manager |

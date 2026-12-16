@@ -9,7 +9,7 @@ import { isDev } from "./env"
 import { initLogging } from "./log"
 import { runCapture } from "./dev/capture"
 import { runSelfTest } from "./dev/selftest"
-import { startSync, stopSync } from "./sync/manager"
+import { startSync, stopSyncAndDrain } from "./sync/manager"
 import { startEventLoopMetrics } from "./metrics/event-loop"
 import { createTray, destroyTray, testNotify } from "./tray"
 
@@ -23,8 +23,23 @@ if (isDev) process.env.ELECTRON_DISABLE_SECURITY_WARNINGS = "true"
 
 // 「关闭到托盘」时窗口只是 hide，真正退出（托盘菜单 / app.quit）要先放行 close
 let quitting = false
-app.on("before-quit", () => {
+let quitDraining = false
+// 退出前先停同步并等队列 / 归档 / 清空 / 回溯 / 附件下载收尾，再关库；
+// 否则在途异步写入会落在已关闭的 SQLite 上（只留下外键 / db-not-initialized 日志）。
+app.on("before-quit", (event) => {
+  if (quitDraining) {
+    quitting = true
+    return
+  }
+  event.preventDefault()
   quitting = true
+  quitDraining = true
+  void stopSyncAndDrain(5_000)
+    .catch((error) => console.error("[main] stop sync before quit failed", error))
+    .finally(() => {
+      closeDb()
+      app.quit()
+    })
 })
 
 // 免安装绿色版：electron-builder 的 portable 目标会注入 PORTABLE_EXECUTABLE_DIR，
@@ -310,6 +325,5 @@ app.on("window-all-closed", () => {
 
 app.on("will-quit", () => {
   destroyTray()
-  stopSync()
   closeDb()
 })

@@ -182,6 +182,13 @@ export class AttachmentDownloader {
   }
 
   /** 引擎停止 / 删除账户时终止全部任务，避免下载管理器里留下永远「下载中」的行。 */
+  /** 等当前在途下载任务全部结束（停机 / 删账户时用）；只等快照，不等新任务。 */
+  async whenIdle(): Promise<void> {
+    const jobs = [...this.jobs.values()].map((job) => job.promise)
+    if (jobs.length === 0) return
+    await Promise.allSettled(jobs)
+  }
+
   cancelAll(): void {
     for (const attachmentId of [...this.jobs.keys()]) this.cancel(attachmentId)
   }

@@ -11,6 +11,7 @@ import {
   setAttachmentCached
 } from "./db/attachments"
 import { logger } from "./log"
+import { safeFilename } from "./attachments-fs"
 import { protectedMessageIds } from "./db/messages"
 
 /**
@@ -31,12 +32,6 @@ export interface CachedAttachment {
 }
 
 const cacheRoot = (): string => join(app.getPath("userData"), "attachments")
-
-/** 文件名里不能出现路径分隔符与 Windows 保留字符，否则写盘会失败。 */
-export function safeFilename(name: string): string {
-  const cleaned = name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").trim()
-  return cleaned.length > 0 ? cleaned.slice(0, 180) : "附件"
-}
 
 export function attachmentCachePath(messageId: string, attachmentId: string, filename: string): string {
   return join(cacheRoot(), messageId, attachmentId, safeFilename(filename))

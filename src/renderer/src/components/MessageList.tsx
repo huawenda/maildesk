@@ -15,7 +15,7 @@ import {
   Archive,
   X
 } from "@phosphor-icons/react"
-import { avatarColor, formatCompactTime, formatListTime, initials } from "@/lib/format"
+import { avatarColor, formatCompactTime, formatListTime, formatSizeCompact, initials } from "@/lib/format"
 import type { Message } from "@/lib/message"
 import { groupByDay, groupBySize, type ListRow } from "@/lib/grouping"
 import { MessageContextMenu } from "@/components/MessageContextMenu"
@@ -125,16 +125,6 @@ function readCompactCols(): CompactCols {
   } catch {
     return DEFAULT_COLS
   }
-}
-
-/** 邮件大小列：空值不显示，避免出现 0 B 这种噪音 */
-function formatSize(bytes: number | null | undefined): string {
-  if (!bytes || !Number.isFinite(bytes) || bytes <= 0) return ""
-  if (bytes < 1024) return bytes + " B"
-  const kb = bytes / 1024
-  if (kb < 1024) return (kb < 10 ? kb.toFixed(1).replace(/\.0$/, "") : String(Math.round(kb))) + " KB"
-  const mb = kb / 1024
-  return (mb < 10 ? mb.toFixed(1) : String(Math.round(mb))) + " MB"
 }
 
 interface MessageListProps {
@@ -1393,7 +1383,7 @@ const MessageRow = memo(function MessageRow({
           className={cn("shrink-0 overflow-hidden whitespace-nowrap pr-2 text-right text-mac-callout tabular-nums", subjectText)}
           style={{ width: cols.size }}
         >
-          {formatSize(message.size)}
+          {formatSizeCompact(message.size)}
         </span>
         {folderName === undefined ? null : (
           <span

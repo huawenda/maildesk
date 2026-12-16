@@ -19,7 +19,7 @@ export interface LifecycleOptions {
   reconcile(reason: string): void | Promise<void>
   dropDeadConnection(): void
   maybeArchiveOnTimer(): void
-  bootstrap(): void
+  bootstrap(): void | Promise<void>
   pollFolders(): Promise<void>
 }
 

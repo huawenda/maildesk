@@ -99,6 +99,19 @@ npm run imapkit:ctl -- reset-uid INBOX
 npm run imapkit:ctl -- kill all
 ```
 
+无界面跑一遍完整同步链路（临时数据目录，不碰真实库；`selftest.ts` 支持 `MAILDESK_TEST_SECURITY` / `MAILDESK_TEST_USERNAME` 覆盖，默认仍为 TLS）：
+
+```bash
+npm run build
+MAILDESK_SELFTEST=1 MAILDESK_DATA_DIR=<临时目录>/data \
+MAILDESK_SEED_EMAIL=testuser@imapkit.local MAILDESK_TEST_HOST=127.0.0.1 \
+MAILDESK_TEST_PORT=1143 MAILDESK_TEST_SECURITY=none MAILDESK_TEST_USERNAME=testuser \
+MAILDESK_TEST_PASSWORD=testpass MAILDESK_SYNC_EMAIL=testuser@imapkit.local \
+./node_modules/electron/dist/electron.exe . --user-data-dir=<临时目录>/userdata
+```
+
+首次保存后首轮会停在 `first_sync` 的 `backfill` 阶段（状态落库，进程退出后不续跑）；要看增量同步需等后台回溯把 `first_sync` 标成 `ready`（或临时清掉该行）再跑一次。
+
 在 MailDesk 里添加账户：宿主 `127.0.0.1`、端口 `1143`、加密「不加密」、用户名 `testuser`、密码 `testpass`。默认插件 `ENABLE,CONDSTORE,QRESYNC,IDLE,MOVE`（**不含 UIDPLUS**，用来走 `pending_move`）；要验证 COPYUID 路径用 `IMAPKIT_PLUGINS=ENABLE,CONDSTORE,QRESYNC,IDLE,MOVE,UIDPLUS npm run imapkit`。数据只在内存里，重启即清空。
 
 建议手测顺序：① 收件箱出现种子邮件、面板显示 `QRESYNC`；② `ctl add/flag/expunge` 后列表与已读数跟着变；③ `reset-uid` 后看面板「UID 重建」，已读与附件缓存不丢；④ 在界面移动一封邮件，账户行出现「待认领移动」，对账后归零；⑤ `kill all` 后自动重连并补齐。
@@ -160,3 +173,4 @@ npm run imapkit:ctl -- kill all
 | 2026-12-16 | 架构整改第 3 期：新增 `invalidation.test.ts`（5 例），总数 32 个文件 / 223 例。 |
 | 2026-12-16 | 架构整改第 4 期：新增 `work-tracker.test.ts`（5 例），总数 33 个文件 / 228 例。 |
 | 2026-12-16 | 架构整改第 5 期：新增 `statement-cache.test.ts`（2 例），总数 34 个文件 / 230 例。 |
+| 2026-12-16 | 补充 imapkit 无界面 selftest 用法与 `MAILDESK_TEST_SECURITY` / `MAILDESK_TEST_USERNAME` 覆盖说明。 |

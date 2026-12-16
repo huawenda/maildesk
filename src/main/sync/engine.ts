@@ -182,14 +182,10 @@ export class SyncEngine {
           await task()
         }).catch(() => undefined)
       },
-      reconcile: (reason) => {
-        void this.schedule(() => this.reconcileAccount(reason)).catch(() => undefined)
-      },
+      reconcile: (reason) => this.reconcileAccount(reason),
       dropDeadConnection: () => this.dropDeadConnection(),
       maybeArchiveOnTimer: () => this.maybeArchiveOnTimer(),
-      bootstrap: () => {
-        void this.schedule(() => this.bootstrap()).catch(() => undefined)
-      },
+      bootstrap: () => this.bootstrap(),
       pollFolders: () => this.pollFolders()
     })
     this.connection = new ConnectionHost({

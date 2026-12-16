@@ -222,6 +222,7 @@ export function useMailActions(ctx: MailActionsContext) {
   const restoreMessage = useCallback(
     (id: string) => {
       // MailDesk 本地「已删除」里的邮件复原到当前账户的归档文件夹（按需创建），其余一律回服务器收件箱
+      const ids = selectedIds.length > 1 && selectedIds.includes(id) ? selectedIds : [id]
       const localTrashId = localFolders.find((folder) => folder.role === "trash")?.id
       if (folderId === localTrashId) {
         if (!activeAccountId) {
@@ -236,7 +237,7 @@ export function useMailActions(ctx: MailActionsContext) {
               return
             }
             refreshFolders()
-            void moveIds([id], folder.id)
+            void moveIds(ids, folder.id)
           })
           .catch((error) => showNotice("复原失败 · " + describeIpcError(error)))
         return
@@ -245,9 +246,9 @@ export function useMailActions(ctx: MailActionsContext) {
         showNotice("复原失败 · 找不到收件箱")
         return
       }
-      void moveIds([id], inboxFolderId)
+      void moveIds(ids, inboxFolderId)
     },
-    [activeAccountId, dataSource, folderId, localFolders, inboxFolderId, moveIds, refreshFolders, showNotice]
+    [activeAccountId, dataSource, folderId, localFolders, inboxFolderId, moveIds, refreshFolders, selectedIds, showNotice]
   )
 
   const deleteIds = useCallback(

@@ -5,7 +5,7 @@
 import type { ImapFlow, MessageStructureObject } from "imapflow"
 import type { Account, Folder, SyncEvent, SyncMode, SyncState } from "@shared/types"
 import { logger } from "../log"
-import { getFolder, updateFolderCounts, updateFolderCursor } from "../db/folders"
+import { getFolder, resetBackfillUid, updateFolderCounts, updateFolderCursor } from "../db/folders"
 import {
   countFolder,
   resetFolderAfterUidValidity,
@@ -156,6 +156,7 @@ export async function syncFolderOnce(
       // 不删附件缓存文件，正文/已读/星标/附件元数据按 Message-ID 认领回来
       logger.info("[sync] UIDVALIDITY changed", folder.path, facts.uidValidity, "->", uidValidity, "carry 重建")
       resetFolderAfterUidValidity(folder.id)
+      resetBackfillUid(folder.id)
       resetFolderSyncFacts(folder.id)
       ctx.forgetReconcileSnapshot(folder.id)
       uidValidityReset = true

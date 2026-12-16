@@ -7,6 +7,7 @@ import { openPassword } from "../security/credentials"
 import { all, get } from "../db"
 import { probeImap } from "../net/probe"
 import { buildImapOptions } from "../sync/connection"
+import type { Security } from "@shared/types"
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
@@ -432,6 +433,9 @@ export async function runSelfTest(): Promise<void> {
     await removeAccount(created.id)
     report.afterRemove = listAccounts().length
 
+    // imapkit 等本地明文测试服务器可用 MAILDESK_TEST_SECURITY=none / MAILDESK_TEST_USERNAME 覆盖
+    const testSecurity = (process.env.MAILDESK_TEST_SECURITY ?? "tls") as Security
+    const testUsername = process.env.MAILDESK_TEST_USERNAME
     // 可选：用真实邮箱验证 IMAP 登录（凭据只从环境变量读，不落库、不进日志）
     const liveEmail = process.env.MAILDESK_TEST_EMAIL
     if (liveEmail) {
@@ -440,8 +444,8 @@ export async function runSelfTest(): Promise<void> {
         displayName: "live",
         imapHost: process.env.MAILDESK_TEST_HOST ?? "imap.qq.com",
         imapPort: Number(process.env.MAILDESK_TEST_PORT ?? 993),
-        security: "tls",
-        username: liveEmail,
+        security: testSecurity,
+        username: testUsername ?? liveEmail,
         password: process.env.MAILDESK_TEST_PASSWORD ?? ""
       })
     }
@@ -457,8 +461,8 @@ export async function runSelfTest(): Promise<void> {
           displayName: process.env.MAILDESK_SEED_NAME ?? "QQ 邮箱",
           imapHost: process.env.MAILDESK_TEST_HOST ?? "imap.qq.com",
           imapPort: Number(process.env.MAILDESK_TEST_PORT ?? 993),
-          security: "tls",
-          username: seedEmail,
+          security: testSecurity,
+          username: testUsername ?? seedEmail,
           password: process.env.MAILDESK_TEST_PASSWORD ?? ""
         }))
       report.seeded = { id: seeded.id, email: seeded.email, created: !existing }

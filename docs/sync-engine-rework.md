@@ -871,7 +871,7 @@ else: 删除 missing
 | --- | --- | --- |
 | QQ | 幽灵 UID；MOVE 无 UIDPLUS；多 UID EXPUNGE 漏删；IDLE 不推送；ENVELOPE 只有地址本地部分 | 轮询兜底；对账认领；逐封补删；取原始 To/Cc |
 | 163 | 授权码；频率限制 | 认证错误文案；退避 |
-| Gmail | X-GM-EXT-1；All Mail/Trash 语义 | 只同步启用文件夹；不重复计数 |
+| Gmail | X-GM-EXT-1；All Mail/Trash 语义；实测只走 CONDSTORE、未见 QRESYNC（2026-12-16）；同一封邮件在 INBOX / 所有邮件 / 重要 各占一行 | 只同步启用文件夹；跨文件夹重复行是文件夹模型的预期，非去重错误；详见 `docs/testing.md` §4.2 |
 | Outlook/365 | 限流、ID 要求、层级文件夹 | 退避；连接参数带 ID（后续） |
 | iCloud | 广告 QRESYNC 但 ENABLE 无 ENABLED 行 | imapflow 已处理；仍保留降级 |
 | Dovecot | 完整 QRESYNC/CONDSTORE | 主力测试环境 |

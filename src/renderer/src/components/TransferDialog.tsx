@@ -74,8 +74,9 @@ export function TransferDialog({
     if (!ok) setNote("操作失败，请稍后重试")
   }
 
-  const folderRow = (id: string, label: string, depth: number, icon: "folder" | "inbox" | "sent") => {
-    const Icon = icon === "inbox" ? Tray : icon === "sent" ? PaperPlaneTilt : Folder
+  const folderRow = (id: string, label: string, depth: number, icon: "folder" | "inbox" | "sent" | "archive") => {
+    const Icon =
+      icon === "inbox" ? Tray : icon === "sent" ? PaperPlaneTilt : icon === "archive" ? Archive : Folder
     const active = selected === id
     const blocked = disabled(id)
     return (
@@ -162,12 +163,7 @@ export function TransferDialog({
             </div>
           ) : null}
           {localFolders.map((folder) =>
-            folderRow(
-              folder.id,
-              folder.name,
-              0,
-              folder.id === "local-inbox" ? "inbox" : folder.id === "local-sent" ? "sent" : "folder"
-            )
+            folderRow(folder.id, folder.name, 0, folder.archiveAccountId ? "archive" : "folder")
           )}
         </ScrollArea>
 

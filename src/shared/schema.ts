@@ -99,3 +99,7 @@ export const attachmentListQuerySchema = z.object({
 export const attachmentLocateSchema = attachmentRefSchema.extend({
   action: z.enum(["reveal", "copy"])
 })
+
+export const attachmentBatchSchema = z.object({
+  items: z.array(attachmentRefSchema).min(1).max(1000)
+})

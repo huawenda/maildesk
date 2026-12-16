@@ -56,7 +56,7 @@ async function exists(path: string): Promise<boolean> {
  * 打开 / 预览 / 另存时优先用用户另存路径（local_path），其次缓存。
  * 只认缓存会在「缓存被清、只剩另存文件」时重新从服务器拉一遍（慢速邮箱代价很大）。
  */
-async function existingLocalFile(
+export async function existingLocalFile(
   messageId: string,
   attachmentId: string,
   meta: Attachment
@@ -150,6 +150,69 @@ export async function locateAttachment(
     return { ok: true, path }
   }
   return { ok: false }
+}
+
+/** 附件的本地副本是否由服务器侧可重新下载（不是本地账户 / 已归档的唯一副本）。 */
+export function isAttachmentRemovable(messageId: string): boolean {
+  try {
+    const locator = getMessageLocator(messageId)
+    return !getFolder(locator.folderId)?.local && !isMessageArchived(messageId)
+  } catch {
+    return false
+  }
+}
+
+/** 本地已有附件文件（另存路径优先，其次缓存）；没有返回 null。批量任务用来判断跳过/已保存。 */
+export async function localAttachmentFile(
+  messageId: string,
+  attachmentId: string
+): Promise<{ path: string; mime: string | null; filename: string } | null> {
+  const meta = getAttachment(attachmentId)
+  if (!meta) return null
+  try {
+    getMessageLocator(messageId)
+  } catch {
+    return null
+  }
+  return existingLocalFile(messageId, attachmentId, meta)
+}
+
+/** 批量保存：弹一次目录选择框（取消返回 null）。 */
+export async function chooseBatchSaveDirectory(win: BrowserWindow | null): Promise<string | null> {
+  const options = {
+    title: "选择保存附件的文件夹",
+    properties: ["openDirectory" as const, "createDirectory" as const]
+  }
+  const picked = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
+  if (picked.canceled || picked.filePaths.length === 0) return null
+  return picked.filePaths[0]
+}
+
+/** 批量保存的单项：本地没有就按需下载到缓存，再复制到用户选的目录并记录 local_path。 */
+export async function copyAttachmentIntoDirectory(
+  messageId: string,
+  attachmentId: string,
+  dir: string,
+  isCanceled?: () => boolean
+): Promise<{ ok: boolean; path?: string; skipped?: boolean }> {
+  const meta = getAttachment(attachmentId)
+  if (!meta) return { ok: false }
+  try {
+    getMessageLocator(messageId)
+  } catch {
+    return { ok: false }
+  }
+  const local = await existingLocalFile(messageId, attachmentId, meta)
+  if (isCanceled?.()) return { ok: false }
+  // 本地账户 / 归档邮件的唯一副本丢了就没有来源可下载：记为跳过，不算网络失败
+  if (!local && !isAttachmentRemovable(messageId)) return { ok: false, skipped: true }
+  const file = local ?? (await downloadAttachment(messageId, attachmentId))
+  if (!file || isCanceled?.()) return { ok: false }
+  const target = await uniquePath(dir, safeFilename(meta.filename ?? "附件"))
+  await copyFile(file.path, target)
+  setAttachmentPath(attachmentId, target)
+  recordDownloadPath(attachmentId, target)
+  return { ok: true, path: target }
 }
 
 /** 附件管理页：删除本地副本（缓存目录），并把状态清回「未下载」；用户另存的文件保留。 */

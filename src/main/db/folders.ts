@@ -18,6 +18,7 @@ interface FolderRow {
   backfill_uid: number | null
   enabled: number
   local: number
+  archive_account_id: string | null
 }
 
 const toFolder = (row: FolderRow): Folder => ({
@@ -35,7 +36,8 @@ const toFolder = (row: FolderRow): Folder => ({
   sortOrder: row.sort_order,
   backfillUid: row.backfill_uid,
   enabled: row.enabled !== 0,
-  local: row.local === 1
+  local: row.local === 1,
+  archiveAccountId: row.archive_account_id ?? null
 })
 
 const ROLE_ORDER: Record<string, number> = { inbox: 0, archive: 1, sent: 2, drafts: 3, junk: 4, trash: 5 }
@@ -47,20 +49,70 @@ export function listFolders(accountId?: string): Folder[] {
   return rows.map(toFolder)
 }
 
-/** MailDesk 本地账户里用户可见的文件夹（收件箱 / 已发送 / 已删除 / 自建）。
- *  「已删除」固定排最后，新建的自建文件夹排在它前面。 */
+/** MailDesk 本地账户里用户可见的文件夹（账户归档文件夹 / 自建 / 已删除）。
+ *  账户归档文件夹排最前（侧栏再按当前账户过滤）；「已删除」固定排最后。 */
 export function listLocalFolders(): Folder[] {
   return all<FolderRow>(
-    "SELECT * FROM folder WHERE local = 1 ORDER BY CASE WHEN role = 'trash' THEN 1 ELSE 0 END, sort_order ASC, name ASC"
+    "SELECT * FROM folder WHERE local = 1 ORDER BY CASE WHEN archive_account_id IS NOT NULL THEN 0 ELSE 1 END, CASE WHEN role = 'trash' THEN 1 ELSE 0 END, sort_order ASC, name ASC"
   ).map(toFolder)
 }
 
 export const LOCAL_ACCOUNT_ID = "maildesk-local"
-/** 迁移 v13 建的固定本地文件夹：归档默认搬进这里 */
-export const LOCAL_INBOX_ID = "local-inbox"
-export const LOCAL_SENT_ID = "local-sent"
 /** 迁移 v14 建的本地回收站：清空本地文件夹时邮件移到这里 */
 export const LOCAL_TRASH_ID = "local-trash"
+
+/** 账户归档文件夹的显示名：优先账户邮箱；与本机已有本地文件夹重名时追加「· 归档」 */
+function archiveFolderLabel(email: string, excludeId?: string): string {
+  const trimmed = email.trim() || "账户归档"
+  const base = trimmed.slice(0, 60)
+  const taken = new Set(
+    all<{ name: string }>("SELECT name FROM folder WHERE local = 1 AND id <> ?", excludeId ?? "").map(
+      (row) => row.name
+    )
+  )
+  if (!taken.has(base)) return base
+  const fallbackBase = base.slice(0, 52) + " · 归档"
+  let candidate = fallbackBase
+  let index = 2
+  while (taken.has(candidate)) candidate = fallbackBase + " " + index++
+  return candidate.slice(0, 60)
+}
+
+/**
+ * 确保某个 IMAP 账户有专属的本地归档文件夹（自动存档落点，按账户区分）。
+ * 映射存 folder.archive_account_id，不依赖显示名；文件夹固定（不可重命名/删除）。
+ */
+export function ensureArchiveFolder(account: { id: string; email: string }): Folder {
+  const existing = get<FolderRow>(
+    "SELECT * FROM folder WHERE local = 1 AND archive_account_id = ?",
+    account.id
+  )
+  if (existing) return toFolder(existing)
+  const id = randomUUID()
+  run(
+    `INSERT INTO folder (id, account_id, path, name, delimiter, role, uid_validity, uid_next,
+       last_synced_uid, total_count, unread_count, sort_order, backfill_uid, enabled, local, archive_account_id)
+     VALUES (?, ?, ?, ?, '/', NULL, NULL, NULL, 0, 0, 0,
+       (SELECT COALESCE(MAX(sort_order), 1) + 1 FROM folder WHERE local = 1), NULL, 1, 1, ?)`,
+    id,
+    LOCAL_ACCOUNT_ID,
+    `/Archive/${account.id}`,
+    archiveFolderLabel(account.email),
+    account.id
+  )
+  return toFolder(get<FolderRow>("SELECT * FROM folder WHERE id = ?", id) as FolderRow)
+}
+
+/** 账户邮箱改了：同步账户归档文件夹的显示名（只改名，不碰归档数据） */
+export function syncArchiveFolderLabel(account: { id: string; email: string }): void {
+  const folder = get<FolderRow>(
+    "SELECT * FROM folder WHERE local = 1 AND archive_account_id = ?",
+    account.id
+  )
+  if (!folder) return
+  const label = archiveFolderLabel(account.email, folder.id)
+  if (label !== folder.name) run("UPDATE folder SET name = ? WHERE id = ?", label, folder.id)
+}
 
 /** 新建本地文件夹；同名（本地范围内）直接复用，避免侧栏出现两个「参考资料」 */
 export function createLocalFolder(name: string): Folder {
@@ -92,9 +144,10 @@ export function renameLocalFolder(id: string, name: string): Folder {
   if (!label) throw new Error("文件夹名不能为空")
   const folder = get<FolderRow>("SELECT * FROM folder WHERE id = ? AND local = 1", id)
   if (!folder) throw new Error("只能重命名本地文件夹")
-  if (id === LOCAL_INBOX_ID || id === LOCAL_SENT_ID || id === LOCAL_TRASH_ID) {
+  if (id === LOCAL_TRASH_ID) {
     throw new Error("固定文件夹不能重命名")
   }
+  if (folder.archive_account_id) throw new Error("账户归档文件夹不能重命名")
   const clash = get<FolderRow>("SELECT * FROM folder WHERE local = 1 AND name = ? AND id <> ?", label, id)
   if (clash) throw new Error("已存在同名文件夹")
   const path = `/Local/${label}`
@@ -108,7 +161,7 @@ export function renameLocalFolder(id: string, name: string): Folder {
 export function deleteLocalFolder(id: string): { deleted: number } {
   const folder = get<FolderRow>("SELECT * FROM folder WHERE id = ? AND local = 1", id)
   if (!folder) throw new Error("只能删除本地文件夹")
-  if (folder.id === LOCAL_INBOX_ID || folder.id === LOCAL_SENT_ID || folder.id === LOCAL_TRASH_ID) {
+  if (folder.id === LOCAL_TRASH_ID) {
     throw new Error("固定文件夹不能删除")
   }
   const row = get<{ c: number }>("SELECT COUNT(*) AS c FROM message WHERE folder_id = ?", id)

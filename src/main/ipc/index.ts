@@ -8,6 +8,7 @@ import {
   accountPatchSchema,
   archivePreviewSchema,
   archiveRuleInputSchema,
+  attachmentBatchSchema,
   attachmentListQuerySchema,
   attachmentLocateSchema,
   attachmentRefSchema,
@@ -18,8 +19,14 @@ import {
   settingsPatchSchema
 } from "@shared/schema"
 import type { Account, TestResult } from "@shared/types"
-import { listAccounts, createAccount, updateAccount, removeAccount } from "../db/accounts"
+import { listAccounts, getAccount, createAccount, updateAccount, removeAccount } from "../db/accounts"
 import { dropMessageCaches } from "../attachments"
+import {
+  batchDownloadAttachments,
+  batchRemoveAttachments,
+  batchSaveAttachments,
+  cancelAttachmentBatch
+} from "../attachment-batch"
 import {
   saveAttachmentTo,
   previewAttachment,
@@ -33,6 +40,7 @@ import {
   listFolders,
   createLocalFolder,
   deleteLocalFolder,
+  ensureArchiveFolder,
   listLocalFolders,
   renameLocalFolder,
   reorderCustomFolders,
@@ -267,6 +275,10 @@ export function registerIpc(): void {
   // 邮箱管理：按文件夹统计邮件数 / 正文体积（只读，纯本地 SQL）
   ipcMain.handle(CH.foldersUsage, (_event, raw: unknown) => folderUsage(parse(idSchema, raw)))
   ipcMain.handle(CH.foldersLocal, () => listLocalFolders())
+  ipcMain.handle(CH.foldersEnsureArchive, (_event, raw: unknown) => {
+    const account = getAccount(parse(idSchema, raw))
+    return account ? ensureArchiveFolder(account) : null
+  })
   ipcMain.handle(CH.foldersCreateLocal, (_event, raw: unknown) =>
     createLocalFolder(parse(localFolderNameSchema, raw))
   )
@@ -400,6 +412,21 @@ export function registerIpc(): void {
     const { messageId, attachmentId } = parse(attachmentRefSchema, raw)
     return deleteAttachment(messageId, attachmentId)
   })
+  ipcMain.handle(CH.attachmentsBatchDownload, (_event, raw: unknown) => {
+    const { items } = parse(attachmentBatchSchema, raw)
+    return batchDownloadAttachments(items)
+  })
+  ipcMain.handle(CH.attachmentsBatchSave, (event, raw: unknown) => {
+    const { items } = parse(attachmentBatchSchema, raw)
+    return batchSaveAttachments(windowOf(event), items)
+  })
+  ipcMain.handle(CH.attachmentsBatchRemove, (_event, raw: unknown) => {
+    const { items } = parse(attachmentBatchSchema, raw)
+    return batchRemoveAttachments(items)
+  })
+  ipcMain.handle(CH.attachmentsBatchCancel, (_event, raw: unknown) =>
+    cancelAttachmentBatch(parse(idSchema, raw))
+  )
 
   ipcMain.handle(CH.searchQuery, (_event, raw: unknown) => {
     const { q, opts } = parse(searchQuerySchema, raw)

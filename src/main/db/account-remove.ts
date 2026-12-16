@@ -36,6 +36,8 @@ export async function removeAccount(id: string): Promise<void> {
 
   // folder 级联 pending_flag / message_carry / attachment_carry；account 级联 credential / first_sync
   run("DELETE FROM folder WHERE account_id = ?", id)
+  // 该账户的本地归档文件夹保留（归档副本是本地唯一一份），只解除归属后变为普通本地文件夹
+  run("UPDATE folder SET archive_account_id = NULL WHERE local = 1 AND archive_account_id = ?", id)
   run("DELETE FROM account WHERE id = ?", id)
 
   // 没有外键的残留：扫描记录、归档规则、按文件夹记的角标口径

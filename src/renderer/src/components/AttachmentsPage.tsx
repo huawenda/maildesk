@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from "react"
 import { useVirtualizer } from "@tanstack/react-virtual"
 import {
   ArrowSquareOut,
   CaretDown,
   CaretUp,
+  Check,
   CloudArrowDown,
   DownloadSimple,
   FileArchive,
@@ -16,7 +17,22 @@ import {
   Trash,
   X
 } from "@phosphor-icons/react"
-import type { Account, AttachmentListItem, AttachmentStateEvent } from "@shared/types"
+import type {
+  Account,
+  AttachmentBatchItem,
+  AttachmentBatchState,
+  AttachmentListItem,
+  AttachmentStateEvent
+} from "@shared/types"
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle
+} from "@/components/ui/alert-dialog"
+import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Spinner } from "@/components/ui/spinner"
@@ -32,6 +48,14 @@ import {
 } from "@/components/ui/context-menu"
 import { useAttachments, type AttachmentProgressView, type AttachmentSort } from "@/hooks/use-attachments"
 import { attachmentDisplayStatus } from "@/lib/attachment-status"
+import {
+  pruneSelection,
+  selectAll,
+  selectOnly,
+  selectRange,
+  toggleSelection
+} from "@/lib/attachment-selection"
+import { isTypingTarget, normalizeHotkey } from "@/lib/hotkeys"
 import { attachmentKind } from "@/lib/live"
 import { formatSize } from "@/lib/format"
 import { mail } from "@/lib/ipc"
@@ -221,8 +245,13 @@ export function AttachmentsPage({
   } = useAttachments({ query, onQueryChange })
 
   const scrollRef = useRef<HTMLDivElement>(null)
-  // 行选中：单击选中，蓝底白字（对齐 Cupertino Table 的 selected 行）；双击仍打开所属邮件
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  // 多选：与邮件列表同一套交互（普通点击单选、Ctrl/⌘+点击增减、Shift+点击区间、Ctrl+A 全选已加载）
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [anchorId, setAnchorId] = useState<string | null>(null)
+  // 批量任务：主进程通过 attachments:batch 推送运行计数；完成/取消后清空选择
+  const [batch, setBatch] = useState<AttachmentBatchState | null>(null)
+  const [batchStarting, setBatchStarting] = useState(false)
+  const [removeConfirm, setRemoveConfirm] = useState<AttachmentBatchItem[] | null>(null)
   // 页签隐藏（display:none）后浏览器的 scrollTop 会变成 0，用 ref 自己记住；
   // programmatic 用来区分「还原滚动」触发的 scroll 与用户滚动，别把还原过程写回 0。
   const savedScroll = useRef(0)
@@ -418,6 +447,180 @@ export function AttachmentsPage({
     [markItemRemoved, refresh, setNotice, status]
   )
 
+  // 多选状态与当前已加载列表保持同步：刷新后剔除已不在列表里的 id；切筛选/排序/搜索时清空选择
+  const order = useMemo(() => items.map((item) => item.id), [items])
+  useEffect(() => {
+    const loaded = new Set(order)
+    setSelectedIds((current) => pruneSelection(current, loaded))
+    setAnchorId((current) => (current && loaded.has(current) ? current : null))
+  }, [order])
+  useEffect(() => {
+    setSelectedIds([])
+    setAnchorId(null)
+  }, [status, folderId, sort, direction, query])
+
+  // Ctrl+A 选中全部已加载行 / Esc 清空选择（只在附件页签激活且无模态层 / 菜单时生效）。
+  // 用捕获阶段抢在 App 的全局 useHotkeys 之前消费，避免 Ctrl+A 落到浏览器全选文本。
+  useEffect(() => {
+    if (!active) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing) return
+      const combo = normalizeHotkey(event)
+      if (combo !== "ctrl+a" && combo !== "escape") return
+      if (isTypingTarget(event.target)) return
+      if (
+        document.querySelector(
+          '[data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="sheet-content"], [data-slot="attachment-preview"], [data-slot="dropdown-menu-content"], [data-slot="context-menu-content"], [data-slot="select-content"]'
+        )
+      ) {
+        return
+      }
+      if (combo === "ctrl+a") {
+        event.preventDefault()
+        event.stopPropagation()
+        const result = selectAll(order)
+        setSelectedIds(result.ids)
+        setAnchorId(result.anchor)
+        return
+      }
+      if (selectedIds.length > 0) {
+        event.preventDefault()
+        event.stopPropagation()
+        // 批量任务运行中不丢选择（进度条与取消按钮挂在选择条上）
+        if (batch === null) {
+          setSelectedIds([])
+          setAnchorId(null)
+        }
+      }
+    }
+    window.addEventListener("keydown", onKeyDown, true)
+    return () => window.removeEventListener("keydown", onKeyDown, true)
+  }, [active, order, selectedIds, batch])
+
+  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds])
+  const selectedRows = useMemo(
+    () =>
+      items
+        .filter((item) => selectedSet.has(item.id))
+        .map((item) => ({ item, status: statusOf(item, live) })),
+    [items, selectedSet, live]
+  )
+  // 三个动作只把当前具备资格的项交给主进程（主进程仍会再校验一次，防止状态在点击瞬间变化）
+  const downloadTargets = useMemo(
+    () =>
+      selectedRows
+        .filter(
+          ({ status }) =>
+            status !== "downloaded" &&
+            status !== "downloading" &&
+            status !== "prefetching" &&
+            status !== "lost"
+        )
+        .map(({ item }) => item),
+    [selectedRows]
+  )
+  const saveTargets = useMemo(
+    () => selectedRows.filter(({ status }) => status !== "lost").map(({ item }) => item),
+    [selectedRows]
+  )
+  const removeTargets = useMemo(
+    () =>
+      selectedRows
+        .filter(({ item, status }) => status === "downloaded" && item.removable)
+        .map(({ item }) => item),
+    [selectedRows]
+  )
+
+  const handleRowSelect = useCallback(
+    (id: string, additive: boolean, range: boolean) => {
+      if (range) {
+        const result = selectRange(order, anchorId, id)
+        setSelectedIds(result.ids)
+        setAnchorId(result.anchor)
+        return
+      }
+      if (additive) {
+        const result = toggleSelection(selectedIds, id)
+        setSelectedIds(result.ids)
+        setAnchorId(result.anchor)
+        return
+      }
+      const result = selectOnly(id)
+      setSelectedIds(result.ids)
+      setAnchorId(result.anchor)
+    },
+    [order, anchorId, selectedIds]
+  )
+
+  const clearSelection = useCallback(() => {
+    setSelectedIds([])
+    setAnchorId(null)
+  }, [])
+
+  const toBatchItems = useCallback(
+    (rows: AttachmentListItem[]): AttachmentBatchItem[] =>
+      rows.map((row) => ({ messageId: row.messageId, attachmentId: row.id })),
+    []
+  )
+
+  const startBatch = useCallback(
+    async (kind: "download" | "save" | "remove", payload: AttachmentBatchItem[]) => {
+      if (payload.length === 0) return
+      setBatchStarting(true)
+      try {
+        const result =
+          kind === "download"
+            ? await mail.attachments.batchDownload(payload)
+            : kind === "save"
+              ? await mail.attachments.batchSave(payload)
+              : await mail.attachments.batchRemove(payload)
+        if (result?.error) setNotice(friendlyError(result.error))
+      } catch (error) {
+        setNotice(friendlyError(error instanceof Error ? error.message : String(error)))
+      } finally {
+        setBatchStarting(false)
+      }
+    },
+    [setNotice]
+  )
+
+  // 主进程逐项推送计数；完成 / 取消后收起选择条，底栏汇总结果
+  const statusRef = useRef(status)
+  statusRef.current = status
+  useEffect(() => {
+    const off = mail.attachments.onBatch((state) => {
+      if (state.status === "running") {
+        setBatch(state)
+        return
+      }
+      setBatch(null)
+      setSelectedIds([])
+      setAnchorId(null)
+      const parts: string[] = []
+      if (state.status === "canceled") parts.push("已取消")
+      parts.push(`完成 ${state.done}`)
+      if (state.skipped > 0) parts.push(`跳过 ${state.skipped}`)
+      if (state.failed > 0) parts.push(`失败 ${state.failed}`)
+      setNotice(parts.join(" · "))
+      if (state.kind === "remove" && statusRef.current !== "all") refresh()
+    })
+    return off
+  }, [refresh, setNotice])
+
+  const batchRunning = batchStarting || batch !== null
+  const runDownloadSelected = useCallback(() => {
+    if (batchRunning || downloadTargets.length === 0) return
+    void startBatch("download", toBatchItems(downloadTargets))
+  }, [batchRunning, downloadTargets, startBatch, toBatchItems])
+  const runSaveSelected = useCallback(() => {
+    if (batchRunning || saveTargets.length === 0) return
+    void startBatch("save", toBatchItems(saveTargets))
+  }, [batchRunning, saveTargets, startBatch, toBatchItems])
+  const askRemoveSelected = useCallback(() => {
+    if (batchRunning || removeTargets.length === 0) return
+    setRemoveConfirm(toBatchItems(removeTargets))
+  }, [batchRunning, removeTargets, toBatchItems])
+
   const empty = items.length === 0
   const filtered = status !== "all" || folderId !== "" || query.trim() !== ""
   const folderItems = [
@@ -431,6 +634,95 @@ export function AttachmentsPage({
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-card">
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-table-line px-4">
+        {batch ? (
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="relative flex h-8 items-center gap-2 overflow-hidden rounded-mac-control bg-foreground/[0.05] px-3 text-mac-callout text-mac-label">
+              <Spinner className="size-3.5" />
+              <span className="tabular-nums">
+                {batch.done + batch.failed + batch.skipped} / {batch.total}
+              </span>
+              <span className="pointer-events-none absolute inset-x-2 bottom-0 h-0.5 overflow-hidden rounded-full bg-foreground/10">
+                <span
+                  className="block h-full rounded-full bg-primary transition-[width] duration-300"
+                  style={{
+                    width: `${
+                      batch.total
+                        ? Math.round(
+                            ((batch.done + batch.failed + batch.skipped) / batch.total) * 100
+                          )
+                        : 0
+                    }%`
+                  }}
+                />
+              </span>
+            </span>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="h-6 rounded-md px-2.5"
+              onClick={() => void mail.attachments.cancelBatch(batch.id).catch(() => undefined)}
+            >
+              取消
+            </Button>
+          </div>
+        ) : selectedRows.length > 0 ? (
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span className="flex items-center gap-1.5 pr-1 text-mac-callout text-mac-label">
+              <span
+                className="flex size-5 items-center justify-center rounded-[6px] bg-primary/10 text-primary"
+                aria-hidden
+              >
+                <Check className="size-3" />
+              </span>
+              <span className="tabular-nums">已选 {selectedRows.length} 项</span>
+            </span>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="h-6 rounded-md px-2.5"
+              disabled={batchRunning || downloadTargets.length === 0}
+              onClick={runDownloadSelected}
+            >
+              下载
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="h-6 rounded-md px-2.5"
+              disabled={batchRunning || saveTargets.length === 0}
+              onClick={runSaveSelected}
+            >
+              保存到…
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className={cn(
+                "h-6 rounded-md px-2.5",
+                !batchRunning && removeTargets.length > 0 && "text-destructive"
+              )}
+              disabled={batchRunning || removeTargets.length === 0}
+              onClick={askRemoveSelected}
+            >
+              删除本地副本
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label="取消选择"
+              className="size-6 rounded-md"
+              onClick={clearSelection}
+            >
+              <X className="size-3.5" />
+            </Button>
+          </div>
+        ) : (
+          <>
         <Select
           value={folderId || "all"}
           items={folderItems}
@@ -485,6 +777,8 @@ export function AttachmentsPage({
             ))}
           </TabsList>
         </Tabs>
+          </>
+        )}
       </div>
 
       <div
@@ -705,10 +999,19 @@ export function AttachmentsPage({
                   cols={cols}
                   status={statusOf(item, live)}
                   progress={progress[item.id]}
-                  selected={selectedId === item.id}
+                  selected={selectedSet.has(item.id)}
+                  selectionCount={selectedRows.length}
+                  batchRunning={batchRunning}
+                  canBatchDownload={downloadTargets.length > 0}
+                  canBatchSave={saveTargets.length > 0}
+                  canBatchRemove={removeTargets.length > 0}
                   first={virtualRow.index === 0}
                   last={virtualRow.index === items.length - 1}
-                  onSelect={() => setSelectedId(item.id)}
+                  onSelect={(additive, range) => handleRowSelect(item.id, additive, range)}
+                  onBatchDownload={runDownloadSelected}
+                  onBatchSave={runSaveSelected}
+                  onBatchRemove={askRemoveSelected}
+                  onClearSelection={clearSelection}
                   onDownload={download}
                   onCancel={cancelDownload}
                   onOpen={open}
@@ -737,6 +1040,37 @@ export function AttachmentsPage({
         </span>
         {notice ? <span className="text-mac-caption text-mac-label-secondary">{notice}</span> : null}
       </div>
+
+      <AlertDialog
+        open={removeConfirm !== null}
+        onOpenChange={(open) => {
+          if (!open) setRemoveConfirm(null)
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>删除 {removeConfirm?.length ?? 0} 个附件的本地副本？</AlertDialogTitle>
+            <AlertDialogDescription className="leading-relaxed">
+              已另存到其他位置的文件不受影响
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <Button variant="secondary" onClick={() => setRemoveConfirm(null)}>
+              取消
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                const items = removeConfirm ?? []
+                setRemoveConfirm(null)
+                void startBatch("remove", items)
+              }}
+            >
+              删除本地副本
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }
@@ -747,9 +1081,18 @@ function AttachmentRow({
   status,
   progress,
   selected = false,
+  selectionCount = 0,
+  batchRunning = false,
+  canBatchDownload = false,
+  canBatchSave = false,
+  canBatchRemove = false,
   first = false,
   last = false,
   onSelect,
+  onBatchDownload,
+  onBatchSave,
+  onBatchRemove,
+  onClearSelection,
   onDownload,
   onCancel,
   onOpen,
@@ -764,10 +1107,21 @@ function AttachmentRow({
   status: RowStatus
   progress?: AttachmentProgressView
   selected?: boolean
+  /** 当前多选集合里的行数（选中行右键出批量菜单） */
+  selectionCount?: number
+  batchRunning?: boolean
+  canBatchDownload?: boolean
+  canBatchSave?: boolean
+  canBatchRemove?: boolean
   /** 第一行 / 最后一行：高亮条与表头、底栏的间距补成和行间距一致（行间是 2+2=4px） */
   first?: boolean
   last?: boolean
-  onSelect: () => void
+  /** additive = Ctrl/⌘ 点击，range = Shift 点击 */
+  onSelect: (additive: boolean, range: boolean) => void
+  onBatchDownload: () => void
+  onBatchSave: () => void
+  onBatchRemove: () => void
+  onClearSelection: () => void
   onDownload: (item: AttachmentListItem) => void
   onCancel: (item: AttachmentListItem) => void
   onOpen: (item: AttachmentListItem) => void
@@ -800,10 +1154,10 @@ function AttachmentRow({
           onOpenMessage(item.messageId)
         } else if (event.key === " ") {
           event.preventDefault()
-          onSelect()
+          onSelect(false, false)
         }
       }}
-      onClick={onSelect}
+      onClick={(event) => onSelect(event.ctrlKey || event.metaKey, event.shiftKey)}
       className={cn(
         ROW_LAYOUT,
         "group relative isolate h-8 cursor-default text-mac-body outline-none focus-visible:mac-focus-ring",
@@ -970,31 +1324,59 @@ function AttachmentRow({
     <ContextMenu>
       <ContextMenuTrigger asChild>{row}</ContextMenuTrigger>
       <ContextMenuContent className="w-48">
-        {refreshing ? (
-          status === "downloading" ? (
-            <ContextMenuItem onSelect={() => void mail.attachments.cancelDownload(item.id)}>
-              取消下载
-            </ContextMenuItem>
-          ) : null
-        ) : downloaded ? (
+        {selected && selectionCount > 0 ? (
           <>
-            <ContextMenuItem onSelect={() => onOpen(item)}>打开</ContextMenuItem>
-            <ContextMenuItem onSelect={() => onLocate(item, "reveal")}>在文件夹中显示</ContextMenuItem>
-            <ContextMenuItem onSelect={() => onLocate(item, "copy")}>复制文件路径</ContextMenuItem>
-            {item.removable ? (
-              <>
-                <ContextMenuSeparator />
-                <ContextMenuItem onSelect={() => onRemove(item)}>删除本地副本</ContextMenuItem>
-              </>
-            ) : null}
+            <ContextMenuItem
+              disabled={!canBatchDownload || batchRunning}
+              onSelect={onBatchDownload}
+            >
+              下载
+            </ContextMenuItem>
+            <ContextMenuItem disabled={!canBatchSave || batchRunning} onSelect={onBatchSave}>
+              保存到…
+            </ContextMenuItem>
+            <ContextMenuItem
+              disabled={!canBatchRemove || batchRunning}
+              onSelect={onBatchRemove}
+            >
+              删除本地副本
+            </ContextMenuItem>
+            <ContextMenuSeparator />
+            <ContextMenuItem onSelect={onClearSelection}>取消选择</ContextMenuItem>
           </>
-        ) : status === "lost" ? null : (
-          <ContextMenuItem onSelect={() => onDownload(item)}>
-            {failed ? "重新下载" : "下载"}
-          </ContextMenuItem>
+        ) : (
+          <>
+            {refreshing ? (
+              status === "downloading" ? (
+                <ContextMenuItem onSelect={() => void mail.attachments.cancelDownload(item.id)}>
+                  取消下载
+                </ContextMenuItem>
+              ) : null
+            ) : downloaded ? (
+              <>
+                <ContextMenuItem onSelect={() => onOpen(item)}>打开</ContextMenuItem>
+                <ContextMenuItem onSelect={() => onLocate(item, "reveal")}>
+                  在文件夹中显示
+                </ContextMenuItem>
+                <ContextMenuItem onSelect={() => onLocate(item, "copy")}>复制文件路径</ContextMenuItem>
+                {item.removable ? (
+                  <>
+                    <ContextMenuSeparator />
+                    <ContextMenuItem onSelect={() => onRemove(item)}>删除本地副本</ContextMenuItem>
+                  </>
+                ) : null}
+              </>
+            ) : status === "lost" ? null : (
+              <ContextMenuItem onSelect={() => onDownload(item)}>
+                {failed ? "重新下载" : "下载"}
+              </ContextMenuItem>
+            )}
+            <ContextMenuSeparator />
+            <ContextMenuItem onSelect={() => onOpenMessage(item.messageId)}>
+              打开所属邮件
+            </ContextMenuItem>
+          </>
         )}
-        <ContextMenuSeparator />
-        <ContextMenuItem onSelect={() => onOpenMessage(item.messageId)}>打开所属邮件</ContextMenuItem>
       </ContextMenuContent>
     </ContextMenu>
   )

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import { Archive, Folder, HardDrives, PaperPlaneTilt, Trash, Tray } from "@phosphor-icons/react"
+import { Archive, Folder, HardDrives, Trash } from "@phosphor-icons/react"
 import type { Folder as FolderRow, FolderEmptyProgress, FolderUsage } from "@shared/types"
 import { Button } from "@/components/ui/button"
 import { Progress } from "@/components/ui/progress"
@@ -285,8 +285,7 @@ export function MailboxManageDialog({
                 const bytes = stat?.bytes ?? 0
                 const depth = Math.min(3, row.depth)
                 const isLocal = localFolders.some((item) => item.id === folder.id)
-                const RowIcon =
-                  folder.id === "local-inbox" ? Tray : folder.id === "local-sent" ? PaperPlaneTilt : Folder
+                const RowIcon = folder.archiveAccountId ? Archive : folder.role === "trash" ? Trash : Folder
                 return (
                   <div
                     key={row.key}
@@ -298,9 +297,7 @@ export function MailboxManageDialog({
                       <RowIcon
                         className={cn(
                           "size-3.5 shrink-0",
-                          folder.role === "inbox" || folder.id === "local-inbox"
-                            ? "text-mac-accent"
-                            : "text-mac-label-secondary"
+                          folder.role === "inbox" ? "text-mac-accent" : "text-mac-label-secondary"
                         )}
                       />
                       <span className="truncate" title={folder.path}>

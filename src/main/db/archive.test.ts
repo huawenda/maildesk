@@ -14,6 +14,7 @@ import {
   saveIncoming
 } from "./messages"
 import { getArchiveRule, normalizeArchiveRule, saveArchiveRule } from "./archive"
+import { ensureArchiveFolder } from "./folders"
 
 const dir = mkdtempSync(join(tmpdir(), "maildesk-archive-"))
 const ACCOUNT = "acc-archive"
@@ -106,14 +107,15 @@ describe("archiveCandidates", () => {
     expect(ids).not.toContain(8)
   })
 
-  it("已归档的行不再作为候选，并搬进本地收件箱", () => {
+  it("已归档的行不再作为候选，并搬进账户归档文件夹", () => {
     const row = archiveCandidates(ACCOUNT, 6, "all", 100).find((item) => item.uid === 5)
-    archiveIntoLocalFolder(row!.id, "local-inbox", Date.now())
+    const archiveFolder = ensureArchiveFolder({ id: ACCOUNT, email: "me@example.com" })
+    archiveIntoLocalFolder(row!.id, archiveFolder.id, Date.now())
     const ids = archiveCandidates(ACCOUNT, 6, "all", 100).map((item) => item.uid)
     expect(ids.sort()).toEqual([1, 6])
-    // 原文件夹不再有这条 UID；本地收件箱里是合成负数 UID
+    // 原文件夹不再有这条 UID；归档文件夹里是合成负数 UID
     expect(folderUidIndex("inbox").has(5)).toBe(false)
-    const local = folderUidIndex("local-inbox")
+    const local = folderUidIndex(archiveFolder.id)
     expect(local.size).toBe(1)
     const archived = [...local.values()][0]
     expect(archived.uid).toBeLessThan(0)
@@ -154,9 +156,10 @@ describe("UIDVALIDITY 重置", () => {
 describe("duplicateMessage", () => {
   it("复制生成新行（新 id、目标文件夹、合成 UID）", () => {
     const source = archiveCandidates(ACCOUNT, 6, "all", 100)[0]
-    const duplicated = duplicateMessage(source.id, "local-sent", -500, Date.now())
+    const target = ensureArchiveFolder({ id: ACCOUNT, email: "me@example.com" })
+    const duplicated = duplicateMessage(source.id, target.id, -500, Date.now())
     expect(duplicated.id).not.toBe(source.id)
-    const index = folderUidIndex("local-sent")
+    const index = folderUidIndex(target.id)
     expect(index.has(-500)).toBe(true)
   })
 })

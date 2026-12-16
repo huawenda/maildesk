@@ -4,6 +4,7 @@ import type { Account, AccountInput } from "@shared/types"
 import { all, get, run } from "./index"
 import { initFirstSync } from "./first-sync"
 import { savePassword } from "../security/credentials"
+import { syncArchiveFolderLabel } from "./folders"
 
 interface AccountRow {
   id: string
@@ -90,6 +91,7 @@ export async function updateAccount(id: string, patch: Partial<AccountInput>): P
     id
   )
   if (patch.password) await savePassword(id, patch.password)
+  if (next.email !== current.email) syncArchiveFolderLabel({ id, email: next.email })
   return getAccount(id) as Account
 }
 

@@ -3,6 +3,7 @@ import { CH } from "@shared/channels"
 import type {
   ArchiveProgress,
   FolderEmptyProgress,
+  AttachmentBatchState,
   AttachmentProgress,
   AttachmentStateEvent,
   DownloadTask,
@@ -38,6 +39,7 @@ const api: MailApi = {
     },
     usage: (accountId) => ipcRenderer.invoke(CH.foldersUsage, accountId),
     local: () => ipcRenderer.invoke(CH.foldersLocal),
+    ensureArchive: (accountId) => ipcRenderer.invoke(CH.foldersEnsureArchive, accountId),
     createLocal: (name) => ipcRenderer.invoke(CH.foldersCreateLocal, name),
     renameLocal: (id, name) => ipcRenderer.invoke(CH.foldersRenameLocal, id, name),
     deleteLocal: (id) => ipcRenderer.invoke(CH.foldersDeleteLocal, id)
@@ -103,6 +105,17 @@ const api: MailApi = {
     /** 删除本地副本（缓存目录），状态回到「未下载」；用户另存的文件保留 */
     remove: (messageId, attachmentId) =>
       ipcRenderer.invoke(CH.attachmentsDelete, { messageId, attachmentId }),
+    batchDownload: (items) => ipcRenderer.invoke(CH.attachmentsBatchDownload, { items }),
+    batchSave: (items) => ipcRenderer.invoke(CH.attachmentsBatchSave, { items }),
+    batchRemove: (items) => ipcRenderer.invoke(CH.attachmentsBatchRemove, { items }),
+    cancelBatch: (batchId) => ipcRenderer.invoke(CH.attachmentsBatchCancel, batchId),
+    onBatch: (cb) => {
+      const listener = (_event: unknown, payload: AttachmentBatchState) => cb(payload)
+      ipcRenderer.on(CH.attachmentsBatch, listener)
+      return () => {
+        ipcRenderer.removeListener(CH.attachmentsBatch, listener)
+      }
+    },
     onState: (cb) => {
       const listener = (_event: unknown, payload: AttachmentStateEvent) => cb(payload)
       ipcRenderer.on(CH.attachmentsState, listener)

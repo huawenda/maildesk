@@ -11,7 +11,7 @@ npx vitest run src/main/db/search.test.ts  # 只跑一个文件
 npm run typecheck                          # node + web 两侧
 ```
 
-## 2. 覆盖范围（27 个文件 / 182 例）
+## 2. 覆盖范围（28 个文件 / 194 例）
 
 | 文件 | 覆盖 |
 | --- | --- |
@@ -38,6 +38,8 @@ npm run typecheck                          # node + web 两侧
 | `src/renderer/src/lib/grouping.test.ts` | 日期 / 体积分组、边界（当天、跨年）、组内排序 |
 | `src/renderer/src/lib/format.test.ts` | 列表时间、紧凑时间、完整时间、文件大小、头像色与首字母 |
 | `src/renderer/src/lib/attachment-status.test.ts` | 附件展示状态优先级（进行中 / 保存中 / 已保存 / 已缓存 / 失败 / 未下载） |
+| `src/renderer/src/lib/attachment-selection.test.ts` | 附件管理页多选：单选 / Ctrl 增减 / Shift 区间（正反与小列表回落）/ 全选 / 刷新后 prune |
+| `src/main/db/local-folders.test.ts`（补充） | 按账户归档文件夹：`ensureArchiveFolder` 幂等与隔离、重名后缀、固定不可重命名/删除 |
 | `src/renderer/src/lib/live.test.ts` | 系统文件夹顺序、`\Noselect` 容器、`visibleNavList` 过滤、摘要/详情映射、附件类型 |
 | `src/renderer/src/lib/ipc.test.ts` | 从 Electron 包装错误里拆 code、错误码人话映射 |
 | `src/renderer/src/lib/hotkeys.test.ts` | 快捷键归一化（Ctrl/Meta 统一、Shift/Alt/特殊键）与忽略规则（局部已消费、输入法组词、长按只放行 J/K/↑↓、浮层打开） |
@@ -97,6 +99,18 @@ npm run imapkit:ctl -- kill all
 
 **边界**：imapkit 是严格 RFC 服务器，不是 provider 模拟器。QQ 幽灵 UID、iCloud 假 QRESYNC、163 限流这类怪癖仍需真实账户；删除守卫的「服务器返回空列表」也靠单测与真实事故复现，不用 imapkit 手测。
 
+### 4.2 真实 Provider 实测记录
+
+#### Gmail（2026-12-16，账号 `tiamo.huawenda@gmail.com`，`imap.gmail.com:993` TLS，应用专用密码）
+
+- **能力**：真实连接实际走 **CONDSTORE，不是 QRESYNC**。debug 日志没有出现 `qresync` 路径，增量轮 `sync_pass.mode = condstore`；因此 Gmail 不能用来验证 QRESYNC 的 `VANISHED` 路径（仍需 iCloud / Dovecot 等支持 QRESYNC 的服务器）。
+- **首次同步**：13:34:14–13:34:21 完成 9 个启用文件夹的 bootstrap-full，无错误；首屏收件箱 195 封，随后回溯到 252 封，总本地行 607，缺正文 0，`uid < 1` 的合成行 0。
+- **文件夹映射（展示名 / 角色）**：`INBOX`（收件箱）、`[Gmail]/已发邮件`（sent）、`[Gmail]/草稿`（drafts）、`[Gmail]/垃圾邮件`（junk）、`[Gmail]/已删除邮件`（trash）、`[Gmail]/已加星标`、`[Gmail]/所有邮件`、`[Gmail]/重要`、`Notes` 普通文件夹；`[Gmail]` 容器 `\Noselect` 自动禁用。9 个启用文件夹的本地封数与未读数都和 `server_snapshot` 一致（INBOX 252/171，All Mail 281/171，重要 38/17，垃圾邮件 6/6，已删除 3/3，已发送 27/0）。
+- **增量**：空闲轮 `mode = noop`（baseline 与 serverModseq 同为 `390939` 时 0 次取头）；服务器 modseq 推进时走 `delta-condstore`（`added 0 / fetched 0`，持续约 0.35–0.8s，未发 `FETCH 1:*`）。空文件夹（草稿 / 已加星标 / Notes）没有游标，每次仍记 `bootstrap full`，无网络额外代价（仅 SELECT/STATUS），符合当前 plan 语义。
+- **重复行**：`INBOX` 与 `[Gmail]/所有邮件`、`[Gmail]/重要` 同时启用时，同一 `message_id` 会按文件夹各存一行——607 行里只有 290 个不同 `message_id`（252 封 INBOX 全部也出现在所有邮件，38 封重要与 INBOX 重叠）。这是文件夹模型的预期结果（不按标签合并），但「全部附件」/搜索里同一封邮件会按文件夹出现多次；如果用户只要收件箱，建议在「选择文件夹」里关掉 `所有邮件 / 重要 / 已加星标`。
+- **稳定性观察**：13:40 后本机直连 `imap.gmail.com:993` 的 TCP/TLS 握手开始超时（本地 Clash 代理 `127.0.0.1:7897` 探测 204 正常），客户端日志相继出现 `read ECONNRESET` 与 `bootstrap failed`（错误 message 为空字符串）；属于网络环境问题，不是协议结果。建议国内网络通过 Clash TUN / 允许直连 993 再复测断线重连。
+- **未覆盖**：网页端删除 / 移动 / 改已读后的服务端→本地对齐；客户端已读 / 移动 / 删除回写；长时浸泡。需要在可直连 Gmail 的网络下继续。
+
 ## 5. 新增一个测试
 
 1. 判断目标是不是纯函数；混了 electron / DOM 布局就先拆；
@@ -135,3 +149,4 @@ npm run imapkit:ctl -- kill all
 | 2026-12-14 | `archive.test.ts` 补未启用文件夹不进入归档候选，总数 27 个文件 / 179 例。 |
 | 2026-12-14 | `sync-state.test.ts` 补按文件夹清空待推送已读（批量删除收尾），总数 27 个文件 / 180 例。 |
 | 2026-12-14 | `folder-usage.test.ts` 补 `body_bytes`（写正文维护、旧行回填后统计改用实际字节），总数 27 个文件 / 182 例。 |
+| 2026-12-16 | 新增 `attachment-selection.test.ts`（5 例），总数 28 个文件 / 192 例；补 §4.2 Gmail 真实 provider 实测记录（CONDSTORE 增量、文件夹映射、跨文件夹重复行、网络限制）。 |

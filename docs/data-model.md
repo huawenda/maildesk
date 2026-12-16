@@ -62,6 +62,7 @@
   由列表查询时 `cachedFile()` 校验，LRU 删除与懒校验都会把它清空。`local_path` 仍是用户另存的路径，
   两者是两份文件，不要混用。
 - `message.archived_at`（迁移 v12）非空表示**本地归档**：服务器副本已删除，本地正文与附件是唯一一份。
+- `folder.archive_account_id`（迁移 v25，仅 `local=1`）：该本地文件夹是哪个 IMAP 账户的专属归档文件夹（自动存档落点）。显示名=账户邮箱，重名时加后缀；映射按 id 不依赖显示名；删除账户时置 NULL，文件夹与归档邮件保留。
   归档行不参与对账删除（服务器上本来就没有对应 UID），其附件缓存也不参与 1GB LRU；同样受保护的还有
   `folder.local = 1` 的本地文件夹邮件（见 `attachments.ts` prune 与 `db/messages.ts` 的 `protectedMessageIds`，
   保护查询失败时整轮放弃）。归档规则本身存在 `setting` 表（key `archive:<accountId>`），不是新表。
@@ -70,8 +71,7 @@
   ☰ / 设置 / 同步引擎都看不到本地账户；本地文件夹也不参与 `refreshFolders` 的服务器清单对比。
 - 新邮件附件预取的待办队列不建新表，按账户存 `setting` 表（key `attachmentPrefetch:<accountId>`，JSON 数组，元素 `{ messageId, addedAt, attempts, nextAttemptAt, skipped, skipAttachmentIds? }`），见 `db/attachment-prefetch.ts`；`skipAttachmentIds` 是用户手动删除过本地副本的附件（自动预取不再下载）；全部成功后删除该 key。
 - 迁移 v14 增加本地回收站 `local-trash`（`role='trash'`）：本地文件夹的「清空文件夹…」与非永久删除都把邮件移进这里
-  （可复原），在「已删除」里删除才是永久删库。`listLocalFolders` 用 `CASE WHEN role='trash' THEN 1 ELSE 0 END`
-  排序，保证它恒排本地分组最后；收件箱 / 已发送 / 已删除都禁止重命名与删除。
+  （可复原），在「已删除」里删除才是永久删库。`listLocalFolders` 先按 `archive_account_id IS NOT NULL` 把账户归档文件夹排最前，再用 `CASE WHEN role='trash' THEN 1 ELSE 0 END` 保证已删除恒排本地分组最后；已删除与账户归档文件夹禁止重命名/删除。迁移 v26 已删除旧固定「收件箱 / 已发送」。
 - 内嵌 cid 图在同步时转成 data URL 写进 `body_html`（迁移 v9 / v10）；仍带 `cid:` 的正文说明是旧缓存，
   由启动时的 `bodyBackfillLoop` 重取。
 
@@ -149,4 +149,6 @@
 | v22 | 首次同步阶段进度：新表 `first_sync`（`account_id` 主键、`phase`、`folders_total/done`、`messages_fetched`、`scope_days`、`started_at/updated_at/completed_at`、`error`）。账户创建时写一行 `connecting`，每完成一个阶段推进；中途退出/断网后 `engine.start()` 从该行续跑。`ready` 后保留作历史，普通增量不再读；账户删除级联清理。 |
 | — | 2026-12-14 | 无 schema 变更：账户删除改为分批删邮件（每批 800 + 让出事件循环）、只允许删 `kind='imap'`、一并清理 `sync_pass` / `archive:<id>` / `folderCountModes` 残留；逻辑拆到 `db/account-remove.ts` 以便单测 |
 | v23 | 首次同步可暂停：`first_sync.paused INTEGER NOT NULL DEFAULT 0`。暂停后引擎停止、不自动续跑；恢复时清标记并重新启动引擎，从 `phase` 继续。 |
+| v25 | 自动存档按账户区分：`folder.archive_account_id TEXT`（本地归档文件夹归属的 IMAP 账户 id）。迁移为曾跑过归档（`archive:<id>` 规则 `lastRunAt` 非空）的账户补建 `/Archive/<accountId>` 文件夹（名称=邮箱），若仅有一个这样的账户则把旧 `local-inbox` 里的归档邮件迁入；刷新所有本地文件夹计数。 |
+| v26 | 删除 MailDesk 本地固定「收件箱 / 已发送」：若有残留邮件先移入通用本地文件夹 `local-archive`（「归档」），再删除 `local-inbox` / `local-sent`；刷新本地文件夹计数。 |
 | v24 | 正文字节数缓存：`message.body_bytes INTEGER`（HTML 优先、其次纯文本）。写正文时维护；迁移前的老行留 NULL，由同步引擎的后台维护链每次取 50 封分批回填。邮箱管理的 `folderUsage` 改为 `SUM(COALESCE(body_bytes, 整封−附件) + 附件)`，不再逐封读取正文 BLOB。 |

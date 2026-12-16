@@ -1,8 +1,16 @@
 import { useEffect, useRef, useState } from "react"
 import { Spinner } from "@/components/ui/spinner"
 import type { Folder } from "@shared/types"
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle
+} from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { describeIpcError, mail } from "@/lib/ipc"
 
@@ -67,7 +75,41 @@ export function LocalFolderDialog({
     }
   }
 
-  const deleting = action?.mode === "delete"
+  // 删除走 macOS Alert 窄面板（与永久删除邮件同款）；重命名仍用常规 Dialog
+  if (action?.mode === "delete") {
+    const folder = action.folder
+    return (
+      <AlertDialog
+        open
+        onOpenChange={(open) => {
+          if (!open && !busy) onClose()
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>删除文件夹</AlertDialogTitle>
+            <AlertDialogDescription className="leading-relaxed">
+              将删除「{folder.name}」以及其中的{" "}
+              {folder.totalCount > 0 ? `${folder.totalCount} 封邮件` : "全部邮件"}。
+              这些邮件只存在本机，删除后不可恢复。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {note ? (
+            <div className="px-1.5 text-mac-subheadline text-destructive">{note}</div>
+          ) : null}
+          <AlertDialogFooter>
+            <Button variant="secondary" disabled={busy} onClick={onClose}>
+              取消
+            </Button>
+            <Button variant="destructive" disabled={busy} onClick={() => void submit()}>
+              {busy ? <Spinner className="size-3.5" /> : null}
+              删除文件夹
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    )
+  }
 
   return (
     <Dialog
@@ -85,37 +127,27 @@ export function LocalFolderDialog({
         className="w-[min(420px,calc(100vw-48px))]"
       >
         <div className="flex h-12 shrink-0 items-center border-b border-table-line px-4">
-          <DialogTitle>{deleting ? "删除文件夹" : "重命名文件夹"}</DialogTitle>
+          <DialogTitle>重命名文件夹</DialogTitle>
         </div>
 
-        {deleting ? (
-          <div className="px-4 py-4">
-            <DialogDescription className="text-mac-callout leading-relaxed">
-              将删除「{action?.folder.name ?? ""}」以及其中的{" "}
-              {action && action.folder.totalCount > 0 ? `${action.folder.totalCount} 封邮件` : "全部邮件"}。
-              这些邮件只存在本机，删除后不可恢复。
-            </DialogDescription>
-          </div>
-        ) : (
-          <form
-            onSubmit={(event) => {
-              event.preventDefault()
-              void submit()
-            }}
-            className="px-4 py-4"
-          >
-            <Input
-              ref={inputRef}
-              value={name}
-              maxLength={60}
-              onChange={(event) => setName(event.target.value)}
-              className="h-8"
-            />
-            <p className="mt-2 text-mac-subheadline leading-relaxed text-muted-foreground">
-              只改本机的显示名，不影响任何服务器文件夹。
-            </p>
-          </form>
-        )}
+        <form
+          onSubmit={(event) => {
+            event.preventDefault()
+            void submit()
+          }}
+          className="px-4 py-4"
+        >
+          <Input
+            ref={inputRef}
+            value={name}
+            maxLength={60}
+            onChange={(event) => setName(event.target.value)}
+            className="h-8"
+          />
+          <p className="mt-2 text-mac-subheadline leading-relaxed text-muted-foreground">
+            只改本机的显示名，不影响任何服务器文件夹。
+          </p>
+        </form>
 
         <div className="flex shrink-0 items-center justify-between gap-3 border-t border-table-line bg-mac-fill-tertiary px-4 py-3">
           <span className="min-w-0 flex-1 text-mac-subheadline text-destructive">{note ?? ""}</span>
@@ -125,12 +157,12 @@ export function LocalFolderDialog({
             </Button>
             <Button
               type="button"
-              variant={deleting ? "destructive" : "default"}
-              disabled={busy || (!deleting && !name.trim())}
+              variant="default"
+              disabled={busy || !name.trim()}
               onClick={() => void submit()}
             >
               {busy ? <Spinner className="size-3.5" /> : null}
-              {deleting ? "删除" : "保存"}
+              保存
             </Button>
           </div>
         </div>

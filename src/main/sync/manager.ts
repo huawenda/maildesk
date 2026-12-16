@@ -22,8 +22,8 @@ import type {
   SyncState,
   SyncStatus
 } from "@shared/types"
-import { listAccounts } from "../db/accounts"
-import { getFolder, listFolders, LOCAL_ACCOUNT_ID, updateFolderCounts } from "../db/folders"
+import { getAccount, listAccounts } from "../db/accounts"
+import { ensureArchiveFolder, getFolder, listFolders, LOCAL_ACCOUNT_ID, updateFolderCounts } from "../db/folders"
 import {
   countFolder,
   deleteMessages as deleteMessageRows,
@@ -140,6 +140,16 @@ export function startAccountSync(accountId: string): void {
 /** 「新邮件自动下载附件」开关或大小上限改了：清掉超限跳过标记并立即重试待预取队列（S4）。 */
 export function notifyPrefetchSettingsChanged(): void {
   for (const engine of engines.values()) engine.prefetchSettingsChanged()
+}
+
+/** 手动批量下载 / 保存进行中：暂停所有账户启动新的自动预取。 */
+export function pauseAutoPrefetchForBatch(): void {
+  for (const engine of engines.values()) engine.pauseAutoPrefetch()
+}
+
+/** 批量任务结束（完成 / 取消 / 失败）后恢复自动预取队列。 */
+export function resumeAutoPrefetchAfterBatch(): void {
+  for (const engine of engines.values()) engine.resumeAutoPrefetch()
 }
 
 /** 删除本地副本后：让该附件不再被自动预取重新下载（持久化队列里打跳过标记）。 */
@@ -755,7 +765,16 @@ export function archiveRule(accountId: string): ArchiveRule {
 }
 
 export function saveArchiveRuleForAccount(accountId: string, patch: Partial<ArchiveRule>): ArchiveRule {
-  return saveArchiveRule(accountId, patch)
+  const rule = saveArchiveRule(accountId, patch)
+  if (rule.enabled) {
+    const account = getAccount(accountId)
+    if (account) {
+      ensureArchiveFolder(account)
+      // 侧栏 MailDesk 分组刷新：新账户归档文件夹需要立刻出现
+      emitSync({ type: "messages", accountId: LOCAL_ACCOUNT_ID, folderId: "", added: 0 })
+    }
+  }
+  return rule
 }
 
 export function archivePreviewForAccount(

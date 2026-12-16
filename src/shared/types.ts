@@ -89,6 +89,8 @@ export interface Folder {
   enabled: boolean
   /** MailDesk 本地文件夹：不属于任何 IMAP 服务器，永不参与同步 */
   local: boolean
+  /** 仅本地归档文件夹有值：归属的 IMAP 账户 id（自动存档的写入目标，按账户区分；账户删除后清空） */
+  archiveAccountId?: string | null
 }
 
 /** 邮箱管理页的一个统计行：本地邮件数 + 正文体积（不含附件二进制） */
@@ -188,6 +190,41 @@ export interface AttachmentStateEvent {
   /** 已缓存/已保存时的路径，供行内直接展示 */
   path?: string
   /** 失败原因（status = error） */
+  error?: string
+}
+
+/** 批量操作的一项：附件管理页每次只传已加载行，最多 1000 项（zod 校验） */
+export interface AttachmentBatchItem {
+  messageId: string
+  attachmentId: string
+}
+
+export type AttachmentBatchKind = "download" | "save" | "remove"
+
+/** 批量任务进行中的状态（主进程 → 渲染层，`attachments:batch`） */
+export interface AttachmentBatchState {
+  id: string
+  kind: AttachmentBatchKind
+  status: "running" | "done" | "canceled"
+  total: number
+  done: number
+  failed: number
+  skipped: number
+}
+
+/** 批量任务结束后的汇总（IPC 返回值；save 取消目录选择时 batchId 为 null） */
+export interface AttachmentBatchSummary {
+  batchId: string | null
+  kind: AttachmentBatchKind
+  status: "done" | "canceled"
+  total: number
+  done: number
+  failed: number
+  skipped: number
+  failedIds: string[]
+  skippedIds: string[]
+  dir?: string
+  /** 启动失败（如已有任务在进行）时返回，不抛 IPC 错误 */
   error?: string
 }
 
@@ -632,6 +669,8 @@ export interface MailApi {
     usage(accountId: string): Promise<FolderUsage[]>
     /** MailDesk 本地文件夹（收件箱 / 已发送 / 用户自建） */
     local(): Promise<Folder[]>
+    /** 确保账户有专属本地归档文件夹（没有时按需创建，供本地已删除复原等场景使用） */
+    ensureArchive(accountId: string): Promise<Folder | null>
     /** 新建一个 MailDesk 本地文件夹 */
     createLocal(name: string): Promise<Folder>
     /** 重命名本地文件夹（只改本地库） */
@@ -712,6 +751,16 @@ export interface MailApi {
     ): Promise<{ ok: boolean; path?: string }>
     /** 删除本地副本（缓存目录），状态回到「未下载」；用户另存的文件保留。 */
     remove(messageId: string, attachmentId: string): Promise<{ ok: boolean; error?: string }>
+    /** 批量下载到缓存：主进程串行执行并逐项沿用 download 状态/进度事件；期间暂停新的自动预取。 */
+    batchDownload(items: AttachmentBatchItem[]): Promise<AttachmentBatchSummary>
+    /** 批量保存到目录：主进程弹一次目录选择框，逐项 ensure 本地文件后复制并记录 local_path。 */
+    batchSave(items: AttachmentBatchItem[]): Promise<AttachmentBatchSummary>
+    /** 批量删除本地副本：只处理已下载且 removable 的项，主进程再次校验唯一副本保护。 */
+    batchRemove(items: AttachmentBatchItem[]): Promise<AttachmentBatchSummary>
+    /** 取消当前批量任务：停止正在处理的一项并清空剩余队列；返回是否真的取消了一个任务。 */
+    cancelBatch(batchId: string): Promise<boolean>
+    /** 批量任务状态（运行中计数 / 完成 / 取消）；返回取消订阅函数。 */
+    onBatch(cb: (state: AttachmentBatchState) => void): () => void
     /** 附件状态（预取/下载开始与结束）；返回取消订阅函数。 */
     onState(cb: (event: AttachmentStateEvent) => void): () => void
   }

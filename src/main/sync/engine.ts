@@ -24,7 +24,7 @@ import {
   findFolderByPath,
   listFolders,
   listLocalFolders,
-  LOCAL_INBOX_ID,
+  ensureArchiveFolder,
   updateFolderCounts,
   resetBackfillUid,
   updateBackfillUid,
@@ -293,6 +293,8 @@ export class SyncEngine {
   /** 持久化的待预取队列（新邮件到达入队；完成移除；失败/超限跳过保留重试） */
   private prefetchQueue = new Map<string, PrefetchQueueEntry>()
   private autoPrefetchRunning = false
+  /** 手动批量操作进行中：暂停启动新的预取邮件（正在跑的那封允许收尾），结束后恢复 */
+  private autoPrefetchPaused = false
   private autoPrefetchTimer: NodeJS.Timeout | null = null
   /** 当前正在回溯的文件夹与进度。 */
   private backfillProgress: { folderId: string; done: number; total: number } | null = null
@@ -764,7 +766,8 @@ export class SyncEngine {
         rule,
         {
           limit: rule.batchSize,
-          targetFolderId: LOCAL_INBOX_ID,
+          // 按账户归档：每个 IMAP 账户在 MailDesk 下有自己的固定归档文件夹（迁移 v25 / 首次运行时创建）
+          targetFolderId: ensureArchiveFolder(this.account).id,
           onProgress: (progress) =>
             this.hooks.emitArchiveProgress({ accountId: this.account.id, ...progress })
         }
@@ -1192,6 +1195,23 @@ export class SyncEngine {
     return null
   }
 
+  /** 手动批量下载 / 保存期间暂停自动预取，避免和用户主动操作抢 worker 与带宽。 */
+  pauseAutoPrefetch(): void {
+    this.autoPrefetchPaused = true
+    if (this.autoPrefetchTimer) {
+      clearTimeout(this.autoPrefetchTimer)
+      this.autoPrefetchTimer = null
+    }
+  }
+
+  /** 批量操作结束后恢复自动预取队列。 */
+  resumeAutoPrefetch(): void {
+    if (!this.autoPrefetchPaused) return
+    this.autoPrefetchPaused = false
+    if (this.stopped || !this.autoPrefetchReady) return
+    void this.drainAutoPrefetch(true)
+  }
+
   /** 设置里的自动下载开关 / 大小上限变化：清掉 skipped 标记并立即重试。 */
   prefetchSettingsChanged(): void {
     if (this.stopped) return
@@ -1212,7 +1232,7 @@ export class SyncEngine {
       clearTimeout(this.autoPrefetchTimer)
       this.autoPrefetchTimer = null
     }
-    if (this.stopped || !this.autoPrefetchReady) return
+    if (this.stopped || !this.autoPrefetchReady || this.autoPrefetchPaused) return
     let next = Number.POSITIVE_INFINITY
     for (const entry of this.prefetchQueue.values()) {
       if (entry.skipped) continue
@@ -1231,12 +1251,12 @@ export class SyncEngine {
 
   /** 串行下载，避免一次收到几十封带附件的邮件时把服务端会话打满。 */
   private async drainAutoPrefetch(retryFailedNow = false): Promise<void> {
-    if (this.autoPrefetchRunning || this.stopped || !this.autoPrefetchReady) return
+    if (this.autoPrefetchRunning || this.stopped || !this.autoPrefetchReady || this.autoPrefetchPaused) return
     if (!getSettings().attachmentPrefetch) return
     this.autoPrefetchRunning = true
     try {
       for (const [messageId, entry] of [...this.prefetchQueue]) {
-        if (this.stopped || !this.autoPrefetchReady) break
+        if (this.stopped || !this.autoPrefetchReady || this.autoPrefetchPaused) break
         if (entry.skipped) continue
         if (!retryFailedNow && entry.nextAttemptAt > Date.now()) continue
         // 邮件可能已被删除

@@ -403,5 +403,52 @@ export const MIGRATIONS: string[] = [
   // 统计只扫轻量列。历史行留 NULL，由后台维护链分批回填（统计暂按「整封 − 附件」估算）。
   `
   ALTER TABLE message ADD COLUMN body_bytes INTEGER;
+  `,
+  // v25：自动存档按账户区分落点。本地文件夹新增 archive_account_id 指向所属 IMAP 账户；
+  // 旧版归档全部落在共享的 local-inbox，先给曾经跑过归档（规则 lastRunAt 非空）的账户
+  // 补建账户归档文件夹；若只有一个这样的账户，把旧归档邮件整批迁过去（多账户混合时无法
+  // 判定来源，旧邮件留在 local-inbox 作为历史，之后的新归档各自进对应账户文件夹）。
+  `
+ALTER TABLE folder ADD COLUMN archive_account_id TEXT;
+INSERT INTO folder (id, account_id, path, name, delimiter, role, uid_validity, uid_next,
+  last_synced_uid, total_count, unread_count, sort_order, backfill_uid, enabled, local, archive_account_id)
+SELECT 'archive-' || a.id, 'maildesk-local', '/Archive/' || a.id, substr(a.email, 1, 60), '/', NULL, NULL, NULL,
+  0, 0, 0, (SELECT COALESCE(MAX(sort_order), 1) + 1 FROM folder WHERE local = 1), NULL, 1, 1, a.id
+FROM account a
+JOIN setting s ON s.key = 'archive:' || a.id
+WHERE a.kind = 'imap'
+  AND json_valid(s.value)
+  AND json_extract(s.value, '$.lastRunAt') IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM folder f WHERE f.local = 1 AND f.archive_account_id = a.id);
+UPDATE message SET folder_id = (
+  SELECT id FROM folder WHERE local = 1 AND archive_account_id IS NOT NULL LIMIT 1
+)
+WHERE archived_at IS NOT NULL
+  AND folder_id = 'local-inbox'
+  AND (SELECT COUNT(*) FROM folder WHERE local = 1 AND archive_account_id IS NOT NULL) = 1;
+UPDATE folder SET
+  total_count = (SELECT COUNT(*) FROM message m WHERE m.folder_id = folder.id),
+  unread_count = (SELECT COUNT(*) FROM message m WHERE m.folder_id = folder.id AND m.is_read = 0)
+WHERE local = 1;
+  `,
+  // v26：取消 MailDesk 本地账户的固定「收件箱 / 已发送」入口（2026-12-16 用户要求）。
+  // 账户归档已按账户落到各自的归档文件夹，这两个固定文件夹不再有默认职责。
+  // 若旧库里还有邮件（历史歧义归档或手动移入），先落到一个通用本地「归档」文件夹再删，
+  // 不丢邮件；用户库中两者为空时不会创建该兜底文件夹。
+  `
+INSERT INTO folder (id, account_id, path, name, delimiter, role, uid_validity, uid_next,
+  last_synced_uid, total_count, unread_count, sort_order, backfill_uid, enabled, local, archive_account_id)
+SELECT 'local-archive', 'maildesk-local', '/Local/归档', '归档', '/', NULL, NULL, NULL,
+  0, 0, 0, (SELECT COALESCE(MAX(sort_order), 1) + 1 FROM folder WHERE local = 1), NULL, 1, 1, NULL
+WHERE EXISTS (SELECT 1 FROM message WHERE folder_id IN ('local-inbox', 'local-sent'))
+  AND NOT EXISTS (SELECT 1 FROM folder WHERE id = 'local-archive');
+UPDATE message SET folder_id = 'local-archive', uid = -(2000000000 + rowid)
+WHERE folder_id IN ('local-inbox', 'local-sent')
+  AND EXISTS (SELECT 1 FROM folder WHERE id = 'local-archive');
+DELETE FROM folder WHERE id IN ('local-inbox', 'local-sent');
+UPDATE folder SET
+  total_count = (SELECT COUNT(*) FROM message m WHERE m.folder_id = folder.id),
+  unread_count = (SELECT COUNT(*) FROM message m WHERE m.folder_id = folder.id AND m.is_read = 0)
+WHERE local = 1;
   `
 ]

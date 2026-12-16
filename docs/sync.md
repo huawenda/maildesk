@@ -335,6 +335,7 @@ facts（持久化） + server（本次 SELECT） + caps（连接能力）
     按**单个附件**判断，超过就跳过，不是按整封邮件体积；服务器单附件最大 40 MB，
     所以「无上限」实际等同 40 MB。手动保存 / 打开 / 预览不受这两项限制。
   - **核心使用场景（2026-12-15）**：用户在别处向公司邮箱发大附件，公司电脑常开 MailDesk（托盘驻留 + 不睡眠）并开启自动下载、上限无上限；IDLE `exists` → `syncFolder` → 正文落库 → 预取入队，邮件到达即开始后台下载，人到公司后保存/打开只是本地拷贝。**后续改动不得让这条链路退化**，验收见 `docs/attachments-audit.md` §1.1。
+  - **手动批量优先（2026-12-16）**：附件管理页的批量下载 / 保存由 `src/main/attachment-batch.ts` 的会话级串行执行器驱动（并发 1）。任务开始前对所有账户调 `pauseAutoPrefetch()`，`drainAutoPrefetch` / 定时器不再启动新的预取邮件（正在跑的那封取其附件队列允许收尾）；结束（完成 / 取消 / 异常）后 `resumeAutoPrefetch()` 恢复并立即 drain。已下载、正在手动/自动下载、唯一副本丢失的项在批量层跳过；逐项状态仍广播 `attachments:state / progress`，批量层只额外广播 `attachments:batch` 计数。
   - **持久化与重试（2026-12-15，审计 S1–S4）**：待预取队列按账户存 `setting` 的 `attachmentPrefetch:<accountId>`（`db/attachment-prefetch.ts`），新邮件到达入队、全部附件预取成功后移除；引擎启动加载并在首次同步 ready / bootstrap / 手动同步后 drain 续跑。整封失败（含 `workerOnly` 拿不到连接、下载返回 null）按 30s→60s→…→30min 退避定时重试，连接恢复/手动同步时立即重试全部失败条目；因单个附件超过大小上限而跳过的条目标记 `skipped` 不轮询，`settingsSet` 后经 `notifyPrefetchSettingsChanged()` 清标记立即重试；开关关闭时保留队列、重开后续跑。
   预取与手动下载共用 `download()`，但预取静默：不进下载管理器；进度仍会以
   `source: "prefetch"` 推 `attachments:progress`；两处 UI（正文 chips、附件管理页）都按同一 `source` 与状态渲染（进行中的自动下载在附件页「下载中」筛选里也能看到，完成后从筛选里消失）。
@@ -522,8 +523,10 @@ facts（持久化） + server（本次 SELECT） + caps（连接能力）
   系统箱与垃圾箱天然排除，用户隐藏的文件夹不会被归档。
   每轮按 `batchSize`（默认 100）截断，最旧的先处理。
 - 逐封执行（`sync/archive.ts`）：确保正文（缺则 `fetchBodyNow`）→ 逐个缓存附件（走 `AttachmentDownloader`，
-  缓存优先、2MB 分窗重试）→ 删除服务器副本 → **搬进 MailDesk 本地账户的「收件箱」**（`archiveIntoLocalFolder`：
+  缓存优先、2MB 分窗重试）→ 删除服务器副本 → **搬进该账户在 MailDesk 下的专属归档文件夹**
+  （`ensureArchiveFolder(account)` 按 `folder.archive_account_id` 查找/创建；`archiveIntoLocalFolder`：
   写 `archived_at` + 改 `folder_id` + 合成负数 UID，一次事务）。任何一步失败就跳过，服务器副本保持不动。
+  账户归档文件夹不可重命名但允许删除（界面二次确认；删除后解除映射，下次归档或复原按需重建空文件夹）；删除账户时保留归档文件夹并解除 `archive_account_id` 绑定。
   `deleteServerCopy` 在无 UIDPLUS 时会先 `SEARCH DELETED` 预检：本箱还有目标之外的待删除邮件就跳过这一封（避免普通 `EXPUNGE` 误删网页端/其它客户端挂起的删除）。
   `deleteServerCopy` **必须检查 `imapflow.messageDelete` 的返回值**（失败返回 `false` 不抛错）：返回 false 时
   再用 `fetchOne` 确认服务器上是否真的已不存在，只有确认不存在才算成功，否则抛错让整封失败。
@@ -543,8 +546,8 @@ facts（持久化） + server（本次 SELECT） + caps（连接能力）
   不会被占住；队列被占用期间该账户的新信同步与对账会等待，界面不受影响。
 - 候选查询多取一列 `subject`，仅用于进度文案。
 - 归档**不导出 `.eml`**：正文在库里、附件在缓存目录，删服务器副本后不再需要联网；换机/清库不可恢复。
-- MailDesk 本地账户（迁移 v13）：`account.kind='local'` 的隐藏账户 `maildesk-local` 持有 `folder.local=1` 的
-  收件箱 / 已发送 / 自建文件夹；`listAccounts` 只返回 `kind='imap'`，同步引擎永远拿不到它，
+- MailDesk 本地账户（迁移 v13；v26 删除固定收件箱 / 已发送）：`account.kind='local'` 的隐藏账户 `maildesk-local` 持有 `folder.local=1` 的
+  账户归档文件夹 / 已删除 / 自建文件夹；`listAccounts` 只返回 `kind='imap'`，同步引擎永远拿不到它，
   `refreshFolders` 的「服务器已删文件夹」清理也按账户隔离，不会误删本地文件夹。
 - **跨账户移动**（2026-12-02）：`manager.moveMessages` 按「来源是否本地 / 目标是否本地」拆四路——
   本地→本地直接 `moveMessageRow`（合成负数 UID）；服务端→本地走 `engine.moveToLocalFolder`（正文 + 全部附件
@@ -834,3 +837,7 @@ FTS5 的触发器挂在 `message` 的 INSERT/DELETE/UPDATE 上；删文件夹必
 | 2026-12-15 | 首次连接期间不放开附件预取（S6）：存在未完成 `firstSync` 时 `autoPrefetchReady` 保持 false（含后台回溯阶段与 `syncNow`）；到达的新邮件登记 `pendingAutoPrefetch`，`finishFirstSync()` 置 ready 后 `flushPendingAutoPrefetch()` 补预取；历史邮件不预取 |
 | 2026-12-15 | 附件预取可靠性（S1–S4）：待预取队列持久化（`setting` 的 `attachmentPrefetch:<accountId>`），重启续跑；失败退避重试、连接恢复/手动同步立即重试；worker 不可用计为失败；超限跳过条目在设置变化后重试；新增 `db/attachment-prefetch.ts` |
 | 2026-12-15 | 附件页 UI/UX 修复（`docs/attachments-audit.md` §1.3）：删除本地副本成功后把附件写进队列 `skipAttachmentIds` 防止预取下回来；本地清空 / 本地永久删除 / 删本地文件夹补发 `messages` 事件供附件页刷新；打开/预览/另存优先 `local_path`；删除缓存失败不再清库标记 |
+| 2026-12-16 | 附件批量操作（`attachments:batch-download / batch-save / batch-remove / batch-cancel / batch`）：会话级串行执行器复用单条链路；运行期间 `pauseAutoPrefetch` 暂停所有账户启动新预取邮件，结束 `resumeAutoPrefetch` 恢复；见 §7.1 |
+| 2026-12-16 | 自动存档按账户区分归档文件夹（迁移 v25）：`folder.archive_account_id` + `ensureArchiveFolder(account)`，归档目标从共享 `local-inbox` 改为账户专属文件夹；旧共享归档在来源账户唯一时迁入；账户删除保留文件夹并解除绑定 |
+| 2026-12-16 | 迁移 v26：删除本地固定 `local-inbox` / `local-sent`（残留邮件落通用 `local-archive`）；侧栏按当前账户过滤归档文件夹；新增 `folders:ensure-archive` 供本地已删除复原 |
+| 2026-12-16 | 账户归档文件夹允许删除（界面二次确认，主进程只拒绝重命名）；删除后下次归档 / 复原重建空文件夹 |

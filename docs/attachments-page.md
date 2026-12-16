@@ -20,12 +20,12 @@
 - 列表：文件名、大小、状态、操作、所属邮件（主题）、发件人、文件夹、时间；分页/虚拟滚动。
 - 状态：未下载 / 自动下载中 / 下载中 / 已下载 / 失败；下载中显示百分比与取消。
 - 单条操作：下载、打开、在文件夹中显示、复制本地路径、删除本地副本、打开所属邮件。
+- 多选与批量操作（2026-12-16，v2）：多选下载到缓存、批量保存到目录、批量删除本地副本；选中 ≥1 行时工具条切换为批量工具条。
 - 搜索（文件名 / 主题 / 发件人）与文件夹、状态筛选；按时间/大小/文件名排序。
 - 多账户、多文件夹汇总；只统计**启用**文件夹（与侧栏、同步口径一致）。
 
 **不做（v1）**
 
-- 多选与批量下载/批量保存（可作为 v2，接口预留）。
 - 页内预览（图片仍走阅读器里的预览层）。
 - 附件的删除/重命名/移动；附件去重（同一文件出现在多封邮件时按附件行计）。
 - 后台定时扫描附件状态（状态在查询与事件里维护，不做独立守护进程）。
@@ -107,6 +107,12 @@
   「复制文件路径」「删除本地副本」「打开所属邮件」同样在右键菜单。
 - 路径：不在表格里常驻显示（太长）。`title`/右键菜单给完整路径；右键菜单：
   `打开` / `在文件夹中显示` / `复制文件路径` / `删除本地副本` / `打开所属邮件`（未下载时前几项置灰，改为「下载」；已丢失行只有「打开所属邮件」）。
+- **多选与批量（2026-12-16）**：不新增复选框列，沿用邮件列表的交互——普通点击单选、`Ctrl/⌘+点击` 增减、`Shift+点击` 从活动行整段选中、`Ctrl+A` 全选当前已加载行、`Esc` 清空选择。选中 ≥1 行时工具条左侧的文件夹下拉 + 状态分段控件换成批量操作区（高度仍 h-11，不跳动）：`已选 N 项` + `下载` / `保存到…` / `删除本地副本` / 取消选择（✕）；按所选行当前资格禁用。运行中显示 `Spinner + 已处理 / 总数` 与底部 2px 进度线，操作按钮换成 `取消`。选中行右键出批量菜单（`下载` / `保存到…` / `删除本地副本` / `取消选择`），未选中行右键保持单条菜单。
+  - 下载：只把未下载、非进行中、非已丢失的行交给主进程；主进程逐项校验后按顺序串行调 `downloadAttachment`，已下载 / 进行中 / 已丢失跳过。
+  - 保存到…：主进程弹一次目录选择框（取消则不发任务），逐项 `existingLocalFile ?? downloadAttachment` 后 `uniquePath` 复制并写 `local_path` / `recordDownloadPath`；`已丢失` 跳过。
+  - 删除本地副本：只把已下载且 `removable` 的行交给主进程；UI 先弹 Alert 确认（标题「删除 N 个附件的本地副本？」，描述「已另存到其他位置的文件不受影响」），主进程再逐项走 `deleteAttachment`（唯一副本保护、取消预取、写 `skipAttachmentIds`、广播 `removed`）。
+  - 切换筛选、文件夹、排序或搜索词清空选择；翻页保留；刷新后剔除已不在列表的 id；完成 / 取消后清空选择并在底栏显示「已取消 · 完成 N · 跳过 K · 失败 M」（零值项省略）。批量任务只存在于当前会话（重启不续跑）。
+  - **优先级**：批量任务开始时调用 `pauseAutoPrefetchForBatch()`，所有账户暂停启动新的自动预取邮件（正在跑的那封允许收尾）；结束（完成 / 取消 / 异常）后 `resumeAutoPrefetchAfterBatch()` 恢复队列。主进程并发固定为 1。
 - 空态：
   - 没有账户：沿用「还没有配置账户」引导；
   - 有账户但没有附件：「这个邮箱还没有附件」；
@@ -260,6 +266,11 @@ export interface AttachmentProgress {
 | `attachments:locate` | `{ messageId, attachmentId, action: "reveal" \| "copy" }` | `{ ok: boolean; path?: string }` | `reveal` = `shell.showItemInFolder`；`copy` = 复制路径到剪贴板 |
 | `attachments:delete` | `{ messageId, attachmentId }` | `{ ok: boolean; error?: string }` | 删除该附件的缓存目录并清 `cached_at` / `local_path`，状态回到「未下载」；用户另存的文件保留。**本地账户与已归档邮件的附件是唯一副本（服务器已删），主进程拒绝删除**，列表项的 `removable` 字段供 UI 隐藏入口 |
 | `attachments:state` | 事件（主 → 渲染） | `AttachmentStateEvent` | 预取/下载开始与结束；页面用它做行内就地更新 |
+| `attachments:batch-download` | `{ items: AttachmentBatchItem[] }` | `AttachmentBatchSummary` | 串行批量下载到缓存；逐项复用 download 事件，期间暂停新自动预取 |
+| `attachments:batch-save` | `{ items: AttachmentBatchItem[] }` | `AttachmentBatchSummary` | 主进程弹目录选择框后逐项复制到目录并记 `local_path`；取消目录返回 `batchId: null, status: "canceled"` |
+| `attachments:batch-remove` | `{ items: AttachmentBatchItem[] }` | `AttachmentBatchSummary` | 逐项走 `deleteAttachment`（已下载且 removable 才处理，主进程再校验唯一副本） |
+| `attachments:batch-cancel` | `batchId` | `boolean` | 停止当前项（取消其下载）并清空剩余队列 |
+| `attachments:batch` | 事件（主 → 渲染） | `AttachmentBatchState` | 批量任务计数与终态（running / done / canceled）；最多 1000 项（zod） |
 
 - 现有 `attachments:progress` 增加 `source` 字段（不传视为 `manual`）。阅读器的 chip 只对 `manual` 显示百分比，
   保持「预取是静默的」这一产品口径（预取只由新邮件自动触发）。
@@ -401,6 +412,8 @@ onState(cb: (event: AttachmentStateEvent) => void): () => void
 - **不要在列表里读正文**：查询只 JOIN 摘要字段；`SELECT *` 会把 `body_html` 拖进内存（列表查询已有先例，实测 43ms → 2ms）。
 - **页签与筛选的联动**：切到附件页签不改变当前文件夹；从附件页双击邮件会打开邮件页签，附件页签保持打开。
 - **不要在渲染层拼路径**：缓存目录由主进程计算，渲染层只展示 `locate` 返回的路径。
+- **批量任务只跑在主进程**：渲染层只发选中项与资格过滤；不要在前端循环调单条 IPC（无法统一串行、取消、暂停预取，还会绕过唯一副本再校验）。`AttachmentBatchRunner` 同一时间只允许一个任务，重复调用返回 `busy:` 错误而不抛 IPC 异常。
+- **附件页的 Ctrl+A / Esc 走捕获阶段**：否则会落到 App 的全局 `useHotkeys`；捕获监听只在该页签 `active` 且没有弹层 / 菜单时消费，输入框聚焦时放行。
 
 ## 9. 实施步骤
 
@@ -439,6 +452,6 @@ onState(cb: (event: AttachmentStateEvent) => void): () => void
 
 1. 「预下载」只指**正在预下载**；「符合条件但还没开始」= 未下载，不做候选队列。
 2. 侧栏入口放在「选择文件夹」按钮**正上方**（底部固定区），激活时文件夹行不显示选中态。
-3. v1 **不做**多选与批量下载/批量保存；接口按分页预留，v2 再加。
+3. ~~v1 不做多选与批量下载/批量保存~~ → 2026-12-16 按推荐方案实现：多选 + 下载 / 保存到… / 删除本地副本三个批量操作。
 4. 用户另存的副本**算已下载**，定位时优先使用保存路径。
 5. 列表默认**所有账户**；文件夹下拉按账户分组，不再单独提供账户筛选控件（2026-12-14）。

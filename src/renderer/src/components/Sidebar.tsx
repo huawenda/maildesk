@@ -60,11 +60,11 @@ interface SidebarProps {
   /** 附件管理页签是否激活 + 打开入口 */
   attachmentsActive: boolean
   onOpenAttachments: () => void
-  /** MailDesk 本地账户的文件夹（收件箱 / 已发送 / 自建） */
+  /** MailDesk 本地账户的文件夹（当前账户的归档文件夹 / 自建 / 已删除） */
   localFolders: FolderRow[]
   /** 新建本地文件夹 */
   onCreateLocalFolder: () => void
-  /** 本地文件夹右键：重命名 / 删除（收件箱、已发送、已删除不能） */
+  /** 本地文件夹右键：重命名 / 删除（账户归档文件夹、已删除不能） */
   onRenameLocalFolder: (folder: FolderRow) => void
   onDeleteLocalFolder: (folder: FolderRow) => void
   /** 本地「已删除」右键：清空已删除 */
@@ -497,14 +497,8 @@ export function Sidebar({
               ? localFolders.map((folder) => {
                   const active = folder.id === folderId && !activeLabel && !attachmentsActive
                   const count = countModeOf(folder.id) === "total" ? totalOf(folder.id) : unreadOf(folder.id)
-                  const Icon = folder.id === "local-sent"
-                    ? PaperPlaneTilt
-                    : folder.id === "local-inbox"
-                      ? Tray
-                      : folder.id === "local-trash"
-                        ? Trash
-                        : Folder
-                  const fixed = folder.id === "local-inbox" || folder.id === "local-sent"
+                  const Icon = folder.archiveAccountId ? Archive : folder.role === "trash" ? Trash : Folder
+                  const fixed = Boolean(folder.archiveAccountId)
                   // 「已删除」是本地回收站：右键只有清空已删除
                   const isLocalTrash = folder.role === "trash"
                   const row = (
@@ -530,32 +524,48 @@ export function Sidebar({
                       ) : null}
                     </button>
                   )
-                  // 固定入口：收件箱/已发送不能重命名/删除，只提供「清空文件夹…」（2026-12-07 用户要求）；
+                  // 账户归档文件夹不可重命名，但允许连同归档邮件一起删除（二次确认，下次归档会自动重建）；
                   // 「已删除」是回收站，只提供「清空已删除」。
                   return fixed || isLocalTrash ? (
                     <ContextMenu key={folder.id}>
                       <ContextMenuTrigger asChild>{row}</ContextMenuTrigger>
                       <ContextMenuContent className="w-48">
                         {countMenu(folder.id)}
-                        <ContextMenuSeparator />
                         {isLocalTrash ? (
                           // 回收站为空时不禁用（否则红字看起来能点、实际没有 hover）：
                           // 与服务端「已删除」一致，点了只给一句「已删除是空的」
-                          <ContextMenuItem
-                            variant="destructive"
-                            onSelect={() => onEmptyLocalTrash?.(folder.id)}
-                          >
-                            <Trash className="size-3.5" />
-                            {"清空已删除" + (totalOf(folder.id) ? "（" + totalOf(folder.id) + " 封）" : "")}
-                          </ContextMenuItem>
+                          <>
+                            <ContextMenuSeparator />
+                            <ContextMenuItem
+                              variant="destructive"
+                              onSelect={() => onEmptyLocalTrash?.(folder.id)}
+                            >
+                              <Trash className="size-3.5" />
+                              {"清空已删除" + (totalOf(folder.id) ? "（" + totalOf(folder.id) + " 封）" : "")}
+                            </ContextMenuItem>
+                          </>
                         ) : (
-                          <ContextMenuItem
-                            disabled={totalOf(folder.id) === 0}
-                            onSelect={() => onEmptyFolder(folder.id)}
-                          >
-                            <Broom className="size-3.5 text-mac-label-secondary" />
-                            清空文件夹…
-                          </ContextMenuItem>
+                          <>
+                            <ContextMenuItem
+                              disabled={totalOf(folder.id) === 0}
+                              onSelect={() => onEmptyFolder(folder.id)}
+                            >
+                              <Broom className="size-3.5 text-mac-label-secondary" />
+                              清空文件夹…
+                            </ContextMenuItem>
+                            {folder.archiveAccountId ? (
+                              <>
+                                <ContextMenuSeparator />
+                                <ContextMenuItem
+                                  variant="destructive"
+                                  onSelect={() => onDeleteLocalFolder(folder)}
+                                >
+                                  <Trash className="size-3.5" />
+                                  删除文件夹
+                                </ContextMenuItem>
+                              </>
+                            ) : null}
+                          </>
                         )}
                       </ContextMenuContent>
                     </ContextMenu>
@@ -571,7 +581,7 @@ export function Sidebar({
                         <ContextMenuSeparator />
                         <ContextMenuItem variant="destructive" onSelect={() => onDeleteLocalFolder(folder)}>
                           <Trash className="size-3.5" />
-                          删除
+                          删除文件夹
                         </ContextMenuItem>
                       </ContextMenuContent>
                     </ContextMenu>

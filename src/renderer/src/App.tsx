@@ -434,6 +434,15 @@ export default function App() {
     }
   }, [live, folderTick])
 
+  // 侧栏 MailDesk 分组只展示当前选中账户的归档文件夹（其他账户的归档文件夹仍可在移动到/附件页使用）
+  const sidebarLocalFolders = useMemo(
+    () =>
+      localFolders.filter(
+        (folder) => !folder.archiveAccountId || folder.archiveAccountId === activeAccountId
+      ),
+    [localFolders, activeAccountId]
+  )
+
   // 当前阅读器实际显示的邮件：文件夹页签用 selectedId，邮件页签用页签自己的 id
   const readerMessageId = tabs.activeId === "folder" ? selectedId : (tabs.activeMessage?.id ?? null)
 
@@ -825,16 +834,33 @@ export default function App() {
 
   const restoreMessage = useCallback(
     (id: string) => {
-      // MailDesk 本地「已删除」里的邮件复原到本地收件箱，其余一律回服务器收件箱
+      // MailDesk 本地「已删除」里的邮件复原到当前账户的归档文件夹（按需创建），其余一律回服务器收件箱
       const localTrashId = localFolders.find((folder) => folder.role === "trash")?.id
-      const target = folderId === localTrashId ? "local-inbox" : inboxFolderId
-      if (!target) {
+      if (folderId === localTrashId) {
+        if (!activeAccountId) {
+          showNotice("复原失败 · 找不到归档文件夹")
+          return
+        }
+        void mail.folders
+          .ensureArchive(activeAccountId)
+          .then((folder) => {
+            if (!folder) {
+              showNotice("复原失败 · 找不到归档文件夹")
+              return
+            }
+            setFolderTick((tick) => tick + 1)
+            moveMessage(id, folder.id)
+          })
+          .catch((error) => showNotice("复原失败 · " + describeIpcError(error)))
+        return
+      }
+      if (!inboxFolderId) {
         showNotice("复原失败 · 找不到收件箱")
         return
       }
-      moveMessage(id, target)
+      moveMessage(id, inboxFolderId)
     },
-    [folderId, localFolders, inboxFolderId, moveMessage, showNotice]
+    [activeAccountId, folderId, localFolders, inboxFolderId, moveMessage, showNotice]
   )
 
   const deleteIds = useCallback(
@@ -1723,7 +1749,7 @@ export default function App() {
               tabs.openAttachments()
               if (collapsed) peek.close()
             }}
-            localFolders={localFolders}
+            localFolders={sidebarLocalFolders}
             onCreateLocalFolder={() => setNewLocalFolderOpen(true)}
             onRenameLocalFolder={(folder) => setLocalFolderAction({ mode: "rename", folder })}
             onDeleteLocalFolder={(folder) => setLocalFolderAction({ mode: "delete", folder })}
@@ -2004,8 +2030,13 @@ export default function App() {
             setItems([])
             setSelectedId(null)
             setSelectedIds([])
-            const fallback = localFolders.find((folder) => folder.path.endsWith("/Inbox")) ?? localFolders[0]
+            const rest = localFolders.filter((folder) => folder.id !== done.folder.id)
+            const fallback =
+              rest.find((folder) => folder.archiveAccountId === activeAccountId) ??
+              rest.find((folder) => folder.role === "trash") ??
+              rest[0]
             if (fallback) setFolderId(fallback.id)
+            else if (inboxFolderId) setFolderId(inboxFolderId)
           }
           showNotice(`已删除「${done.folder.name}」`, "neutral")
         }}

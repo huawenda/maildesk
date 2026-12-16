@@ -22,23 +22,17 @@ import {
 } from "../db/folders"
 import {
   countFolder,
-  countMessagesNeedingBody,
   getMessageLocator,
-  hasUnresolvedInlineImages,
   markFolderReadRows,
   messageLocators,
-  updateFlagsByUid,
 } from "../db/messages"
 import { getSettings } from "../db/settings"
-import { countPendingMovesForAccount } from "../db/pending"
 import {
   abandonIncompletePasses,
   deletePendingFlag,
-  folderSyncStates,
   getFolderSyncFacts,
   loadFolderServerSnapshots,
   loadPendingFlags,
-  recentSyncPassSummaries,
   saveFolderServerSnapshot,
   upsertPendingFlag
 } from "../db/sync-state"
@@ -62,6 +56,10 @@ import { FirstSyncController } from "./first-sync-flow"
 import { flushPendingFlags, forgetPendingFlags as forgetPendingFlagsOp } from "./pending-flags"
 import { reconcileAccount as runReconcileAccount } from "./reconcile-account"
 import { ServerEventsController } from "./server-events"
+import { fetchBodyNow as fetchBodyNowOp } from "./body-fetch"
+import { fetchChangedFlags as fetchChangedFlagsOp, serverCaps as serverCapsOf } from "./condstore"
+import { buildSyncSnapshot } from "./snapshot"
+import { SyncLifecycle, pollFoldersWith } from "./lifecycle"
 import { syncFolder as runSyncFolder, type SyncPassContext } from "./sync-pass"
 import { runArchivePass } from "./archive-pass"
 import { runEmptyPass } from "./empty-pass"
@@ -84,20 +82,6 @@ const SECONDARY_LIMIT = 200
  * 正文下载的并发连接数由设置项 `bodyConcurrency` 提供（1–6，默认 5）。
  * 附件预取复用 worker 0：不额外占会话，imapflow 会把同一条连接上的命令串起来。
  */
-/** 重连退避上限。 */
-const BACKOFF_MAX = 60_000
-/**
- * 兜底轮询间隔。IDLE 在部分服务商（实测 QQ）上不会主动推送新邮件，只有客户端再说话时才回
- * EXISTS；所以除了保持 IDLE，还要定时轻量地对 INBOX 做一次增量同步（SELECT 一次，几十毫秒）。
- */
-const POLL_INTERVAL = 60_000
-/**
- * 双向对账间隔：本地 ↔ 服务端的差异（删信、移动、已读态）只能靠对比 UID 集合发现，
- * QQ 不推 VANISHED 也没有 CONDSTORE，所以定时做一次全账户比对。
- */
-const RECONCILE_INTERVAL = 3 * 60_000
-/** 自动存档检查间隔：6 小时扫一轮；两次运行至少隔 1 小时，避免频繁触网。 */
-const ARCHIVE_INTERVAL = 6 * 60 * 60_000
 const ARCHIVE_MIN_GAP = 60 * 60_000
 /** 对账多久做一次全量扫描（按轮数算，5 轮 × 3 分钟 = 15 分钟）。其余轮次只看 STATUS 快照。 */
 const DEEP_RECONCILE_EVERY = 5
@@ -157,11 +141,8 @@ export class SyncEngine {
   private lastSyncAt?: number
   private startedAt?: number
   private progress?: { folder: string; fetched: number; total: number }
-  private failures = 0
-  private retryTimer: NodeJS.Timeout | null = null
-  private pollTimer: NodeJS.Timeout | null = null
-  private reconcileTimer: NodeJS.Timeout | null = null
-  private archiveTimer: NodeJS.Timeout | null = null
+  /** 后台定时器与断线重连调度 */
+  private readonly lifecycle: SyncLifecycle
   private reconciling = false
   /** 上一次对账的开始时刻：手动同步与 3 分钟定时器排队撞车时，跳过刚跑过的定时轮。 */
   private lastReconcileStartedAt = 0
@@ -203,14 +184,31 @@ export class SyncEngine {
   /** 用户在安全点停止归档 / 清空（不停止引擎，只结束当前轮）。 */
   private archiveHalt = false
   private emptyHalt = false
-  private nextPollAt?: number
-  private nextReconcileAt?: number
-  private nextRetryAt?: number
 
   constructor(
     private readonly account: Account,
     private readonly hooks: EngineHooks
   ) {
+    this.lifecycle = new SyncLifecycle({
+      accountEmail: account.email,
+      stopped: () => this.stopped,
+      connectionUsable: () => this.connectionUsable(),
+      setError: (message) => this.setState("error", { error: message }),
+      schedule: (task) => {
+        void this.schedule(async () => {
+          await task()
+        }).catch(() => undefined)
+      },
+      reconcile: (reason) => {
+        void this.schedule(() => this.reconcileAccount(reason)).catch(() => undefined)
+      },
+      dropDeadConnection: () => this.dropDeadConnection(),
+      maybeArchiveOnTimer: () => this.maybeArchiveOnTimer(),
+      bootstrap: () => {
+        void this.schedule(() => this.bootstrap()).catch(() => undefined)
+      },
+      pollFolders: () => this.pollFolders()
+    })
     this.connection = new ConnectionHost({
       account,
       stopped: () => this.stopped,
@@ -218,7 +216,7 @@ export class SyncEngine {
       onFail: (message) => this.fail("network", message),
       onScheduleReconnect: () => this.scheduleReconnect(),
       onConnected: () => {
-        this.failures = 0
+        this.lifecycle.noteConnected()
         this.error = undefined
       },
       onExists: (path) => this.handleExistsEvent(path),
@@ -344,96 +342,35 @@ export class SyncEngine {
    * 所以打开面板不会打断正在跑的同步。
    */
   snapshot(): AccountSyncSnapshot {
-    const folders = listFolders(this.account.id)
-    const enabled = folders.filter((folder) => folder.enabled)
-    const syncStates = folderSyncStates(this.account.id)
-    let localMessages = 0
-    let unread = 0
-    for (const folder of enabled) {
-      localMessages += folder.totalCount
-      unread += folder.unreadCount
-    }
-    return {
-      accountId: this.account.id,
-      email: this.account.email,
-      displayName: this.account.displayName,
-      host: this.account.imapHost,
-      port: this.account.imapPort,
-      security: this.account.security,
+    return buildSyncSnapshot({
+      account: this.account,
       state: this.state,
-      folder: this.folderPath,
+      folderPath: this.folderPath,
       error: this.error,
       startedAt: this.startedAt,
       lastSyncAt: this.lastSyncAt,
       progress: this.progress,
-      bodies: this.bodies.progress,
+      bodiesProgress: this.bodies.progress,
       backfilling: this.backfill.running,
+      backfillProgress: this.backfill.progress,
       reconciling: this.reconciling,
       pendingTasks: this.pendingTasks,
       pendingFlags: this.pendingFlags.size,
-      pendingMoves: countPendingMovesForAccount(this.account.id),
       archiving: this.archivePromise !== null,
       emptying: this.emptyTask !== null,
-      recentPasses: recentSyncPassSummaries(this.account.id),
       firstSync: this.firstSyncFlow.snapshot,
-      nextPollAt: this.nextPollAt,
-      nextReconcileAt: this.nextReconcileAt,
-      nextRetryAt: this.nextRetryAt,
-      totals: {
-        enabledFolders: enabled.length,
-        localMessages,
-        unread,
-        missingBody: countMessagesNeedingBody(this.account.id)
-      },
-      folders: folders.map((folder) => {
-        const state = syncStates.get(folder.id)
-        return {
-          id: folder.id,
-          path: folder.path,
-          name: folder.name,
-          role: folder.role,
-          enabled: folder.enabled,
-          localCount: folder.totalCount,
-          unreadCount: folder.unreadCount,
-          serverCount: this.serverCounts.get(folder.id) ?? null,
-          lastSyncedUid: folder.lastSyncedUid,
-          uidNext: folder.uidNext,
-          backfillUid: folder.backfillUid,
-          backfill:
-            this.backfill.progress?.folderId === folder.id
-              ? { done: this.backfill.progress.done, total: this.backfill.progress.total }
-              : null,
-          busy:
-            this.state === "fetching" && this.folderPath === folder.path
-              ? "fetching"
-              : this.backfill.progress?.folderId === folder.id
-                ? "backfilling"
-                : null,
-          lastSyncAt: this.lastFolderSyncAt.get(folder.id) ?? null,
-          syncMode: state?.mode ?? null,
-          lastScanAt: state?.lastScanAt ?? null,
-          lastError: state?.lastError ?? null,
-          highestModseq: state?.highestModseq ?? null,
-          syncEpoch: state?.syncEpoch ?? 0
-        }
-      })
-    }
+      nextPollAt: this.lifecycle.nextPollAt,
+      nextReconcileAt: this.lifecycle.nextReconcileAt,
+      nextRetryAt: this.lifecycle.nextRetryAt,
+      serverCounts: this.serverCounts,
+      lastFolderSyncAt: this.lastFolderSyncAt
+    })
   }
 
   stop(): void {
     this.stopped = true
-    if (this.retryTimer) clearTimeout(this.retryTimer)
-    this.retryTimer = null
-    if (this.pollTimer) clearInterval(this.pollTimer)
-    this.pollTimer = null
-    if (this.reconcileTimer) clearInterval(this.reconcileTimer)
-    this.reconcileTimer = null
-    if (this.archiveTimer) clearInterval(this.archiveTimer)
-    this.archiveTimer = null
+    this.lifecycle.dispose()
     this.serverEvents.reset()
-    this.nextPollAt = undefined
-    this.nextReconcileAt = undefined
-    this.nextRetryAt = undefined
     // 终止进行中的附件下载（含重试退避中的任务）并广播 canceled，下载管理器里不会留下永远「下载中」的行
     this.prefetch.dispose()
     this.attachments.cancelAll()
@@ -473,7 +410,7 @@ export class SyncEngine {
 
   syncNow(): Promise<void> {
     return this.schedule(async () => {
-      this.failures = 0
+      this.lifecycle.noteConnected()
       this.startedAt = Date.now()
       try {
         await this.ensureConnected()
@@ -519,47 +456,17 @@ export class SyncEngine {
 
   /** 归档等已在同步队列里的调用方用这个：再 schedule 一次会自锁。 */
   private fetchBodyNow(messageId: string): Promise<boolean> {
-    return (async () => {
-      const locator = getMessageLocator(messageId)
-      if (locator.hasBody) {
-        if (this.repairedInline.has(messageId) || !hasUnresolvedInlineImages(messageId)) return true
-        const folder = getFolder(locator.folderId)
-        if (!folder) return true
-        await this.ensureConnected()
-        const client = this.client
-        if (!client) return true
-        const lock = await client.getMailboxLock(folder.path)
-        try {
-          const found = await client.fetchOne(String(locator.uid), { bodyStructure: true }, { uid: true })
-          if (!found || !found.bodyStructure) return true
-          const repaired = await this.bodies.repairInlineImages(
-            locator.uid,
-            messageId,
-            found.bodyStructure,
-            client
-          )
-          // 只有真补上了才记住；网络失败下次打开还能再试
-          if (repaired) this.repairedInline.add(messageId)
-        } finally {
-          lock.release()
-        }
-        return true
-      }
-      const folder = getFolder(locator.folderId)
-      if (!folder) return false
-      await this.ensureConnected()
-      const client = this.client
-      if (!client) return false
-      const lock = await client.getMailboxLock(folder.path)
-      try {
-        const found = await client.fetchOne(String(locator.uid), { bodyStructure: true }, { uid: true })
-        if (!found || !found.bodyStructure) return false
-        await this.fetchBodies(folder.id, [{ uid: locator.uid, structure: found.bodyStructure }], client)
-        return getMessageLocator(messageId).hasBody
-      } finally {
-        lock.release()
-      }
-    })()
+    return fetchBodyNowOp(
+      {
+        client: () => this.client,
+        ensureConnected: () => this.ensureConnected(),
+        repairedInline: this.repairedInline,
+        repairInlineImages: (uid, id, structure, client) =>
+          this.bodies.repairInlineImages(uid, id, structure, client),
+        fetchBodies: (folderId, items, client) => this.fetchBodies(folderId, items, client)
+      },
+      messageId
+    )
   }
 
   /** 附件下载交给 AttachmentDownloader（见 sync/attachment-download.ts），这里只保留对外 API。 */
@@ -859,38 +766,15 @@ export class SyncEngine {
   }
 
   private startReconcileTimer(): void {
-    if (this.reconcileTimer) return
-    this.nextReconcileAt = Date.now() + RECONCILE_INTERVAL
-    this.reconcileTimer = setInterval(() => {
-      this.nextReconcileAt = Date.now() + RECONCILE_INTERVAL
-      if (this.stopped) return
-      if (!this.connectionUsable()) {
-        this.dropDeadConnection()
-        return
-      }
-      // 对账会逐个文件夹取 UID+FLAGS，排在同步队列里，别和正文拉取抢锁
-      void this.schedule(() => this.reconcileAccount("timer")).catch(() => undefined)
-    }, RECONCILE_INTERVAL)
+    this.lifecycle.startReconcileTimer()
   }
 
   private startArchiveTimer(): void {
-    if (this.archiveTimer) return
-    this.archiveTimer = setInterval(() => this.maybeArchiveOnTimer(), ARCHIVE_INTERVAL)
+    this.lifecycle.startArchiveTimer()
   }
 
   private startPolling(): void {
-    if (this.pollTimer) return
-    this.nextPollAt = Date.now() + POLL_INTERVAL
-    this.pollTimer = setInterval(() => {
-      this.nextPollAt = Date.now() + POLL_INTERVAL
-      if (this.stopped) return
-      if (!this.connectionUsable()) {
-        this.dropDeadConnection()
-        return
-      }
-      // 轮询走同步队列，永远排在手动同步与正文拉取之后；失败只记日志，不打断连接
-      void this.schedule(() => this.pollFolders()).catch(() => undefined)
-    }, POLL_INTERVAL)
+    this.lifecycle.startPolling()
   }
 
   /** 主连接是否可用（usable=false 往往意味着 socket 已经半死，等 close 事件可能永远等不到）。 */
@@ -900,14 +784,7 @@ export class SyncEngine {
 
   /** 当前连接实际可用的增量能力；QRESYNC 隐含 CONDSTORE。 */
   private serverCaps(client: ImapFlow): { qresync: boolean; condstore: boolean } {
-    const qresync = client.enabled.has("QRESYNC") || client.capabilities.has("QRESYNC")
-    return {
-      qresync,
-      condstore:
-        qresync ||
-        client.enabled.has("CONDSTORE") ||
-        client.capabilities.has("CONDSTORE")
-    }
+    return serverCapsOf(client)
   }
 
   /** 本地批量操作期间暂停服务器事件处理，避免和本地行变更抢顺序。 */
@@ -920,32 +797,16 @@ export class SyncEngine {
     }
   }
 
-  /**
-   * 只有 CONDSTORE、没有 QRESYNC 时的补丁：拉取 modseq 之后变化的标志。
-   * 删除无法由 CHANGEDSINCE 得到，仍交给对账的 UID 差集；这里只对齐已读/星标。
-   */
-  private async fetchChangedFlags(folder: Folder, changedSince: string): Promise<number> {
-    const client = this.client
-    if (!client) return 0
-    let changed = 0
-    for await (const message of client.fetch(
-      "1:*",
-      { uid: true, flags: true },
-      { changedSince: BigInt(changedSince) }
-    )) {
-      if (this.stopped) break
-      const uid = Number(message.uid)
-      if (!Number.isFinite(uid)) continue
-      const updated = updateFlagsByUid(
-        folder.id,
-        uid,
-        message.flags?.has("\\Seen") ?? false,
-        message.flags?.has("\\Flagged") ?? false
-      )
-      if (updated) changed += 1
-    }
-    this.serverEvents.noteFlagChanges(folder.id, changed)
-    return changed
+  private fetchChangedFlags(folder: Folder, changedSince: string): Promise<number> {
+    return fetchChangedFlagsOp(
+      {
+        client: () => this.client,
+        stopped: () => this.stopped,
+        noteFlagChanges: (folderId, count) => this.serverEvents.noteFlagChanges(folderId, count)
+      },
+      folder,
+      changedSince
+    )
   }
 
   /** 丢掉已不可用的主连接并安排重连；连接还活着时什么都不做。 */
@@ -958,34 +819,21 @@ export class SyncEngine {
     this.connection.startHealthWatch()
   }
 
-  /**
-   * 60s 兜底轮询：对所有「已启用且同步过」的文件夹各做一次常规增量（quiet，不切状态灯）。
-   * 只从各自游标往后取新 UID，不枚举 1:*；删除/移动/已读这些旧邮件的变化仍交给对账。
-   */
-  private async pollFolders(): Promise<void> {
-    if (!this.connectionUsable() || this.stopped) return
-    // 新文件夹（uidValidity 还是 null）没有游标，交给 syncAll 先建游标
-    const folders = listFolders(this.account.id).filter(
-      (folder) => folder.enabled && folder.uidValidity !== null
-    )
-    for (const folder of folders) {
-      if (this.stopped) return
-      try {
-        await this.syncFolder(folder, this.syncLimit(folder), true)
-      } catch (error) {
-        // 连接断了：先自愈，别拿死连接把剩下的文件夹都试一遍
-        if (!this.connectionUsable()) {
-          this.dropDeadConnection()
-          return
-        }
-        // 单个箱子失败（权限、刚被删）不影响其他文件夹继续轮询
-        logger.error("[sync] poll folder failed", this.account.email, folder.path, String(error))
+  private pollFolders(): Promise<void> {
+    return pollFoldersWith({
+      accountId: this.account.id,
+      accountEmail: this.account.email,
+      stopped: () => this.stopped,
+      connectionUsable: () => this.connectionUsable(),
+      dropDeadConnection: () => this.dropDeadConnection(),
+      syncFolder: (folder, limit, quiet) => this.syncFolder(folder, limit, quiet),
+      syncLimit: (folder) => this.syncLimit(folder),
+      openInboxForIdle: () => this.openInboxForIdle(),
+      onIdle: () => {
+        this.lastSyncAt = Date.now()
+        this.setState("idling")
       }
-    }
-    if (!this.connectionUsable()) return
-    await this.openInboxForIdle()
-    this.lastSyncAt = Date.now()
-    this.setState("idling")
+    })
   }
 
   private async ensureConnected(): Promise<void> {
@@ -1013,16 +861,7 @@ export class SyncEngine {
   }
 
   private scheduleReconnect(): void {
-    if (this.stopped || this.retryTimer) return
-    this.failures += 1
-    const delay = Math.min(1000 * 2 ** Math.min(this.failures, 6), BACKOFF_MAX)
-    if (this.failures >= 3) this.setState("error", { error: "连接中断，正在重试" })
-    this.nextRetryAt = Date.now() + delay
-    this.retryTimer = setTimeout(() => {
-      this.retryTimer = null
-      this.nextRetryAt = undefined
-      void this.schedule(() => this.bootstrap()).catch(() => undefined)
-    }, delay)
+    this.lifecycle.scheduleReconnect()
   }
 
   private fail(_code: string, message: string): void {
@@ -1047,7 +886,7 @@ export class SyncEngine {
       this.maybeArchiveOnTimer()
     } else {
       this.dropDeadConnection()
-      if (!this.retryTimer) this.scheduleReconnect()
+      this.scheduleReconnect()
     }
   }
 

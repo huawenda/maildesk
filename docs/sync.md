@@ -32,6 +32,10 @@
 | `src/main/sync/reconcile-account.ts` | 账户级对账编排：文件夹树刷新时机、浅/深对账判定、`pending_move` 合并与快照落库 |
 | `src/main/sync/pending-flags.ts` | 待推送已读/未读标志：推送服务器（按文件夹分组 STORE）与按 UID 清理 |
 | `src/main/sync/server-events.ts` | 服务器侧事件（VANISHED/FLAGS）落库与 200ms 合并上报 |
+| `src/main/sync/lifecycle.ts` | 后台定时器（轮询 / 对账 / 归档）与断线退避重连调度、兜底轮询循环 |
+| `src/main/sync/condstore.ts` | 连接增量能力判定与 CONDSTORE CHANGEDSINCE 标志补丁 |
+| `src/main/sync/body-fetch.ts` | 点开邮件时按需补正文 / 内嵌图 |
+| `src/main/sync/snapshot.ts` | 「同步状态」面板只读快照构建 |
 | `src/main/sync/message-ops.ts` | 删除服务器副本、移动/复制（本地↔服务器）、删除（垃圾箱/永久），由引擎注入连接与调度上下文 |
 | `src/main/sync/archive-pass.ts` | 归档轮次执行（规则、sync_pass、进度与事件） |
 | `src/main/sync/empty-pass.ts` | 清空文件夹执行（服务器分批删除、复查、本地分批删行） |
@@ -859,6 +863,7 @@ FTS5 的触发器挂在 `message` 的 INSERT/DELETE/UPDATE 上；删文件夹必
 | 2026-12-16 | 自动存档按账户区分归档文件夹（迁移 v25）：`folder.archive_account_id` + `ensureArchiveFolder(account)`，归档目标从共享 `local-inbox` 改为账户专属文件夹；旧共享归档在来源账户唯一时迁入；账户删除保留文件夹并解除绑定 |
 | 2026-12-16 | 迁移 v26：删除本地固定 `local-inbox` / `local-sent`（残留邮件落通用 `local-archive`）；侧栏按当前账户过滤归档文件夹；新增 `folders:ensure-archive` 供本地已删除复原 |
 | 2026-12-16 | 账户归档文件夹允许删除（界面二次确认，主进程只拒绝重命名）；删除后下次归档 / 复原重建空文件夹 |
+| 2026-12-16 | 架构整改第 4 期续：抽出 `sync/lifecycle.ts`（定时器/重连调度/兜底轮询）、`sync/condstore.ts`、`sync/body-fetch.ts` 与 `sync/snapshot.ts`；`engine.ts` 1,362 → 1,201 行（相对整改前 3,135 行减少约 62%） |
 | 2026-12-16 | 架构整改第 4 期续：抽出 `sync/reconcile-account.ts`（账户级对账编排）、`sync/pending-flags.ts`（待推送已读推送/清理）与 `sync/server-events.ts`（VANISHED/FLAGS 落库与合并上报）；`engine.ts` 1,555 → 1,362 行（相对整改前 3,135 行减少约 57%） |
 | 2026-12-16 | 架构整改第 4 期续：抽出 `sync/first-sync-flow.ts`（首次同步状态机与暂停/恢复）；`engine.ts` 1,697 → 1,555 行（相对整改前 3,135 行减少约 50%）。服务器事件/重连、对账与待推送标志仍在引擎内 |
 | 2026-12-16 | 架构整改第 4 期续：再抽出 `sync/prefetch.ts`（自动预取队列/重试/暂停）与 `sync/backfill.ts`（历史回溯与旧数据修补）；`engine.ts` 2,115 → 1,697 行（相对整改前 3,135 行减少约 46%）。首次同步状态机、服务器事件/重连、对账与待推送标志仍在引擎内 |

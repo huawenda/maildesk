@@ -1,6 +1,6 @@
 # MailDesk 架构审计与整改方案
 
-> 状态：第 1–5 期已实施（第 4 期已拆出连接主机、单箱同步轮次、自动预取、历史回溯、首次同步状态机、账户级对账、待推送标志与服务器事件，engine 1,362 行；重连调度/轮询定时器/状态快照仍在引擎内；typecheck / check:docs / 34 文件 230 例单测通过；待用户冒烟）
+> 状态：第 1–5 期已实施。第 4 期同步引擎拆分已收尾：`engine.ts` 3,135 → 1,120 行，逻辑拆入连接/同步轮次/消息/归档/清空/预取/回溯/首次同步/对账/生命周期/快照等 18 个引擎领域模块，剩余仅字段声明、构造函数装配、状态切换与薄转发（评审决定不再为行数继续拆）。typecheck / check:docs / 34 文件 230 例单测通过；真实账户回归待用户冒烟
 > 日期：2026-12-16
 > 涉及分支：`main`
 > 现有实现：见 [docs/sync.md](sync.md)、[docs/data-model.md](data-model.md)、[docs/attachments-page.md](attachments-page.md)、[docs/attachments-audit.md](attachments-audit.md)
@@ -42,12 +42,13 @@ src/main/
     handle.ts      泛型 handler 包装：自动校验 + 返回类型约束
     index.ts       只做调用转发
   sync/
-    events.ts      事件订阅与广播（窗口发送通过注入）
-    engine-registry.ts   引擎生命周期
-    attachment-service.ts  附件查询/按需下载/状态对账
-    operations.ts  消息与文件夹操作编排
-    download-tracker.ts    纯内存下载任务表（可测）
-    manager.ts     兼容导出层（逐步收敛）
+    engine.ts       SyncEngine 门面：状态切换、串行队列、控制器装配与薄转发
+    connection-host.ts / lifecycle.ts / condstore.ts   连接、定时器与重连、增量能力
+    sync-pass.ts / first-sync-flow.ts / reconcile-account.ts / backfill.ts   同步轮次与状态机
+    prefetch.ts / archive-control.ts / empty-control.ts / archive-pass.ts / empty-pass.ts   预取/归档/清空控制
+    message-ops.ts / message-facade.ts / operations.ts   消息与文件夹写操作
+    attachment-service.ts / attachment-download.ts / pending-flags.ts / server-events.ts / snapshot.ts / body-fetch.ts   附件、待推送标志、服务器事件、快照与正文
+    events.ts / engine-registry.ts / download-tracker.ts / broadcast.ts / manager.ts   事件、引擎生命周期、下载任务表、广播与兼容门面
   attachments-fs.ts    纯文件系统辅助（可测）
   attachments-export.ts   注入下载/广播/对话框依赖
   attachment-batch.ts    可实例化的批量执行器
@@ -110,16 +111,16 @@ src/renderer/src/
 
 **实施备注**：`AttachmentsPage` 的数据编排此前已在 `use-attachments`；`AccountDialog` 已拆为 `hooks/use-account-form.ts`（字段/测试/保存/发现/向导编排）与 `components/AccountSteps.tsx`（三步展示组件），弹窗本身只做壳。
 
-### 第 4 期：`SyncEngine` 拆分与可靠停机（核心已实施）
+### 第 4 期：`SyncEngine` 拆分与可靠停机（已实施）
 
 - `WorkTracker`：统一登记 queue、归档、清空、回溯、附件下载；`stopAndDrain` 等待全部登记项并带超时。
-- 抽 `ConnectionHost`（连接、worker 连接、健康检查、重连退避、IDLE 开关、`withMailboxLock`）。
-- 抽纯轮次模块 `sync-pass` / `archive-pass` / `message-ops`，依赖注入端口，补 vitest（排序、取消、失败恢复、guard 拦截）。
+- 抽 `ConnectionHost`（连接、worker 连接、健康检查、断开回收）与 `lifecycle`（重连退避、轮询/对账/归档定时器）。
+- 抽轮次模块 `sync-pass` / `first-sync-flow` / `reconcile-account` / `backfill` / `archive-pass` / `empty-pass` / `message-ops` / `prefetch` 等，依赖注入端口；纯逻辑 `plan` / `guards` / `work-tracker` 等已有 vitest 覆盖。
 - `SyncEngine` 保留账户级门面，对外方法签名不变。
 - `main/index.ts`：`before-quit` 首次 `preventDefault` → `await stopAllWithTimeout(5s)` → `closeDb()` → `app.quit()`。
 - 更新 `docs/sync.md`、`docs/sync-engine-rework.md`。
 
-**实施备注**：`WorkTracker`、`stopAndDrain`（覆盖 queue/backfill/archive/empty + 附件 `whenIdle`）、`before-quit` 优雅停机、`message-ops.ts` / `archive-pass.ts` / `empty-pass.ts` 已落地，`engine.ts` 3,135 → 2,478 行，新增 `work-tracker.test.ts`（5 例）。续一轮再抽出 `connection-host.ts`（主连接/正文 worker/健康检查/断开回收）与 `sync-pass.ts`（`syncFolder` / `syncFolderOnce` + 断流重试），随后再抽出 `prefetch.ts`（自动预取队列/重试/暂停）、`backfill.ts`（历史回溯与旧数据修补）、`first-sync-flow.ts`（首次同步状态机/暂停恢复）、`reconcile-account.ts`（账户级对账编排）、`pending-flags.ts`（待推送已读推送/清理）、`server-events.ts`（VANISHED/FLAGS 落库与合并上报）、`lifecycle.ts`（定时器与断线重连调度/兜底轮询）、`condstore.ts`、`body-fetch.ts`、`snapshot.ts`、`message-facade.ts`（已读登记/移动/整箱已读/本地变更刷新/进入 IDLE）与 `archive-control.ts`（归档互斥/停止/定时触发），`engine.ts` 1,137 行（较整改前减少约 64%）。剩余主要是字段声明、构造函数装配、状态切换与对外方法转发；真实账户同步/归档/移动回归需手测。
+**实施备注**：`WorkTracker`、`stopAndDrain`（覆盖 queue/backfill/archive/empty + 附件 `whenIdle`）、`before-quit` 优雅停机、`message-ops.ts` / `archive-pass.ts` / `empty-pass.ts` 已落地，`engine.ts` 3,135 → 2,478 行，新增 `work-tracker.test.ts`（5 例）。续一轮再抽出 `connection-host.ts`（主连接/正文 worker/健康检查/断开回收）与 `sync-pass.ts`（`syncFolder` / `syncFolderOnce` + 断流重试），随后再抽出 `prefetch.ts`（自动预取队列/重试/暂停）、`backfill.ts`（历史回溯与旧数据修补）、`first-sync-flow.ts`（首次同步状态机/暂停恢复）、`reconcile-account.ts`（账户级对账编排）、`pending-flags.ts`（待推送已读推送/清理）、`server-events.ts`（VANISHED/FLAGS 落库与合并上报）、`lifecycle.ts`（定时器与断线重连调度/兜底轮询）、`condstore.ts`、`body-fetch.ts`、`snapshot.ts`、`message-facade.ts`（已读登记/移动/整箱已读/本地变更刷新/进入 IDLE）、`archive-control.ts`（归档互斥/停止/定时触发）与 `empty-control.ts`（清空互斥/停止），`engine.ts` 1,120 行（较整改前减少约 64%）。剩余主要是字段声明、构造函数装配、状态切换与对外薄转发；评审决定引擎拆分到此结束（继续拆只搬动状态字段/装配代码，收益低、回归风险高）；真实账户同步/归档/移动回归需手测。
 
 ### 第 4.5 期（可选，需先改 PRD）：大文件夹列表
 

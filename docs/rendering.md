@@ -15,7 +15,7 @@
 
 | 文件 | 职责 |
 | --- | --- |
-| `src/renderer/src/App.tsx` | 取数、选中/多选、页签、滚动位置记忆、把 `MessageDetail` 交给阅读器 |
+| `src/renderer/src/App.tsx` | 组装领域 hooks（`useAccounts` / `useFolders` / `useFolderMessages` / `useMessageBody`）、选中/多选、页签与滚动位置记忆，把 `MessageDetail` 交给阅读器 |
 | `src/renderer/src/components/Reader.tsx` | 页头（主题 / 发件人 / 收件人 / 附件）+ 正文二选一 + 右键菜单 + 发件人抽屉 |
 | `src/renderer/src/components/HtmlBody.tsx` | HTML 清洗、CSP、iframe 组装、对比度兜底、失败图片、引用折叠、尺寸测量 |
 | `src/renderer/src/components/MessageList.tsx` | 列表虚拟滚动、分组 / 吸顶、紧凑表格、列宽拖拽 |

@@ -408,7 +408,7 @@
 - 持久化：全部走 SQLite `setting` 表；`density` / `sidebarCollapsed` / `fontSize` 同时冗余一份到 localStorage，保证首帧不闪。**写库失败必须提示**（右上角 Toast「设置未能保存，请重试」），不能静默吞掉。
 - **外观分组**：同一页内按「列表 / 阅读 / 系统」三组排列，**每组是「组标题 + 一张浅灰圆角卡片」**（2026-11-28 用户指定）：组标题 11px、600 字重、次要色，在卡片外上方；卡片 `rounded-xl bg-foreground/[0.05]`，行之间用 1px `foreground/[0.06]` 中性叠层当分隔线（合成后比卡片底色深约 13 级；不要用偏蓝的 `--border`），行自己不再画上下边框，卡片内左右内边距 16px。列表视图、分组、吸顶、时分、侧栏数字在「列表」；正文字号、远程图片与阅读相关开关在「阅读」（正文字号 2026-12-04 从「列表与正文」移入）；关窗行为在「系统」；不新增左侧导航项。**不再放静态列表预览**（2026-11-28 用户要求删除，视图效果直接在真实列表上看）。
 - **不适用项要置灰解释，不要静默无效**：视图为紧凑时，「标准视图显示三行」「标准视图显示日期分组」「标准视图显示时分」三项置灰，hint 写明「只影响标准视图」，避免被当成坏了。
-- **键盘与读屏**：所有交互控件必须有可见焦点（1px `--ring` 内描边）；开关要有可访问名称，分段控件用 shadcn `ToggleGroup`（`type="single"`，方向键与 roving focus 由 Radix 处理），分区导航用 `aria-current`；弹窗的 `DialogTitle` 固定为「设置」，分区名作为内容标题。
+- **键盘与读屏**：所有交互控件必须有可见焦点（1px `--ring` 内描边）；开关要有可访问名称，分段控件用 Cupertino `ToggleGroup`（Base UI，`value` 为数组，方向键与 roving focus 由 Base UI 处理），分区导航用 `aria-current`；弹窗的 `DialogTitle` 固定为「设置」，分区名作为内容标题。
 - 列表视图除设置页外，在标题栏另有一个快捷入口（`Rows` 图标下拉，M1 已实现），两处共享同一持久化值。浮层顶部有小标题「视图」（11px 次要色）+ 1px 分隔线，下面才是「紧凑 / 标准」单选。**标题栏里的所有浮层**（☰ 账户菜单、搜索范围、视图）打开期间，标题栏临时退出拖动区（`[-webkit-app-region:no-drag]`），这样点标题栏任意处都能收起浮层（2026-11-29 用户要求）。
 
 ### FR-08 系统集成（P2）
@@ -572,7 +572,7 @@
 **具体规则**
 
 1. **选中行**：浅蓝 `--row-selected` 填充。**紧凑视图用左右内缩 6px、上下内缩 2px 的 5px 圆角伪元素**（对齐附件页 Cupertino Table 高亮条，2026-12-07 用户要求，不再通栏）；标准视图仍用**左右内缩 4px（`before:inset-x-1`）、上下内缩 2px 的圆角伪元素**画；hover 同理用 `--row-hover`。主/次级文字保持正常的已读与未读深浅（**不转白**）；行高不变，不做缩放。
-2. **悬停**：列表 / 菜单 / 按钮统一用 `--row-hover`，选中统一用 `--row-selected`；**侧栏文件夹项例外**：hover 用中性灰 `--nav-hover`（2026-11-27 用户要求，灰底上 `--row-hover` 看不出且偏蓝），选中仍与列表同色。不位移、不加阴影。**标题栏控件例外**：☰ 账户菜单、折叠 / 列表视图 / 下载 / 深浅切换 / 窗口三键的 hover 用 `foreground/10`；**浮层打开期间触发器保持同样的 `foreground/10` 选中态**（Radix 触发器自带 `data-state=open`，用 `data-[state=open]:bg-foreground/10` 实现，2026-11-29 用户要求，参考 OpenCode）。
+2. **悬停**：列表 / 菜单 / 按钮统一用 `--row-hover`，选中统一用 `--row-selected`；**侧栏文件夹项例外**：hover 用中性灰 `--nav-hover`（2026-11-27 用户要求，灰底上 `--row-hover` 看不出且偏蓝），选中仍与列表同色。不位移、不加阴影。**标题栏控件例外**：☰ 账户菜单、折叠 / 列表视图 / 下载 / 深浅切换 / 窗口三键的 hover 用 `foreground/10`；**浮层打开期间触发器保持同样的 `foreground/10` 选中态**（2026-11-29 用户要求，参考 OpenCode）。
 3. **阅读器正文**：直接落在白色画布上，不套卡片、不画外框；左右内边距 24px、上 20px / 下 16px。**阅读器上方没有 44px 空白带**——44px 是文档页签栏；页签栏下缘的 1px `--table-line` 就是阅读区与列表共用的上边线（2026-11-28 与实现对齐）。**页头与正文之间有一道 1px 分隔线**（`--table-line`，只在正文存在时出现；线到页头 16px、到正文首行 16px，2026-11-24 用户要求），HTML 内容按文本优先渲染。
 4. **列表行之间不画线**，标准视图靠 6px 垂直间距与留白分隔（紧凑表格有 1px `--row-line`）。
 5. **分割线**：仅在列表与阅读器之间保留 1px `--table-line`（**顶部 44px 不画**，竖线从第一根横线开始，2026-11-27 用户要求）——它就在白色画布内部，用结构线会显粗；画布外框、浮层描边用 `--border`；侧栏与画布之间用明度差区分，不加线。
@@ -598,9 +598,9 @@
 
 间距基数 4px：侧栏内边距 10px，列表行左右 8 / 12px，阅读器左右 24px、上 20px、下 16px。**标准视图的邮件行之间、组头条到组内第一封邮件统一 6px 间距**（行高是内容高度 60 或 72，虚拟滚动槽位按 66 / 78 计算）；紧凑视图是表格，行与行之间不加间距。
 
-### 6.4 组件映射（shadcn + 自定义实现）
+### 6.4 组件映射（CupertinoUI / shadcn + 自定义实现）
 
-组件库固定为 **shadcn/ui（Radix UI 原语 + Tailwind CSS）**，因此技术栈必须锁定为 **React + TypeScript + Tailwind**，不能是 Vue/Svelte/Solid，也不能用 Next.js 专属能力。**只有用到的部分做成 shadcn 组件**，其余界面是自定义实现；下表按实际代码对齐（2026-11-28 审计）。
+组件库固定为 **CupertinoUI（shadcn registry，Base UI 原语 + Tailwind CSS）**，因此技术栈必须锁定为 **React + TypeScript + Tailwind**，不能是 Vue/Svelte/Solid，也不能用 Next.js 专属能力。**只有用到的部分做成 shadcn 组件**，其余界面是自定义实现；下表按实际代码对齐（2026-11-28 审计）。
 
 | 界面元素 | 使用的 shadcn 组件 |
 | --- | --- |
@@ -610,15 +610,15 @@
 | 三栏拖拽 | 自定义分隔线 + 指针事件（无 react-resizable-panels） |
 | 列表滚动容器 | `@tanstack/react-virtual` + Cupertino `ScrollArea`（`viewportRef` 作为滚动元素） |
 | 邮件列表项 | 自定义 `role="option"` 行；头像为自绘圆形块 |
-| 列表右键菜单 | `ContextMenu`（Radix） |
-| 阅读器操作 | 自定义图标按钮 + `DropdownMenu`（无 Tooltip 组件） |
+| 列表右键菜单 | `ContextMenu`（Cupertino / Base UI） |
+| 阅读器操作 | 自定义图标按钮 + `DropdownMenu` + `Tooltip` / `Tip` |
 | 账户切换入口 | 标题栏 `DropdownMenu`（切换 / 编辑 / 删除 / 添加账户） |
 | 添加账户 | `Dialog` + `Input` + `Select` + `useState`（无 react-hook-form / zod / Switch / Alert） |
 | 设置 | `Dialog` + 自定义左侧导航 + `ToggleGroup` + 自定义 Switch（无 Tabs / RadioGroup） |
 | 搜索 | 标题栏内组合控件：`DropdownMenu`（范围）+ 原生 `input` |
 | 全局提示 | Cupertino `Toast`（右上角 macOS 通知，成功 3.5s / 失败 6s 自动消失，最多堆叠 4 条；替换原底部 `Notice`） |
-| 加载态 | 自定义 `SkeletonRows`（无 Skeleton / Spinner 组件） |
-| 空状态 | 自定义图标 + 文案（无 Empty 组件） |
+| 加载态 | `Skeleton` / `Spinner`（Cupertino） |
+| 空状态 | `Empty`（Cupertino） |
 | 附件列表 | 自定义附件卡片行（无 Item 组件） |
 | 顶部离线提示 | 未实现（连接失败只在侧栏状态行与同步状态面板显示） |
 | 快捷键提示 | 自定义 `<kbd>`（如账户弹窗右上角的 Esc） |
@@ -679,7 +679,7 @@
 ### 6.7 无障碍
 
 - 所有可点击元素需有可见焦点环（`:focus-visible`）。
-- 对话框使用 Radix 自带焦点陷阱与 `Esc` 关闭。
+- 对话框使用 Base UI Dialog 自带焦点陷阱与 `Esc` 关闭。
 - 列表使用 `role="listbox"` / `option`，容器可聚焦（`tabIndex=0`）并维护 `aria-activedescendant`，行有 `aria-selected`；支持 Ctrl 多选时声明 `aria-multiselectable="true"`（2026-12-03）。
 - 文件夹选择每行是 `role="checkbox"` + `aria-checked`（容器行除外）；文档页签是 `role="tablist"` / `tab` + `aria-selected`，支持 `←` / `→` / `Home` / `End` 切换（2026-12-03）。
 - 搜索状态行（搜索中 / 找到 N 封）带 `role="status"` + `aria-live="polite"`，结果数变化会被播报。
@@ -697,9 +697,9 @@
 | --- | --- | --- |
 | 桌面壳 | **Electron**（最新稳定版） | 相比 Tauri：Node 的 IMAP/MIME 生态成熟，UI 迭代心智负担低；代价是包体与内存 |
 | 构建 | **Vite 8** + `electron-vite` 6（或 vite + 自建 main/preload 构建） | 三进程统一构建、HMR |
-| UI 框架 | **React 19** + TypeScript 5.x | shadcn 的硬性前提 |
+| UI 框架 | **React 19** + TypeScript 5.x | CupertinoUI / shadcn registry 的前提 |
 | 样式 | **Tailwind CSS v4**（`@tailwindcss/vite`） | shadcn 官方支持 |
-| 组件库 | **shadcn/ui**（Radix UI + tailwind-merge） | 组件源码进仓库，可任意改样式——契合"重构 UI"目标 |
+| 组件库 | **CupertinoUI**（shadcn registry，Base UI 原语 + tailwind-merge） | 组件源码进仓库，可任意改样式——契合"重构 UI"目标 |
 | 图标 | @phosphor-icons/react | 多字重（regular / bold / fill），替换掉 lucide |
 | 列表虚拟化 | @tanstack/react-virtual | 必选 |
 | 服务端状态 | 无（直接走 `window.mail` IPC + 本地乐观更新） | 数据只有一个来源（SQLite），不需要缓存层 |
@@ -716,12 +716,12 @@
 | HTML 清洗 | dompurify | 渲染前清洗 |
 | 代码质量 | TypeScript strict + `npm run typecheck` + vitest（解析 / 分组 / 格式化 / 迁移） | 未配置 ESLint / Prettier，靠 tsc、单测与构建兜底 |
 
-### 7.2 关键取舍与 shadcn 适配注意
+### 7.2 关键取舍与 CupertinoUI / shadcn 适配注意
 
 1. **不用 Next.js**：shadcn 文档默认给 Next 示例，必须按 Vite 路径安装；组件本身与框架无关，但 `"use client"` 指令可删。
 2. **Tailwind v4 的 `@theme inline`** 决定 token 写法；默认 `:root` 是浅色 token，深色通过 `:root[data-theme="graphite"]` 覆盖（取值引用 `--mac-*`）。Cupertino 组件的 `dark:` 变体由 `<html>.dark` 驱动，两者不是同一套选择器。
 3. **Electron 的 `file://` 限制**：`base: './'`、HashRouter、避免绝对路径资源。
-4. **Radix Portal 与多窗口**：Electron 单窗口下正常；若引入独立阅读器窗口需重新挂载 Portal 容器。
+4. **Base UI Portal 与多窗口**：Electron 单窗口下正常；若引入独立阅读器窗口需重新挂载 Portal 容器。
 5. **字体**：不用 `next/font`，直接使用系统字体栈或 `@fontsource` 本地包（离线可用）。
 6. **数据库不引原生模块**：Electron 45 自带 Node 24，`node:sqlite` 提供同步 API 且内置 FTS5，直接 `import { DatabaseSync } from "node:sqlite"` 即可，省掉 `electron-rebuild`、`asarUnpack` 与 Windows 编译链。代价是绑死 Electron 自带的 SQLite 版本；若将来需要更新的 SQLite 特性，再换回 better-sqlite3（届时按 ABI 重新构建）。
 
@@ -750,7 +750,7 @@
     │  │  ├─ src/
     │  │  │  ├─ App.tsx
     │  │  │  ├─ components/      # TitleBar / Sidebar / MessageList / Reader / 各弹窗
-    │  │  │  ├─ components/ui/   # shadcn 生成组件（dialog / select / dropdown / context-menu / input / popover / toggle / toggle-group）
+    │  │  │  ├─ components/ui/   # CupertinoUI（shadcn registry，Base UI）生成组件（dialog / select / dropdown-menu / context-menu / toggle-group / toast 等）
     │  │  │  ├─ hooks/           # use-settings / use-search / use-list-width / use-sidebar-peek / use-document-tabs / use-sync-feed
     │  │  │  ├─ lib/             # ipc client、format、grouping、live、preferences、mock
     │  │  │  └─ styles/globals.css

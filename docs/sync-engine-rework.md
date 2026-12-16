@@ -616,7 +616,7 @@ else: 删除 missing
 | 入口 | 语义 | 可恢复 | 引擎方法 |
 | --- | --- | --- | --- |
 | 侧栏文件夹右键「清空文件夹」 | 把邮件**移到「已删除」** | 是 | `trashAllFolder` → `moveByFolder` |
-| 邮箱管理行的垃圾桶 | **永久删除**（服务器 EXPUNGE + 本地删行） | 否 | `manager.emptyFolder` → `engine.emptyFolder()` |
+| 邮箱管理行的垃圾桶 | **永久删除**（服务器 EXPUNGE + 本地删行） | 否 | `operations.emptyFolder` → `engine.emptyFolder()` |
 
 本节只约束后者（永久删除）及其统计接口。
 

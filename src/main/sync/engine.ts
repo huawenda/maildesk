@@ -49,8 +49,8 @@ import { buildSyncSnapshot } from "./snapshot"
 import { SyncLifecycle, pollFoldersWith } from "./lifecycle"
 import * as messageFacade from "./message-facade"
 import { ArchiveController } from "./archive-control"
+import { EmptyController } from "./empty-control"
 import { syncFolder as runSyncFolder, type SyncPassContext } from "./sync-pass"
-import { runEmptyPass } from "./empty-pass"
 import {
   copyServerToServer as copyServerToServerOp,
   copyToLocalFolder as copyToLocalFolderOp,
@@ -165,10 +165,8 @@ export class SyncEngine {
   private readonly firstSyncFlow: FirstSyncController
   /** 自动存档控制器（手动/定时互斥、安全点停止） */
   private readonly archive: ArchiveController
-  /** 进行中的清空文件夹操作：同一文件夹重复调用复用；不同文件夹排队。 */
-  private emptyTask: { folderId: string; promise: Promise<{ deleted: number; failed: number; stopped?: boolean }> } | null = null
-  /** 用户在安全点停止清空（不停止引擎，只结束当前轮）。 */
-  private emptyHalt = false
+  /** 清空文件夹控制器（互斥 / 安全点停止） */
+  private readonly empty: EmptyController
 
   constructor(
     private readonly account: Account,
@@ -267,6 +265,27 @@ export class SyncEngine {
       emit: (event) => this.hooks.emit(event),
       openInboxForIdle: () => this.openInboxForIdle()
     })
+    this.empty = new EmptyController({
+      account,
+      stopped: () => this.stopped,
+      schedule: (task) => this.schedule(task),
+      track: (promise) => this.work.track("empty", promise),
+      client: () => this.client,
+      ensureConnected: () => this.ensureConnected(),
+      withoutServerEvents: (fn) => this.withoutServerEvents(fn),
+      forgetPendingFlags: (folderId, uids) => this.forgetPendingFlags(folderId, uids),
+      emitEmptyProgress: (progress) => this.hooks.emitEmptyProgress(progress),
+      emitMessages: (targetFolderId) =>
+        this.hooks.emit({
+          type: "messages",
+          accountId: this.account.id,
+          folderId: targetFolderId,
+          added: 0
+        }),
+      markFolderSynced: (targetFolderId) => {
+        this.lastFolderSyncAt.set(targetFolderId, Date.now())
+      }
+    })
     // 同步事实重启后继续：待推送已读、上次成功扫描的快照都不再依赖内存。
     // 有持久化快照时首轮走浅对账，启动不再对所有文件夹枚举 1:*。
     for (const row of loadPendingFlags(account.id)) {
@@ -363,7 +382,7 @@ export class SyncEngine {
       pendingTasks: this.pendingTasks,
       pendingFlags: this.pendingFlags.size,
       archiving: this.archive.running,
-      emptying: this.emptyTask !== null,
+      emptying: this.empty.running,
       firstSync: this.firstSyncFlow.snapshot,
       nextPollAt: this.lifecycle.nextPollAt,
       nextReconcileAt: this.lifecycle.nextReconcileAt,
@@ -496,9 +515,7 @@ export class SyncEngine {
 
   /** 清空安全点停止：当前一批结束就收尾；已删的保留。 */
   stopEmptyNow(folderId?: string): boolean {
-    if (!this.emptyTask || (folderId && this.emptyTask.folderId !== folderId)) return false
-    this.emptyHalt = true
-    return true
+    return this.empty.stop(folderId)
   }
 
   /** 定时器用：规则关着就什么都不做，避免每一轮都去读库之后又空跑 */
@@ -1015,41 +1032,7 @@ export class SyncEngine {
 
   /** 清空文件夹：按批推进并上报进度；同一文件夹重复点击复用同一个 Promise。 */
   emptyFolder(folderId: string): Promise<{ deleted: number; failed: number; stopped?: boolean }> {
-    if (this.emptyTask?.folderId === folderId) return this.emptyTask.promise
-    const promise = this.work.track("empty", this.schedule(() => this.emptyPass(folderId)))
-    const task = { folderId, promise }
-    this.emptyTask = task
-    void promise.finally(() => {
-      if (this.emptyTask === task) this.emptyTask = null
-    })
-    return promise
-  }
-
-  private emptyPass(folderId: string): Promise<{ deleted: number; failed: number; stopped?: boolean }> {
-    this.emptyHalt = false
-    return runEmptyPass(
-      {
-        account: this.account,
-        client: () => this.client,
-        ensureConnected: () => this.ensureConnected(),
-        stopped: () => this.stopped,
-        shouldStop: () => this.emptyHalt,
-        withoutServerEvents: (fn) => this.withoutServerEvents(fn),
-        forgetPendingFlags: (targetFolderId, uids) => this.forgetPendingFlags(targetFolderId, uids),
-        emitEmptyProgress: (progress) => this.hooks.emitEmptyProgress(progress),
-        emitMessages: (targetFolderId) =>
-          this.hooks.emit({
-            type: "messages",
-            accountId: this.account.id,
-            folderId: targetFolderId,
-            added: 0
-          }),
-        onFolderSynced: (targetFolderId) => {
-          this.lastFolderSyncAt.set(targetFolderId, Date.now())
-        }
-      },
-      folderId
-    )
+    return this.empty.run(folderId)
   }
 
   /** 内存与持久化队列里同时丢弃指定文件夹（或部分 UID）的待推送已读。 */

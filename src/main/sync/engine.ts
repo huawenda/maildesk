@@ -17,47 +17,36 @@ import type {
 import { ipcError } from "@shared/errors"
 import {
   getFolder,
-  findFolderByPath,
   listFolders,
   updateFolderCounts,
 } from "../db/folders"
 import {
   countFolder,
   countMessagesNeedingBody,
-  deleteMessageByUid,
   getMessageLocator,
   hasUnresolvedInlineImages,
   markFolderReadRows,
   messageLocators,
   updateFlagsByUid,
-  settlePendingMoves,
 } from "../db/messages"
 import { getSettings } from "../db/settings"
 import { countPendingMovesForAccount } from "../db/pending"
 import {
   abandonIncompletePasses,
   deletePendingFlag,
-  deletePendingFlags,
-  deletePendingFlagsForFolder,
-  finishSyncPass,
   folderSyncStates,
   getFolderSyncFacts,
   loadFolderServerSnapshots,
   loadPendingFlags,
   recentSyncPassSummaries,
   saveFolderServerSnapshot,
-  startSyncPass,
   upsertPendingFlag
 } from "../db/sync-state"
 import { getArchiveRule } from "../db/archive"
 import type { ArchiveRunOutcome } from "./archive"
-import {
-  dropMessageCaches,
-  type CachedAttachment
-} from "../attachments"
+import type { CachedAttachment } from "../attachments"
 import { AttachmentDownloader } from "./attachment-download"
 import { BodySync } from "./bodies"
-import { reconcileFolders } from "./reconcile"
 import { refreshAttachmentFlags as runRefreshAttachmentFlags, refreshRecipientNames as runRefreshRecipientNames } from "./maintenance"
 import {
   refreshFolders as runRefreshFolders,
@@ -70,6 +59,9 @@ import { ConnectionHost } from "./connection-host"
 import { PrefetchController } from "./prefetch"
 import { BackfillController } from "./backfill"
 import { FirstSyncController } from "./first-sync-flow"
+import { flushPendingFlags, forgetPendingFlags as forgetPendingFlagsOp } from "./pending-flags"
+import { reconcileAccount as runReconcileAccount } from "./reconcile-account"
+import { ServerEventsController } from "./server-events"
 import { syncFolder as runSyncFolder, type SyncPassContext } from "./sync-pass"
 import { runArchivePass } from "./archive-pass"
 import { runEmptyPass } from "./empty-pass"
@@ -99,8 +91,6 @@ const BACKOFF_MAX = 60_000
  * EXISTS；所以除了保持 IDLE，还要定时轻量地对 INBOX 做一次增量同步（SELECT 一次，几十毫秒）。
  */
 const POLL_INTERVAL = 60_000
-// MAILDESK_SYNC_DEBUG=1 时打印每个文件夹的同步/对账明细，排查「邮件没进来/没删掉」
-const DEBUG = Boolean(process.env.MAILDESK_SYNC_DEBUG)
 /**
  * 双向对账间隔：本地 ↔ 服务端的差异（删信、移动、已读态）只能靠对比 UID 集合发现，
  * QQ 不推 VANISHED 也没有 CONDSTORE，所以定时做一次全账户比对。
@@ -109,8 +99,6 @@ const RECONCILE_INTERVAL = 3 * 60_000
 /** 自动存档检查间隔：6 小时扫一轮；两次运行至少隔 1 小时，避免频繁触网。 */
 const ARCHIVE_INTERVAL = 6 * 60 * 60_000
 const ARCHIVE_MIN_GAP = 60 * 60_000
-/** 文件夹树（LIST + STATUS + 增删）多久刷一次；对账的其余轮次只问收件箱。 */
-const FOLDER_REFRESH_INTERVAL = 15 * 60_000
 /** 对账多久做一次全量扫描（按轮数算，5 轮 × 3 分钟 = 15 分钟）。其余轮次只看 STATUS 快照。 */
 const DEEP_RECONCILE_EVERY = 5
 
@@ -186,15 +174,8 @@ export class SyncEngine {
   private reconcileRounds = 0
   /** 本地已读/未读待推送到服务器，key 为 "folderId:uid"。 */
   private readonly pendingFlags = new Map<string, boolean>()
-  /**
-   * 服务端 flags/expunge 事件可能成批到达（QRESYNC SELECT、手机端批量已读）。
-   * 计数合并到一次刷新，避免每个事件都 COUNT 整箱。
-   */
-  private readonly dirtyCounts = new Set<string>()
-  private countsTimer: NodeJS.Timeout | null = null
-  /** 合并到下一次计数刷新一并上报的服务器侧删除 / 标志变化数。 */
-  private dirtyExpunged = 0
-  private dirtyFlagChanges = 0
+  /** 服务器侧事件（VANISHED/FLAGS）落库与合并上报 */
+  private readonly serverEvents: ServerEventsController
   /**
    * 本地操作（移动/删除/整箱已读）自己会触发 EXPUNGE/FLAGS 事件；
    * 这些操作已经在本地改好行，事件再落一次会和「先 MOVE 后改 uid」抢顺序
@@ -243,6 +224,13 @@ export class SyncEngine {
       onExists: (path) => this.handleExistsEvent(path),
       onExpunge: (event) => this.onServerExpunge(event),
       onFlags: (event) => this.onServerFlags(event)
+    })
+    this.serverEvents = new ServerEventsController({
+      account,
+      stopped: () => this.stopped,
+      suppressed: () => this.suppressServerEvents > 0,
+      emit: (event) => this.hooks.emit(event),
+      pendingFlags: this.pendingFlags
     })
     this.firstSyncFlow = new FirstSyncController({
       account,
@@ -442,9 +430,7 @@ export class SyncEngine {
     this.reconcileTimer = null
     if (this.archiveTimer) clearInterval(this.archiveTimer)
     this.archiveTimer = null
-    if (this.countsTimer) clearTimeout(this.countsTimer)
-    this.countsTimer = null
-    this.dirtyCounts.clear()
+    this.serverEvents.reset()
     this.nextPollAt = undefined
     this.nextReconcileAt = undefined
     this.nextRetryAt = undefined
@@ -958,10 +944,7 @@ export class SyncEngine {
       )
       if (updated) changed += 1
     }
-    if (changed > 0) {
-      this.dirtyFlagChanges += changed
-      this.markCountsDirty(folder.id)
-    }
+    this.serverEvents.noteFlagChanges(folder.id, changed)
     return changed
   }
 
@@ -1021,73 +1004,12 @@ export class SyncEngine {
     }).catch(() => undefined)
   }
 
-  /**
-   * 服务端删除（QRESYNC VANISHED / IDLE EXPUNGE）。事件带 UID 才处理；
-   * 没有 UID 的旧式 EXPUNGE 只有序列号，交给对账按 UID 差集处理。
-   */
   private onServerExpunge(event: ExpungeEvent): void {
-    if (this.stopped || this.suppressServerEvents > 0 || typeof event.uid !== "number") return
-    const folder = findFolderByPath(this.account.id, event.path)
-    if (!folder) return
-    const messageId = deleteMessageByUid(folder.id, event.uid)
-    if (!messageId) return
-    // 附件缓存按 message id 建目录；服务器删了就没有再取回的可能
-    dropMessageCaches([messageId])
-    this.dirtyExpunged += 1
-    this.markCountsDirty(folder.id)
-    if (DEBUG) logger.info("[sync] vanished", this.account.email, folder.path, event.uid)
+    this.serverEvents.onExpunge(event)
   }
 
-  /**
-   * 服务端标志变化。本地有同一封的待推送项且值不同时，以本地为准，等 flushFlags
-   * 推上去；一旦服务器值与本地一致，就清掉待推送项，避免下次再推一遍。
-   */
   private onServerFlags(event: FlagsEvent): void {
-    if (this.stopped || this.suppressServerEvents > 0 || typeof event.uid !== "number") return
-    const folder = findFolderByPath(this.account.id, event.path)
-    if (!folder) return
-    const key = folder.id + ":" + String(event.uid)
-    const seen = event.flags.has("\\Seen")
-    const flagged = event.flags.has("\\Flagged")
-    const pending = this.pendingFlags.get(key)
-    if (pending !== undefined) {
-      if (pending !== seen) return
-      this.pendingFlags.delete(key)
-      deletePendingFlag(folder.id, event.uid)
-    }
-    if (!updateFlagsByUid(folder.id, event.uid, seen, flagged)) return
-    this.dirtyFlagChanges += 1
-    this.markCountsDirty(folder.id)
-  }
-
-  /** 批量事件合并成一次计数刷新与一次列表刷新，避免每个 UID 都 COUNT 整箱。 */
-  private markCountsDirty(folderId: string): void {
-    this.dirtyCounts.add(folderId)
-    if (this.countsTimer) return
-    this.countsTimer = setTimeout(() => {
-      this.countsTimer = null
-      const ids = [...this.dirtyCounts]
-      this.dirtyCounts.clear()
-      const removed = this.dirtyExpunged
-      const flags = this.dirtyFlagChanges
-      this.dirtyExpunged = 0
-      this.dirtyFlagChanges = 0
-      if (this.stopped || ids.length === 0) return
-      for (const id of ids) updateFolderCounts(id, countFolder(id))
-      // 服务器侧的删除/已读没有走本地乐观更新，必须让界面重拉当前列表；
-      // 用 reconcile 事件（而非 messages + added:0）表达「本地库被服务器修正了」。
-      if (removed > 0 || flags > 0) {
-        this.hooks.emit({
-          type: "reconcile",
-          accountId: this.account.id,
-          added: 0,
-          removed,
-          moved: 0,
-          flags
-        })
-      }
-    }, 200)
-    this.countsTimer.unref?.()
+    this.serverEvents.onFlags(event)
   }
 
   private scheduleReconnect(): void {
@@ -1341,21 +1263,7 @@ export class SyncEngine {
 
   /** 内存与持久化队列里同时丢弃指定文件夹（或部分 UID）的待推送已读。 */
   private forgetPendingFlags(folderId: string, uids?: number[]): void {
-    if (uids && uids.length > 0) {
-      const wanted = new Set(uids)
-      for (const key of [...this.pendingFlags.keys()]) {
-        const separator = key.lastIndexOf(":")
-        if (key.slice(0, separator) !== folderId) continue
-        if (wanted.has(Number(key.slice(separator + 1)))) this.pendingFlags.delete(key)
-      }
-      deletePendingFlags(folderId, uids)
-      return
-    }
-    const prefix = folderId + ":"
-    for (const key of [...this.pendingFlags.keys()]) {
-      if (key.startsWith(prefix)) this.pendingFlags.delete(key)
-    }
-    deletePendingFlagsForFolder(folderId)
+    forgetPendingFlagsOp(this.pendingFlags, folderId, uids)
   }
 
   /** 本地发起的删除：默认进垃圾箱（可恢复），永久删除才 EXPUNGE。 */
@@ -1374,56 +1282,12 @@ export class SyncEngine {
   }
 
   /** 把待推送的已读态发给服务器。必须在拿锁之前调用，内部自己加锁。 */
-  private async flushFlags(): Promise<void> {
-    if (this.pendingFlags.size === 0) return
-    const client = this.client
-    if (!client) return
-    const groups = new Map<string, { folder: Folder; read: number[]; unread: number[] }>()
-    for (const [key, read] of this.pendingFlags) {
-      const separator = key.lastIndexOf(":")
-      const folderId = key.slice(0, separator)
-      const uid = Number(key.slice(separator + 1))
-      const folder = getFolder(folderId)
-      if (!folder || !Number.isFinite(uid)) {
-        this.pendingFlags.delete(key)
-        // 文件夹已删 / 脏 key：持久化队列里的残行一并清掉，避免每次启动都重试
-        if (Number.isFinite(uid)) deletePendingFlag(folderId, uid)
-        continue
-      }
-      let group = groups.get(folderId)
-      if (!group) {
-        group = { folder, read: [], unread: [] }
-        groups.set(folderId, group)
-      }
-      if (read) group.read.push(uid)
-      else group.unread.push(uid)
-    }
-    for (const [folderId, group] of groups) {
-      if (this.stopped || !this.client) return
-      try {
-        const lock = await client.getMailboxLock(group.folder.path)
-        try {
-          if (group.read.length > 0) {
-            await this.withoutServerEvents(() =>
-              client.messageFlagsAdd(group.read.join(","), ["\\Seen"], { uid: true })
-            )
-            for (const uid of group.read) this.pendingFlags.delete(folderId + ":" + String(uid))
-            deletePendingFlags(folderId, group.read)
-          }
-          if (group.unread.length > 0) {
-            await this.withoutServerEvents(() =>
-              client.messageFlagsRemove(group.unread.join(","), ["\\Seen"], { uid: true })
-            )
-            for (const uid of group.unread) this.pendingFlags.delete(folderId + ":" + String(uid))
-            deletePendingFlags(folderId, group.unread)
-          }
-        } finally {
-          lock.release()
-        }
-      } catch (error) {
-        logger.error("[sync] push flags failed", group.folder.path, String(error))
-      }
-    }
+  private flushFlags(): Promise<void> {
+    return flushPendingFlags(this.pendingFlags, {
+      client: () => this.client,
+      stopped: () => this.stopped,
+      withoutServerEvents: (fn) => this.withoutServerEvents(fn)
+    })
   }
 
   /**
@@ -1436,80 +1300,26 @@ export class SyncEngine {
     if (reason === "timer" && Date.now() - this.lastReconcileStartedAt < 60_000) return
     this.lastReconcileStartedAt = Date.now()
     this.reconciling = true
-    const passId = startSyncPass({
-      accountId: this.account.id,
-      folderId: "",
-      kind: "reconcile",
-      mode: "full"
-    })
-    let passError: string | undefined
     try {
-      // 先推本地待发的已读态，再拿 STATUS：否则刚推上去的已读会把快照立刻弄脏
-      await this.flushFlags()
-      // 文件夹树（LIST + STATUS + 增删）每 15 分钟、手动同步或进程首轮才刷新；
-      // 其余轮次只问收件箱 STATUS，避免每 3 分钟给每个箱子都发一遍 STATUS。
-      const treeDue =
-        reason === "manual" ||
-        this.lastFolderRefreshAt === 0 ||
-        Date.now() - this.lastFolderRefreshAt >= FOLDER_REFRESH_INTERVAL
-      const folderChange = treeDue ? await this.refreshFolders() : null
-      const foldersRemoved = folderChange?.removed ?? 0
-      if (!treeDue) await this.refreshInboxStatus()
-      const deep = this.reconcileRounds % DEEP_RECONCILE_EVERY === 0
-      this.reconcileRounds += 1
-      // 只对已经同步过的文件夹对账；全新文件夹交给 syncFolder 建立游标
-      const folders = listFolders(this.account.id).filter(
-        (folder) => folder.enabled && folder.uidValidity !== null
-      )
-      // pending_move 的合并只看本地库：浅对账可能整轮跳过（STATUS 没变），
-      // 不能把修复逻辑留到 reconcileFolders 里，否则重复行会一直挂着。
-      for (const folder of folders) {
-        const settled = settlePendingMoves(folder.id)
-        if (settled > 0) logger.info("[sync] pending move settled", this.account.email, folder.path, settled)
-      }
-      const targets = folders.filter((folder) => {
-        if (deep) return true
-        const current = this.folderStatus.get(folder.id)
-        const previous = this.lastReconcileStatus.get(folder.id)
-        // 拿不到 STATUS 快照时保守地照常扫描
-        return !current || current !== previous
-      })
-      if (DEBUG && targets.length < folders.length) {
-        logger.info("[sync] reconcile shallow", this.account.email, `${targets.length}/${folders.length}`)
-      }
-      if (targets.length === 0) {
-        // 只删了文件夹时没有 UID 需要扫，但侧栏必须收到信号重拉清单
-        if (foldersRemoved > 0) {
-          logger.info("[sync] reconcile " + reason, this.account.email, "folders removed", foldersRemoved)
-          this.hooks.emit({
-            type: "reconcile",
-            accountId: this.account.id,
-            added: 0,
-            removed: 0,
-            moved: 0,
-            flags: 0,
-            folders: foldersRemoved
-          })
-        }
-        return
-      }
-      await reconcileFolders(
+      await runReconcileAccount(
         {
-          accountId: this.account.id,
-          accountEmail: this.account.email,
+          account: this.account,
           client: () => this.client,
           stopped: () => this.stopped,
+          emit: (event) => this.hooks.emit(event),
+          flushFlags: () => this.flushFlags(),
+          refreshFolders: () => this.refreshFolders(),
+          refreshInboxStatus: () => this.refreshInboxStatus(),
+          lastFolderRefreshAt: () => this.lastFolderRefreshAt,
+          isDeepRound: () => this.reconcileRounds % DEEP_RECONCILE_EVERY === 0,
+          markRound: () => {
+            this.reconcileRounds += 1
+          },
+          folderStatus: () => this.folderStatus,
+          previousSnapshot: (folderId) => this.lastReconcileStatus.get(folderId),
           pendingFlag: (folderId, uid) => this.pendingFlags.has(folderId + ":" + String(uid)),
           fetchBodies: (folderId, items) => this.fetchBodies(folderId, items),
           trackArrivals: (folderId, uids) => this.trackNewMessages(folderId, uids),
-          emit: (event) => this.hooks.emit(event)
-        },
-        {
-          folders,
-          targets,
-          foldersRemoved,
-          reason,
-          statusOf: (folderId) => this.folderStatus.get(folderId),
           markScanned: (folderIds) => {
             for (const folderId of folderIds) {
               const snapshot = this.folderStatus.get(folderId)
@@ -1520,13 +1330,10 @@ export class SyncEngine {
               }
             }
           }
-        }
+        },
+        reason
       )
-    } catch (error) {
-      passError = error instanceof Error ? error.message : String(error)
-      logger.error("[sync] reconcile failed", this.account.email, reason, String(error))
     } finally {
-      finishSyncPass(passId, { reason }, passError)
       this.reconciling = false
     }
   }

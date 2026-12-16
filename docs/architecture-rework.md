@@ -1,6 +1,6 @@
 # MailDesk 架构审计与整改方案
 
-> 状态：第 1–5 期已实施（第 4 期已拆出连接主机、单箱同步轮次、自动预取、历史回溯与首次同步状态机，engine 1,555 行；服务器事件/重连、对账与待推送标志仍在引擎内；typecheck / check:docs / 34 文件 230 例单测通过；待用户冒烟）
+> 状态：第 1–5 期已实施（第 4 期已拆出连接主机、单箱同步轮次、自动预取、历史回溯、首次同步状态机、账户级对账、待推送标志与服务器事件，engine 1,362 行；重连调度/轮询定时器/状态快照仍在引擎内；typecheck / check:docs / 34 文件 230 例单测通过；待用户冒烟）
 > 日期：2026-12-16
 > 涉及分支：`main`
 > 现有实现：见 [docs/sync.md](sync.md)、[docs/data-model.md](data-model.md)、[docs/attachments-page.md](attachments-page.md)、[docs/attachments-audit.md](attachments-audit.md)
@@ -119,7 +119,7 @@ src/renderer/src/
 - `main/index.ts`：`before-quit` 首次 `preventDefault` → `await stopAllWithTimeout(5s)` → `closeDb()` → `app.quit()`。
 - 更新 `docs/sync.md`、`docs/sync-engine-rework.md`。
 
-**实施备注**：`WorkTracker`、`stopAndDrain`（覆盖 queue/backfill/archive/empty + 附件 `whenIdle`）、`before-quit` 优雅停机、`message-ops.ts` / `archive-pass.ts` / `empty-pass.ts` 已落地，`engine.ts` 3,135 → 2,478 行，新增 `work-tracker.test.ts`（5 例）。续一轮再抽出 `connection-host.ts`（主连接/正文 worker/健康检查/断开回收）与 `sync-pass.ts`（`syncFolder` / `syncFolderOnce` + 断流重试），随后再抽出 `prefetch.ts`（自动预取队列/重试/暂停）、`backfill.ts`（历史回溯与旧数据修补）与 `first-sync-flow.ts`（首次同步状态机/暂停恢复），`engine.ts` 1,555 行（较整改前减少约 50%）。**仍未达** ~800 行目标：服务器事件/重连、对账与待推送标志仍在引擎内，后续按同样方式拆成带上下文的模块；真实账户同步/归档/移动回归需手测。
+**实施备注**：`WorkTracker`、`stopAndDrain`（覆盖 queue/backfill/archive/empty + 附件 `whenIdle`）、`before-quit` 优雅停机、`message-ops.ts` / `archive-pass.ts` / `empty-pass.ts` 已落地，`engine.ts` 3,135 → 2,478 行，新增 `work-tracker.test.ts`（5 例）。续一轮再抽出 `connection-host.ts`（主连接/正文 worker/健康检查/断开回收）与 `sync-pass.ts`（`syncFolder` / `syncFolderOnce` + 断流重试），随后再抽出 `prefetch.ts`（自动预取队列/重试/暂停）、`backfill.ts`（历史回溯与旧数据修补）、`first-sync-flow.ts`（首次同步状态机/暂停恢复）、`reconcile-account.ts`（账户级对账编排）、`pending-flags.ts`（待推送已读推送/清理）与 `server-events.ts`（VANISHED/FLAGS 落库与合并上报），`engine.ts` 1,362 行（较整改前减少约 57%）。**仍未达** ~800 行目标：重连调度、轮询/对账/归档定时器与状态快照仍在引擎内，结构上已以编排为主；真实账户同步/归档/移动回归需手测。
 
 ### 第 4.5 期（可选，需先改 PRD）：大文件夹列表
 

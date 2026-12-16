@@ -24,7 +24,6 @@ import {
   loadPendingFlags,
   saveFolderServerSnapshot,
 } from "../db/sync-state"
-import { getArchiveRule } from "../db/archive"
 import type { ArchiveRunOutcome } from "./archive"
 import type { CachedAttachment } from "../attachments"
 import { AttachmentDownloader } from "./attachment-download"
@@ -49,8 +48,8 @@ import { fetchChangedFlags as fetchChangedFlagsOp, serverCaps as serverCapsOf } 
 import { buildSyncSnapshot } from "./snapshot"
 import { SyncLifecycle, pollFoldersWith } from "./lifecycle"
 import * as messageFacade from "./message-facade"
+import { ArchiveController } from "./archive-control"
 import { syncFolder as runSyncFolder, type SyncPassContext } from "./sync-pass"
-import { runArchivePass } from "./archive-pass"
 import { runEmptyPass } from "./empty-pass"
 import {
   copyServerToServer as copyServerToServerOp,
@@ -70,7 +69,6 @@ const SECONDARY_LIMIT = 200
  * 正文下载的并发连接数由设置项 `bodyConcurrency` 提供（1–6，默认 5）。
  * 附件预取复用 worker 0：不额外占会话，imapflow 会把同一条连接上的命令串起来。
  */
-const ARCHIVE_MIN_GAP = 60 * 60_000
 /** 对账多久做一次全量扫描（按轮数算，5 轮 × 3 分钟 = 15 分钟）。其余轮次只看 STATUS 快照。 */
 const DEEP_RECONCILE_EVERY = 5
 
@@ -165,12 +163,11 @@ export class SyncEngine {
   private readonly backfill: BackfillController
   /** 首次同步状态机控制器（持久化 first_sync，按阶段续跑） */
   private readonly firstSyncFlow: FirstSyncController
-  /** 进行中的归档轮次：手动与定时共用，重复调用返回同一个 Promise。 */
-  private archivePromise: Promise<ArchiveRunOutcome> | null = null
+  /** 自动存档控制器（手动/定时互斥、安全点停止） */
+  private readonly archive: ArchiveController
   /** 进行中的清空文件夹操作：同一文件夹重复调用复用；不同文件夹排队。 */
   private emptyTask: { folderId: string; promise: Promise<{ deleted: number; failed: number; stopped?: boolean }> } | null = null
-  /** 用户在安全点停止归档 / 清空（不停止引擎，只结束当前轮）。 */
-  private archiveHalt = false
+  /** 用户在安全点停止清空（不停止引擎，只结束当前轮）。 */
   private emptyHalt = false
 
   constructor(
@@ -248,6 +245,27 @@ export class SyncEngine {
         ),
       stopped: () => this.stopped,
       prefetch: (messageId, options) => this.attachments.prefetch(messageId, options)
+    })
+    this.archive = new ArchiveController({
+      account,
+      stopped: () => this.stopped,
+      connectionUsable: () => this.connectionUsable(),
+      prefetchReady: () => this.prefetch.ready,
+      schedule: (task) => this.schedule(task),
+      track: (promise) => this.work.track("archive", promise),
+      client: () => this.client,
+      ensureConnected: () => this.ensureConnected(),
+      fetchBodyNow: (messageId) => this.fetchBodyNow(messageId),
+      downloadAttachment: (messageId, attachmentId) =>
+        this.attachments.download(messageId, attachmentId, undefined, "prefetch"),
+      deleteServerCopy: (folder, uid) => this.deleteServerCopy(folder, uid),
+      forgetPendingFlag: (folderId, uid) => {
+        this.pendingFlags.delete(folderId + ":" + String(uid))
+        deletePendingFlag(folderId, uid)
+      },
+      emitArchiveProgress: (progress) => this.hooks.emitArchiveProgress(progress),
+      emit: (event) => this.hooks.emit(event),
+      openInboxForIdle: () => this.openInboxForIdle()
     })
     // 同步事实重启后继续：待推送已读、上次成功扫描的快照都不再依赖内存。
     // 有持久化快照时首轮走浅对账，启动不再对所有文件夹枚举 1:*。
@@ -344,7 +362,7 @@ export class SyncEngine {
       reconciling: this.reconciling,
       pendingTasks: this.pendingTasks,
       pendingFlags: this.pendingFlags.size,
-      archiving: this.archivePromise !== null,
+      archiving: this.archive.running,
       emptying: this.emptyTask !== null,
       firstSync: this.firstSyncFlow.snapshot,
       nextPollAt: this.lifecycle.nextPollAt,
@@ -468,23 +486,12 @@ export class SyncEngine {
 
   /** 手动「立即归档」：走同步队列，和收信/对账串行 */
   archiveNow(): Promise<ArchiveRunOutcome> {
-    // 同一账户同一时刻只允许一轮归档：手动和定时重叠时复用同一个 Promise，
-    // 不再往队列里塞第二轮（否则两轮候选会重叠，纯属浪费）。
-    if (this.archivePromise) return this.archivePromise
-    this.archiveHalt = false
-    const task = this.work.track("archive", this.schedule(() => this.archivePass()))
-    this.archivePromise = task
-    void task.finally(() => {
-      if (this.archivePromise === task) this.archivePromise = null
-    })
-    return task
+    return this.archive.now()
   }
 
   /** 归档安全点停止：当前一封结束就收尾；已经归档的保留。 */
   stopArchiveNow(): boolean {
-    if (!this.archivePromise) return false
-    this.archiveHalt = true
-    return true
+    return this.archive.stop()
   }
 
   /** 清空安全点停止：当前一批结束就收尾；已删的保留。 */
@@ -496,38 +503,9 @@ export class SyncEngine {
 
   /** 定时器用：规则关着就什么都不做，避免每一轮都去读库之后又空跑 */
   private maybeArchiveOnTimer(): void {
-    if (this.stopped || this.archivePromise) return
-    if (!this.connectionUsable()) return
-    const rule = getArchiveRule(this.account.id)
-    if (!rule.enabled || !this.prefetch.ready) return
-    if (rule.lastRunAt && Date.now() - rule.lastRunAt < ARCHIVE_MIN_GAP) return
-    void this.archiveNow().catch((error) => {
-      logger.error("[archive] timer run failed", this.account.email, String(error))
-    })
+    this.archive.maybeOnTimer()
   }
 
-  private archivePass(): Promise<ArchiveRunOutcome> {
-    return runArchivePass({
-      account: this.account,
-      client: () => this.client,
-      ensureConnected: () => this.ensureConnected(),
-      stopped: () => this.stopped,
-      fetchBodyNow: (messageId) => this.fetchBodyNow(messageId),
-      downloadAttachment: (messageId, attachmentId) =>
-        this.attachments.download(messageId, attachmentId, undefined, "prefetch"),
-      deleteServerCopy: (folder, uid) => this.deleteServerCopy(folder, uid),
-      shouldStop: () => this.archiveHalt,
-      forgetPendingFlag: (folderId, uid) => {
-        this.pendingFlags.delete(folderId + ":" + String(uid))
-        deletePendingFlag(folderId, uid)
-      },
-      onProgress: (progress) => this.hooks.emitArchiveProgress(progress),
-      onArchived: (event) => this.hooks.emit(event),
-      openInboxForIdle: () => this.openInboxForIdle()
-    })
-  }
-
-  /** 引擎依赖端口：供 message-ops 模块访问连接、队列与事件。 */
   private opsContext(): MessageOpsContext {
     return {
       account: this.account,

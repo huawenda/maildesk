@@ -443,7 +443,7 @@ function AccountCard({ account }: { account: AccountSyncSnapshot }) {
       <div className="flex items-start gap-3">
         <span
           className={cn(
-            "flex size-9 shrink-0 items-center justify-center rounded-[10px] shadow-[inset_0_0.5px_0_rgb(255_255_255/0.5)]",
+            "flex size-9 shrink-0 items-center justify-center rounded-[10px]",
             stateTileClass(account.state)
           )}
           aria-hidden
@@ -948,7 +948,7 @@ export function SyncStatusPage({ active }: SyncStatusPageProps) {
     <div className="flex min-h-0 flex-1 flex-col bg-card">
       <div className="mac-material-titlebar flex h-11 shrink-0 items-center gap-2 border-b border-mac-separator px-4">
         <span
-          className="flex size-5 shrink-0 items-center justify-center rounded-[6px] bg-primary/10 text-primary shadow-[inset_0_0.5px_0_rgb(255_255_255/0.5)]"
+          className="flex size-5 shrink-0 items-center justify-center rounded-[6px] bg-primary/10 text-primary"
           aria-hidden
         >
           <Pulse className="size-3" />

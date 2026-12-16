@@ -26,6 +26,8 @@
 | `src/main/sync/engine.ts` | 同步引擎门面：状态机、串行队列调度、正文、回溯、对账、预取；连接/单箱同步/消息/归档/清空已拆到下面模块 |
 | `src/main/sync/connection-host.ts` | 主连接与正文 worker 连接：连接建立、健康检查、worker 保活、断开回收 |
 | `src/main/sync/sync-pass.ts` | 单文件夹同步轮次：SELECT → planPass → FETCH → 落库 → 正文内联/后台接力（含断流重试） |
+| `src/main/sync/prefetch.ts` | 新邮件自动预取控制器：持久化队列、正文落库触发、失败退避、超限跳过、批量暂停/恢复 |
+| `src/main/sync/backfill.ts` | 历史回溯与后台维护：旧数据修补、缺正文补齐、按批往前翻历史头部与同步范围边界 |
 | `src/main/sync/message-ops.ts` | 删除服务器副本、移动/复制（本地↔服务器）、删除（垃圾箱/永久），由引擎注入连接与调度上下文 |
 | `src/main/sync/archive-pass.ts` | 归档轮次执行（规则、sync_pass、进度与事件） |
 | `src/main/sync/empty-pass.ts` | 清空文件夹执行（服务器分批删除、复查、本地分批删行） |
@@ -853,6 +855,7 @@ FTS5 的触发器挂在 `message` 的 INSERT/DELETE/UPDATE 上；删文件夹必
 | 2026-12-16 | 自动存档按账户区分归档文件夹（迁移 v25）：`folder.archive_account_id` + `ensureArchiveFolder(account)`，归档目标从共享 `local-inbox` 改为账户专属文件夹；旧共享归档在来源账户唯一时迁入；账户删除保留文件夹并解除绑定 |
 | 2026-12-16 | 迁移 v26：删除本地固定 `local-inbox` / `local-sent`（残留邮件落通用 `local-archive`）；侧栏按当前账户过滤归档文件夹；新增 `folders:ensure-archive` 供本地已删除复原 |
 | 2026-12-16 | 账户归档文件夹允许删除（界面二次确认，主进程只拒绝重命名）；删除后下次归档 / 复原重建空文件夹 |
+| 2026-12-16 | 架构整改第 4 期续：再抽出 `sync/prefetch.ts`（自动预取队列/重试/暂停）与 `sync/backfill.ts`（历史回溯与旧数据修补）；`engine.ts` 2,115 → 1,697 行（相对整改前 3,135 行减少约 46%）。首次同步状态机、服务器事件/重连、对账与待推送标志仍在引擎内 |
 | 2026-12-16 | 架构整改第 4 期续：抽出 `sync/connection-host.ts`（主连接/worker 连接、健康检查与断开回收，事件与重连调度回调回引擎）与 `sync/sync-pass.ts`（`syncFolder` / `syncFolderOnce` 含断流重试）；`engine.ts` 2,478 → 2,115 行。预取、回溯、首次同步状态机与对账仍在引擎内 |
 | 2026-12-16 | 架构整改第 4 期：`WorkTracker` 追踪 queue/backfill/archive/empty 分组，`stopAndDrain` 改等全部登记工作并追加等待附件下载 `whenIdle()`；退出链路改为 `before-quit` 阻止退出 → `stopSyncAndDrain(5s)` → `closeDb()` → `app.quit()`；消息写操作拆到 `sync/message-ops.ts`，归档轮次拆到 `sync/archive-pass.ts`，清空轮次拆到 `sync/empty-pass.ts`（`engine.ts` 3135 → 2478 行，语义不变）。连接主机与 `syncFolderOnce` 轮次仍未拆 |
 | 2026-12-16 | 架构整改第 2 期：`sync/manager.ts` 拆为 `events.ts`（事件订阅，广播由组合根注入）、`engine-registry.ts`（引擎生命周期/预取开关/状态）、`attachment-service.ts`（下载与附件查询）、`operations.ts`（消息/文件夹操作与归档规则）、`download-tracker.ts`（纯任务表+节流）、`broadcast.ts`（窗口广播适配）；`manager.ts` 保留兼容导出与组合接线。附件导出层改为 `createAttachmentExporter(deps)` 注入下载/取消/抑制/广播，批量执行器改为 `createAttachmentBatchRunner(deps)`，依赖由 `attachments-runtime.ts` 组装，不再反向依赖 manager |

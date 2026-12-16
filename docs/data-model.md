@@ -12,6 +12,7 @@
 - 统一出口：`all()` / `get()` / `run()` 负责 `unknown` 断言，业务层不直接 prepare。
 - **事务**：`transaction(fn)` 包 `BEGIN / COMMIT / ROLLBACK`，**不支持嵌套**（SQLite 不允许嵌套 BEGIN），
   只能在最外层调用。`saveIncoming` 与 `setMessageBody` 都已走事务，不要在里面再套一层。
+- **语句缓存**：`all` / `get` / `run` 统一经模块级预编译语句缓存（上限 256 条，超限整体清空，避免动态 `IN (...)` 占位符无限增长）；`openDb` / `closeDb` 时清空缓存，避免跨连接复用已失效语句。
 
 ## 2. 表与职责
 

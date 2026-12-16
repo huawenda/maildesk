@@ -1,4 +1,5 @@
 import type { ThemeName } from "@shared/types"
+import { reportError } from "@/lib/report-error"
 
 /** 深色组：阅读器跟随主题、可启用「深色邮件正文」；浅色组保持白纸画布。 */
 const DARK_THEMES: readonly ThemeName[] = ["graphite", "linear", "raycast", "mono-dark"]
@@ -33,5 +34,7 @@ export function applyChrome(): void {
   const background = toHex(style.getPropertyValue("--background").trim())
   const symbol = toHex(style.getPropertyValue("--foreground").trim())
   if (!/^#[0-9a-f]{6}$/i.test(background) || !/^#[0-9a-f]{6}$/i.test(symbol)) return
-  void window.mail?.app.setChrome({ background, symbol }).catch(() => undefined)
+  void window.mail?.app
+    .setChrome({ background, symbol })
+    .catch((error) => reportError("同步窗口底色失败", error, { quiet: true }))
 }

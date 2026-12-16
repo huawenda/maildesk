@@ -1,6 +1,6 @@
 # MailDesk 架构审计与整改方案
 
-> 状态：第 1–4 期已实施（第 4 期核心完成，engine 仍有连接主机与 syncFolderOnce 待拆；typecheck / check:docs / 33 文件 228 例单测通过；待用户冒烟）
+> 状态：第 1–5 期已实施（第 4 期已拆出连接主机与单箱同步轮次，engine 2,115 行；预取/回溯/首次同步/对账仍在引擎内；typecheck / check:docs / 34 文件 230 例单测通过；待用户冒烟）
 > 日期：2026-12-16
 > 涉及分支：`main`
 > 现有实现：见 [docs/sync.md](sync.md)、[docs/data-model.md](data-model.md)、[docs/attachments-page.md](attachments-page.md)、[docs/attachments-audit.md](attachments-audit.md)
@@ -108,7 +108,7 @@ src/renderer/src/
 
 **验收**：`App.tsx` < 900 行（当前 886 行）；业务代码无 `live` 分支（演示/实时差异收口在 `lib/data-source.ts`）；非当前文件夹事件不触发列表重查（`lib/invalidation.ts` + 单测）；typecheck + 用户肉眼验收。
 
-**实施备注**：`AttachmentsPage` 的数据编排此前已在 `use-attachments`；`AccountDialog` 仍是单文件表单（无 `live` 分支），其表单/向导拆分留待后续。
+**实施备注**：`AttachmentsPage` 的数据编排此前已在 `use-attachments`；`AccountDialog` 已拆为 `hooks/use-account-form.ts`（字段/测试/保存/发现/向导编排）与 `components/AccountSteps.tsx`（三步展示组件），弹窗本身只做壳。
 
 ### 第 4 期：`SyncEngine` 拆分与可靠停机（核心已实施）
 
@@ -119,13 +119,13 @@ src/renderer/src/
 - `main/index.ts`：`before-quit` 首次 `preventDefault` → `await stopAllWithTimeout(5s)` → `closeDb()` → `app.quit()`。
 - 更新 `docs/sync.md`、`docs/sync-engine-rework.md`。
 
-**实施备注**：`WorkTracker`、`stopAndDrain`（覆盖 queue/backfill/archive/empty + 附件 `whenIdle`）、`before-quit` 优雅停机、`message-ops.ts` / `archive-pass.ts` / `empty-pass.ts` 已落地，`engine.ts` 3,135 → 2,478 行，新增 `work-tracker.test.ts`（5 例）。**未达** ~800 行目标：连接主机（`connect`/健康检查/重连退避）与 `syncFolderOnce` 轮次仍耦合在引擎内，待下一轮继续拆；真实账户同步/归档/移动回归需手测。
+**实施备注**：`WorkTracker`、`stopAndDrain`（覆盖 queue/backfill/archive/empty + 附件 `whenIdle`）、`before-quit` 优雅停机、`message-ops.ts` / `archive-pass.ts` / `empty-pass.ts` 已落地，`engine.ts` 3,135 → 2,478 行，新增 `work-tracker.test.ts`（5 例）。续一轮再抽出 `connection-host.ts`（主连接/正文 worker/健康检查/断开回收）与 `sync-pass.ts`（`syncFolder` / `syncFolderOnce` + 断流重试），`engine.ts` 2,115 行。**仍未达** ~800 行目标：附件预取、历史回溯、首次同步状态机与对账/待推送标志仍在引擎内，后续按同样方式拆成带上下文的模块；真实账户同步/归档/移动回归需手测。
 
 ### 第 4.5 期（可选，需先改 PRD）：大文件夹列表
 
 测量万封文件夹的 `listMessages` 耗时与 IPC 序列化体积后，再决定是否改为窗口返回 + 追加加载。PRD 当前明确“一次返回全部、不做渐进分页”，此期需用户确认。
 
-### 第 5 期：清理与收尾
+### 第 5 期：清理与收尾（已实施）
 
 - 主进程 `console.error` 改走 `logger`；`db/index.ts` 的 user_version 对齐逻辑在 `docs/data-model.md` 标注为历史兼容。
 - 统一错误上报：后台静默刷新集中收口，用户主动操作失败必须可见。

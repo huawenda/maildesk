@@ -4,6 +4,7 @@ import { clearSyncLog, pushSyncLog } from "@/lib/sync-log"
 import { syncEventAccountId } from "@/lib/sync-events"
 import { invalidateFromEvent, type SyncInvalidation } from "@/lib/invalidation"
 import { mail } from "@/lib/ipc"
+import { reportError } from "@/lib/report-error"
 
 export interface SyncFeedHandlers {
   /** 需要失效的界面缓存（文件夹清单 / 未读 / 具体文件夹列表），由调用方决定重取范围。 */
@@ -235,7 +236,7 @@ export function useSyncFeed({
           ...(snapshot.lastSyncAt ? { lastSyncAt: snapshot.lastSyncAt } : {})
         })
       })
-      .catch(() => undefined)
+      .catch((error) => reportError("读取同步状态失败", error, { quiet: true }))
     return () => {
       cancelled = true
     }

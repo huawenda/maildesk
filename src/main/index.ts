@@ -6,7 +6,7 @@ import { closeDb, openDb } from "./db"
 import { getSettings } from "./db/settings"
 import { registerIpc } from "./ipc"
 import { isDev } from "./env"
-import { initLogging } from "./log"
+import { initLogging, logger } from "./log"
 import { runCapture } from "./dev/capture"
 import { runSelfTest } from "./dev/selftest"
 import { startSync, stopSyncAndDrain } from "./sync/manager"
@@ -35,7 +35,7 @@ app.on("before-quit", (event) => {
   quitting = true
   quitDraining = true
   void stopSyncAndDrain(5_000)
-    .catch((error) => console.error("[main] stop sync before quit failed", error))
+    .catch((error) => logger.error("[main] stop sync before quit failed", error))
     .finally(() => {
       closeDb()
       app.quit()

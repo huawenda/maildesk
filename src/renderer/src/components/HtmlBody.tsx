@@ -1,3 +1,4 @@
+import { reportError } from "@/lib/report-error"
 import DOMPurify from "dompurify"
 import { ImageBroken } from "@phosphor-icons/react"
 import { useEffect, useMemo, useRef, useState, useCallback } from "react"
@@ -713,7 +714,7 @@ export function HtmlBody({
     void doc.fonts?.ready.then(() => {
       releaseScrollBoxes()
       measure(true)
-    }).catch(() => undefined)
+    }).catch((error) => reportError("字体测量失败", error, { quiet: true }))
     window.setTimeout(() => {
       releaseScrollBoxes()
       measure(true)

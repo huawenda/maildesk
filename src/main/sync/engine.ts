@@ -13,7 +13,6 @@ import type {
   Folder,
   FolderEmptyProgress,
   SyncEvent,
-  SyncMode,
   SyncState,
   SyncStatus
 } from "@shared/types"
@@ -23,9 +22,7 @@ import {
   findFolderByPath,
   listFolders,
   updateFolderCounts,
-  resetBackfillUid,
   updateBackfillUid,
-  updateFolderCursor
 } from "../db/folders"
 import {
   countFolder,
@@ -36,7 +33,6 @@ import {
   hasUnresolvedInlineImages,
   markFolderReadRows,
   messageIdsByUids,
-  resetFolderAfterUidValidity,
   messageLocators,
   updateFlagsByUid,
   messagesMissingBodyBytes,
@@ -55,7 +51,6 @@ import { clearFolderCarry } from "../db/carry"
 import { countPendingMovesForAccount } from "../db/pending"
 import {
   abandonIncompletePasses,
-  clearFolderSyncError,
   deletePendingFlag,
   deletePendingFlags,
   deletePendingFlagsForFolder,
@@ -65,11 +60,7 @@ import {
   loadFolderServerSnapshots,
   loadPendingFlags,
   recentSyncPassSummaries,
-  resetFolderSyncFacts,
   saveFolderServerSnapshot,
-  setFolderHighestModseq,
-  setFolderLastError,
-  setFolderScan,
   startSyncPass,
   upsertPendingFlag
 } from "../db/sync-state"
@@ -80,12 +71,9 @@ import {
   dropMessageCaches,
   type CachedAttachment
 } from "../attachments"
-import { openPassword } from "../security/credentials"
-import { buildImapOptions } from "./connection"
 import { AttachmentDownloader } from "./attachment-download"
 import { BodySync } from "./bodies"
 import { reconcileFolders } from "./reconcile"
-import { planPass, toStoredMode } from "./plan"
 import { refreshAttachmentFlags as runRefreshAttachmentFlags, refreshRecipientNames as runRefreshRecipientNames } from "./maintenance"
 import {
   refreshFolders as runRefreshFolders,
@@ -98,6 +86,8 @@ import {
   toSnippet
 } from "./parse"
 import { WorkTracker } from "./work-tracker"
+import { ConnectionHost } from "./connection-host"
+import { syncFolder as runSyncFolder, type SyncPassContext } from "./sync-pass"
 import { runArchivePass } from "./archive-pass"
 import { runEmptyPass } from "./empty-pass"
 import {
@@ -125,27 +115,8 @@ const BACKFILL_BATCH = 500
  * 正文下载的并发连接数由设置项 `bodyConcurrency` 提供（1–6，默认 5）。
  * 附件预取复用 worker 0：不额外占会话，imapflow 会把同一条连接上的命令串起来。
  */
-/** 正文 worker 的 socket 超时：比主连接的 120s 短一截，但 40s 对弱网/大附件太激进（2026-11-30 稳定优先）。 */
-const BODY_SOCKET_TIMEOUT = 90_000
-/** worker 空闲保活间隔：比网关的回收窗口短一截，别让它有机会静默断掉 */
-const BODY_KEEPALIVE_MS = 60_000
-/**
- * 增量同步最多这么多封时顺手把正文取回来（正常收信）；超过就交给后台正文链，
- * 别让首次同步 / 一次补几百封历史时卡在「已同步」之前。
- */
-const INLINE_BODY_LIMIT = 150
 /** 重连退避上限。 */
 const BACKOFF_MAX = 60_000
-/**
- * 单个文件夹中途断流时的重试次数（不含首次）。企业网关/VPN 经常在一次 FETCH 里把连接掐掉，
- * 只靠 60s 兜底轮询太慢；这里在账户级重连之外再加一层「同一文件夹就地重试」。
- * 速度让位于稳定：每次重试都会从已落库的游标继续，不会重拉已经进库的批次。
- */
-const FOLDER_RETRIES = 3
-/** 主连接健康检查：半开 socket 不会触发 close 事件，靠定时检查 usable 发现并重连。 */
-const HEALTH_INTERVAL = 30_000
-/** 值得直接重试的错误（其它错误如权限/文件夹不存在重试也没用）。 */
-const TRANSIENT_ERROR = /timeout|socket|connection|closed|close|bye|eof|econn|epipe|etimedout|network|unavailable|not available/i
 /**
  * 兜底轮询间隔。IDLE 在部分服务商（实测 QQ）上不会主动推送新邮件，只有客户端再说话时才回
  * EXISTS；所以除了保持 IDLE，还要定时轻量地对 INBOX 做一次增量同步（SELECT 一次，几十毫秒）。
@@ -180,8 +151,6 @@ const STRUCTURE_QUERY = {
   headers: ["to", "cc"]
 }
 
-const FETCH_QUERY = STRUCTURE_QUERY
-
 /** 历史回溯同样要结构：正文预下载靠它找 part。 */
 const HEADER_QUERY = STRUCTURE_QUERY
 
@@ -206,11 +175,13 @@ export interface EngineHooks {
  * IDLE 与手动同步不会互相打断（PRD FR-05.7）。
  */
 export class SyncEngine {
-  private client: ImapFlow | null = null
-  /** 正文下载的额外连接（下标 0 起，主连接不算）；服务端拒绝会话时留空。 */
-  private bodyClients: (ImapFlow | undefined)[] = []
-  /** 正文连接的 NOOP 保活定时器（按下标一一对应 bodyClients） */
-  private bodyKeepAlives = new Map<number, NodeJS.Timeout>()
+  private readonly connection: ConnectionHost
+  private get client(): ImapFlow | null {
+    return this.connection.current
+  }
+  private set client(value: ImapFlow | null) {
+    this.connection.current = value
+  }
   private queue: Promise<unknown> = Promise.resolve()
   private stopped = false
   /** 在途工作追踪：停机 / 删账户时按组等待队列、归档、清空与回溯收尾 */
@@ -241,10 +212,6 @@ export class SyncEngine {
   private progress?: { folder: string; fetched: number; total: number }
   private failures = 0
   private retryTimer: NodeJS.Timeout | null = null
-  /** 主连接健康检查定时器（半开 socket 自愈） */
-  private healthTimer: NodeJS.Timeout | null = null
-  /** 并发调用 ensureConnected 时共用同一次 connect，避免附件重试同时开出多条主连接 */
-  private connectPromise: Promise<void> | null = null
   private pollTimer: NodeJS.Timeout | null = null
   private reconcileTimer: NodeJS.Timeout | null = null
   private archiveTimer: NodeJS.Timeout | null = null
@@ -320,6 +287,20 @@ export class SyncEngine {
     private readonly account: Account,
     private readonly hooks: EngineHooks
   ) {
+    this.connection = new ConnectionHost({
+      account,
+      stopped: () => this.stopped,
+      onState: (state) => this.setState(state),
+      onFail: (message) => this.fail("network", message),
+      onScheduleReconnect: () => this.scheduleReconnect(),
+      onConnected: () => {
+        this.failures = 0
+        this.error = undefined
+      },
+      onExists: (path) => this.handleExistsEvent(path),
+      onExpunge: (event) => this.onServerExpunge(event),
+      onFlags: (event) => this.onServerFlags(event)
+    })
     // 首次同步中断后从已完成的阶段续跑；ready 的记录只留作历史
     const first = getFirstSync(account.id)
     this.firstSync = first && first.phase !== "ready" ? first : null
@@ -485,8 +466,6 @@ export class SyncEngine {
     this.stopped = true
     if (this.retryTimer) clearTimeout(this.retryTimer)
     this.retryTimer = null
-    if (this.healthTimer) clearInterval(this.healthTimer)
-    this.healthTimer = null
     if (this.pollTimer) clearInterval(this.pollTimer)
     this.pollTimer = null
     if (this.reconcileTimer) clearInterval(this.reconcileTimer)
@@ -505,15 +484,7 @@ export class SyncEngine {
       this.autoPrefetchTimer = null
     }
     this.attachments.cancelAll()
-    const client = this.client
-    this.client = null
-    if (client) void client.logout().catch(() => undefined)
-    // 正文下载的额外会话也要收掉，否则进程退出前服务端会多挂几条会话
-    this.stopWorkerKeepAlive()
-    for (const worker of this.bodyClients) {
-      if (worker) void worker.logout().catch(() => undefined)
-    }
-    this.bodyClients = []
+    this.connection.stopConnections()
     this.setState("disconnected")
   }
 
@@ -579,71 +550,9 @@ export class SyncEngine {
   }
 
 
-  /**
-   * 正文下载专用连接（不参与 IDLE、不接管任何同步状态）。服务端限制并发会话时
-   * connect 会失败，这里只记一次日志并退回主连接，不影响同步本身。
-   */
+  /** 正文下载专用连接：委托给 ConnectionHost。 */
   private async ensureWorkerClient(index: number): Promise<ImapFlow | null> {
-    if (this.stopped) return null
-    const existing = this.bodyClients[index]
-    if (existing?.usable) return existing
-    if (existing) {
-      this.bodyClients[index] = undefined
-      this.stopWorkerKeepAlive(index)
-      void existing.logout().catch(() => undefined)
-    }
-    const password = await openPassword(this.account.id)
-    if (!password) return null
-    const client = new ImapFlow(
-      buildImapOptions(
-        {
-          host: this.account.imapHost,
-          port: this.account.imapPort,
-          security: this.account.security,
-          username: this.account.username
-        },
-        password,
-        // 正文连接不等 IDLE：空闲时靠下面的 NOOP 保活，超时改短（网关 2~3 分钟就回收）
-        { disableAutoIdle: true, socketTimeout: BODY_SOCKET_TIMEOUT }
-      )
-    )
-    client.on("error", (error) => {
-      logger.error("[sync] body worker error", this.account.email, String(error))
-      this.bodyClients[index] = undefined
-      this.stopWorkerKeepAlive(index)
-    })
-    client.on("close", () => {
-      this.bodyClients[index] = undefined
-      this.stopWorkerKeepAlive(index)
-    })
-    try {
-      await client.connect()
-    } catch (error) {
-      logger.error("[sync] body worker connect failed", this.account.email, String(error))
-      return null
-    }
-    this.bodyClients[index] = client
-    // 空闲保活：发一条 NOOP，避免服务端静默回收后「下一个请求干等 40s 才超时」
-    const timer = setInterval(() => {
-      if (!client.usable) return
-      void client.noop().catch(() => undefined)
-    }, BODY_KEEPALIVE_MS)
-    timer.unref?.()
-    this.bodyKeepAlives.set(index, timer)
-    if (DEBUG) logger.info("[sync] body worker connected", this.account.email, index + 2)
-    return client
-  }
-
-  /** 收掉某条正文连接的保活定时器；不传 index 表示全部。 */
-  private stopWorkerKeepAlive(index?: number): void {
-    if (index === undefined) {
-      for (const timer of this.bodyKeepAlives.values()) clearInterval(timer)
-      this.bodyKeepAlives.clear()
-      return
-    }
-    const timer = this.bodyKeepAlives.get(index)
-    if (timer) clearInterval(timer)
-    this.bodyKeepAlives.delete(index)
+    return this.connection.ensureWorkerClient(index)
   }
 
   /**
@@ -1345,7 +1254,7 @@ export class SyncEngine {
 
   /** 主连接是否可用（usable=false 往往意味着 socket 已经半死，等 close 事件可能永远等不到）。 */
   private connectionUsable(): boolean {
-    return Boolean(this.client && this.client.usable)
+    return this.connection.usable
   }
 
   /** 当前连接实际可用的增量能力；QRESYNC 隐含 CONDSTORE。 */
@@ -1403,22 +1312,12 @@ export class SyncEngine {
 
   /** 丢掉已不可用的主连接并安排重连；连接还活着时什么都不做。 */
   private dropDeadConnection(): void {
-    const client = this.client
-    if (!client || client.usable) return
-    this.client = null
-    logger.warn("[sync] connection lost, reconnecting", this.account.email)
-    void client.logout().catch(() => undefined)
-    this.scheduleReconnect()
+    if (this.connection.dropDeadConnection()) this.scheduleReconnect()
   }
 
-  /** 30s 看一次主连接：企业网关静默掐断时不会给 close 事件，必须主动发现。 */
+  /** 30s 看一次主连接：委托给 ConnectionHost。 */
   private startHealthWatch(): void {
-    if (this.healthTimer) return
-    this.healthTimer = setInterval(() => {
-      if (this.stopped) return
-      this.dropDeadConnection()
-    }, HEALTH_INTERVAL)
-    this.healthTimer.unref?.()
+    this.connection.startHealthWatch()
   }
 
   /**
@@ -1452,82 +1351,19 @@ export class SyncEngine {
   }
 
   private async ensureConnected(): Promise<void> {
-    if (this.client?.usable) return
-    // 附件下载、重连定时器、同步队列可能同时发现断线：只允许一条 connect 在飞
-    if (this.connectPromise) return this.connectPromise
-    const promise = this.connect().finally(() => {
-      if (this.connectPromise === promise) this.connectPromise = null
-    })
-    this.connectPromise = promise
-    return promise
+    return this.connection.ensureConnected()
   }
 
-  private async connect(): Promise<void> {
-    if (this.client?.usable) return
-    if (this.client) {
-      // 半开 socket：直接丢掉，不要拿它继续执行命令
-      const dead = this.client
-      this.client = null
-      void dead.logout().catch(() => undefined)
-    }
-    if (this.stopped) return
-    this.setState("connecting")
-    const password = await openPassword(this.account.id)
-    if (!password) {
-      this.fail("auth", "账户缺少授权码，请重新在账户设置里填写")
-      throw ipcError("auth", "missing password")
-    }
-    const client = new ImapFlow(
-      buildImapOptions(
-        {
-          host: this.account.imapHost,
-          port: this.account.imapPort,
-          security: this.account.security,
-          username: this.account.username
-        },
-        password,
-        // imapflow 默认空闲 15s 才进 IDLE，缩短到 5s 让推送型服务商更及时
-        { autoIdleDelay: 5_000 }
-      )
-    )
-
-    client.on("error", (error) => {
-      if (this.stopped) return
-      logger.error("[sync] imap error", this.account.email, String(error))
-      if (this.client === client) this.client = null
-      this.fail("network", String(error))
-      this.scheduleReconnect()
-    })
-    client.on("close", () => {
-      if (this.client === client) this.client = null
-      if (this.stopped) return
-      this.setState("disconnected")
-      this.scheduleReconnect()
-    })
-    client.on("exists", (data) => {
-      const inbox = this.inboxFolder()
-      if (!inbox || data.path !== inbox.path) return
-      void this.schedule(async () => {
-        await this.syncFolder(inbox, FIRST_SYNC_LIMIT)
-        await this.openInboxForIdle()
-        this.lastSyncAt = Date.now()
-        this.setState("idling")
-      }).catch(() => undefined)
-    })
-    // QRESYNC 开启后，服务端把 VANISHED / 变化标志以事件送达；IDLE 期间的删除与已读
-    // 也能立刻落到本地，不必等 3 分钟对账。没有 QRESYNC 时 expunge 只有 seq，留给对账。
-    // 旧连接被替换后仍可能吐事件，必须确认事件来自当前 client。
-    client.on("expunge", (event) => {
-      if (this.client === client) this.onServerExpunge(event)
-    })
-    client.on("flags", (event) => {
-      if (this.client === client) this.onServerFlags(event)
-    })
-
-    await client.connect()
-    this.client = client
-    this.failures = 0
-    this.error = undefined
+  /** 收件箱 EXISTS 推送：立即做一轮增量并回到 IDLE。 */
+  private handleExistsEvent(path: string): void {
+    const inbox = this.inboxFolder()
+    if (!inbox || path !== inbox.path) return
+    void this.schedule(async () => {
+      await this.syncFolder(inbox, FIRST_SYNC_LIMIT)
+      await this.openInboxForIdle()
+      this.lastSyncAt = Date.now()
+      this.setState("idling")
+    }).catch(() => undefined)
   }
 
   /**
@@ -1937,246 +1773,31 @@ export class SyncEngine {
    * 每次重试都重新读游标（`syncFolderOnce` 每批已落库并推进游标），不会重拉已经进库的批次。
    * 连接不可用时不在这里硬撑——抛给 bootstrap/syncNow 的账户级重连。
    */
-  private async syncFolder(folder: Folder, limit: number, quiet = false): Promise<number> {
-    let current = folder
-    for (let attempt = 0; ; attempt += 1) {
-      try {
-        return await this.syncFolderOnce(current, limit, quiet)
-      } catch (error) {
-        if (this.stopped || !this.connectionUsable()) throw error
-        const message = error instanceof Error ? error.message : String(error)
-        if (attempt >= FOLDER_RETRIES || !TRANSIENT_ERROR.test(message)) throw error
-        logger.warn(
-          "[sync] folder retry",
-          this.account.email,
-          current.path,
-          attempt + 1,
-          message
-        )
-        await sleep(Math.min(1_000 * 2 ** attempt, 8_000))
-        // 重试前重新读库：断掉的那一轮可能已经把前几批写进去、游标往前推了
-        current = getFolder(folder.id) ?? current
-      }
+  private syncPassContext(): SyncPassContext {
+    return {
+      account: this.account,
+      client: () => this.client,
+      stopped: () => this.stopped,
+      setState: (state, patch) => this.setState(state, patch),
+      emit: (event) => this.hooks.emit(event),
+      setProgress: (progress) => {
+        this.progress = progress
+      },
+      serverCaps: (client) => this.serverCaps(client),
+      firstSyncActive: () => this.firstSyncActive,
+      setServerCount: (folderId, count) => this.serverCounts.set(folderId, count),
+      forgetReconcileSnapshot: (folderId) => this.lastReconcileStatus.delete(folderId),
+      markFolderSynced: (folderId) => this.lastFolderSyncAt.set(folderId, Date.now()),
+      fetchChangedFlags: (folder, changedSince) => this.fetchChangedFlags(folder, changedSince),
+      trackNewMessages: (folderId, uids) => this.trackNewMessages(folderId, uids),
+      fetchBodies: (folderId, items, client) => this.fetchBodies(folderId, items, client ?? this.client),
+      seedBodies: (folderId, items) => this.bodies.seed(folderId, items),
+      kickBodyBackfill: () => this.kickBodyBackfill()
     }
   }
 
-  private async syncFolderOnce(folder: Folder, limit: number, quiet = false): Promise<number> {
-    const client = this.client
-    if (!client) return 0
-    // quiet 用于兜底轮询：不把状态灯切到「正在同步」，否则每分钟闪一次
-    if (!quiet) this.setState("selecting", { folder: folder.path })
-    // DEBUG 下把「选中 / 取头部 / 落库」的耗时分别打出来，慢链路先看是哪一段
-    const startedAt = Date.now()
-    // QRESYNC 只在 SELECT 时生效：有基线才带 changedSince，没有就让服务端做普通 SELECT。
-    const persisted = getFolderSyncFacts(folder.id)
-    const caps = this.serverCaps(client)
-    const qresyncBaseline =
-      persisted?.highestModseq &&
-      persisted.uidValidity !== null &&
-      persisted.lastSyncedUid > 0 &&
-      caps.qresync
-        ? { changedSince: BigInt(persisted.highestModseq), uidValidity: BigInt(persisted.uidValidity) }
-        : undefined
-    const lock = await client.getMailboxLock(folder.path, qresyncBaseline)
-    const selectedAt = Date.now()
-    let passId: number | null = null
-    let passMode: SyncMode = "full"
-    let uidValidityReset = false
-    let added = 0
-    let fetched = 0
-    let passClosed = false
-    const closePass = (error?: string): void => {
-      if (passClosed) return
-      passClosed = true
-      if (passId !== null) finishSyncPass(passId, { mode: passMode, added, fetched }, error)
-      // SELECT 就失败时 passId 还没建，也要把错误写进 folder.last_error
-      if (passId !== null || error) {
-        setFolderScan(folder.id, passMode, Date.now())
-        // 成功只清普通错误；guard:* 要留到下一次健康对账，否则面板一分钟后就看不到了
-        if (error) setFolderLastError(folder.id, error)
-        else clearFolderSyncError(folder.id)
-      }
-    }
-    try {
-      const mailbox = client.mailbox
-      if (!mailbox) return 0
-      // imapflow 的 uidValidity / uidNext 可能是 bigint，node:sqlite 不接受 bigint 绑定
-      const uidValidity = Number(mailbox.uidValidity)
-      const uidNext = Number(mailbox.uidNext)
-      // \Noselect 容器（或异常 SELECT）没有 UID 体系：不要再往下算，否则会把 NaN 写进游标
-      if (!Number.isFinite(uidValidity) || !Number.isFinite(uidNext)) {
-        if (DEBUG) logger.info("[sync] skip folder without uid space", folder.path)
-        return 0
-      }
-      this.serverCounts.set(folder.id, Number(mailbox.exists ?? 0))
-      const exists = Number(mailbox.exists ?? 0)
-      let facts = persisted
-      let lastSyncedUid = facts?.lastSyncedUid ?? folder.lastSyncedUid
-      if (facts?.uidValidity != null && facts.uidValidity !== uidValidity) {
-        // PRD FR-05.4：UIDVALIDITY 变了，UID 全部失效；走 carry 重建——
-        // 不删附件缓存文件，正文/已读/星标/附件元数据按 Message-ID 认领回来
-        logger.info("[sync] UIDVALIDITY changed", folder.path, facts.uidValidity, "->", uidValidity, "carry 重建")
-        resetFolderAfterUidValidity(folder.id)
-        resetBackfillUid(folder.id)
-        resetFolderSyncFacts(folder.id)
-        this.lastReconcileStatus.delete(folder.id)
-        uidValidityReset = true
-        facts = null
-        lastSyncedUid = 0
-      }
-
-      // 纯决策：UIDVALIDITY / 首屏 / QRESYNC / CONDSTORE / 全量回退，见 sync/plan.ts
-      const plan = planPass({
-        facts: {
-          uidValidity: facts?.uidValidity ?? null,
-          lastSyncedUid,
-          highestModseq: facts?.highestModseq ?? null,
-          syncEpoch: facts?.syncEpoch ?? 0
-        },
-        server: {
-          uidValidity,
-          uidNext,
-          highestModseq: mailbox.highestModseq != null ? String(mailbox.highestModseq) : null,
-          exists,
-          noModseq: Boolean(mailbox.noModseq)
-        },
-        caps,
-        limit
-      })
-      passMode = toStoredMode(plan, uidValidityReset)
-      passId = startSyncPass({
-        accountId: this.account.id,
-        folderId: folder.id,
-        kind: plan.mode === "bootstrap" ? "bootstrap" : "delta",
-        mode: passMode
-      })
-      // noop / reset 没有可取的区间：用 from=1、highest=0 保证不会触发 "0:*"
-      const from = "from" in plan ? plan.from : 1
-      const highest = "to" in plan ? plan.to : 0
-      const expected = "expected" in plan ? plan.expected : 0
-      if (DEBUG) {
-        logger.info("[sync] plan", this.account.email, folder.path, plan.mode, {
-          from,
-          highest,
-          expected,
-          baseline: facts?.highestModseq ?? null,
-          serverModseq: mailbox.highestModseq != null ? String(mailbox.highestModseq) : null
-        })
-      }
-      // 只有增量收到的新邮件才自动预取附件
-      const incremental = lastSyncedUid > 0 && plan.mode !== "bootstrap"
-      let maxUid = lastSyncedUid
-      const bodyItems: { uid: number; structure?: MessageStructureObject }[] = []
-
-      // 空箱子（服务端 0 封）不要走 fetch，也不要发「0 / 1」这种进度：
-      // UID 空间可能有空洞（uidNext 不等于封数），只看 highest 会误判。
-      if (highest >= from && exists > 0) {
-        if (!quiet) this.setState("fetching", { folder: folder.path })
-        this.progress = { folder: folder.path, fetched: 0, total: expected }
-        this.hooks.emit({ type: "progress", accountId: this.account.id, folder: folder.path, fetched: 0, total: expected })
-        let batch: IncomingMessage[] = []
-        const flush = () => {
-          if (batch.length === 0) return
-          added += saveIncomingWithCarry(folder.id, batch)
-          // 每批落库后立刻推进游标：连接在 FETCH 中途断掉时，下次从这一批之后继续，
-          // 不再从文件夹开头重拉（弱网/大邮箱下这是「稳住」的关键）。
-          updateFolderCursor(folder.id, {
-            uidValidity,
-            uidNext,
-            lastSyncedUid: Math.max(maxUid, lastSyncedUid)
-          })
-          this.progress = { folder: folder.path, fetched, total: expected }
-          this.hooks.emit({ type: "progress", accountId: this.account.id, folder: folder.path, fetched, total: expected })
-          batch = []
-        }
-        for await (const message of client.fetch(from + ":*", FETCH_QUERY, { uid: true })) {
-          if (this.stopped) break
-          const incoming = toIncoming(message)
-          maxUid = Math.max(maxUid, incoming.uid)
-          batch.push(incoming)
-          bodyItems.push({ uid: Number(message.uid), structure: message.bodyStructure })
-          fetched += 1
-          if (batch.length >= BATCH_SIZE) flush()
-        }
-        flush()
-        // UID 有空洞时「UID 跨度」永远大于实际封数，停在 183/200 会让人以为没下完；
-        // fetch 结束就把进度补满，下一步直接进正文/下一个箱子。
-        // 一封都没取到（全是空洞）就不再发 0 / 0 这种没有信息量的进度。
-        if (fetched > 0) {
-          this.progress = { folder: folder.path, fetched, total: fetched }
-          this.hooks.emit({ type: "progress", accountId: this.account.id, folder: folder.path, fetched, total: fetched })
-        }
-      }
-
-      // CONDSTORE 回退：QRESYNC 的 changed/vanished 已由 SELECT 期间的事件送达；
-      // 只有 CONDSTORE 时显式拉一次 CHANGEDSINCE，补齐旧邮件上的已读/星标变化。
-      if (plan.mode === "delta-condstore") {
-        await this.fetchChangedFlags(folder, plan.changedSince)
-      }
-
-      // 光标先推进再取正文：头部落库后即使正文失败，下一轮 bodyBackfillLoop 也会按
-      // idsNeedingBody 补回来，不至于让整个文件夹卡在「没同步完」。
-      updateFolderCursor(folder.id, {
-        uidValidity,
-        uidNext,
-        lastSyncedUid: maxUid
-      })
-      // 事实只在本次 SELECT/FETCH 成功后推进；中途失败时下轮仍用旧 modseq 重试。
-      setFolderHighestModseq(
-        folder.id,
-        mailbox.highestModseq != null ? String(mailbox.highestModseq) : null
-      )
-      updateFolderCounts(folder.id, countFolder(folder.id))
-      if (DEBUG) {
-        logger.info("[sync] folder", folder.path, {
-          from,
-          highest,
-          fetched,
-          added,
-          maxUid,
-          uidValidity,
-          selectMs: selectedAt - startedAt,
-          fetchMs: Date.now() - selectedAt
-        })
-      }
-      // 头部落库后先让列表出现：主题 / 发件人 / 时间立刻可见，摘要等正文下完再补。
-      // 一个文件夹只多发一次整箱读取，比白等十几秒划算。
-      if (added > 0) this.hooks.emit({ type: "messages", accountId: this.account.id, folderId: folder.id, added })
-      if (added > 0 && incremental) {
-        this.trackNewMessages(folder.id, bodyItems.map((item) => item.uid))
-      }
-      if (bodyItems.length > 0) {
-        // 首次同步只给收件箱内联正文：其他文件夹的几百封正文交给后台链，
-        // 否则「收件箱已可读」会被后续文件夹的正文拖住（2026-12-14）
-        const inline = bodyItems.length <= INLINE_BODY_LIMIT && (!this.firstSyncActive || folder.role === "inbox")
-        if (inline) {
-          // 正常收信（几封到几十封）顺手在同一把 lock 里把正文取回来，点开时不再请求服务器
-          await this.fetchBodies(folder.id, bodyItems)
-          // 摘要已经写进库，补一个刷新信号（added 为 0，不触发通知气泡）
-          this.hooks.emit({
-            type: "messages",
-            accountId: this.account.id,
-            folderId: folder.id,
-            added: 0,
-            bodiesDone: true
-          })
-        } else {
-          // 首次同步 / 一次几百封：几百个正文在慢链路上能卡几十秒，别挡在「已同步」和下一个文件夹前面。
-          // 交给后台正文链（多连接并行），列表先可用；刚拿到的 BODYSTRUCTURE 一并塞过去，
-          // 免得正文链按块再 fetch 一次结构（2026-11-29）。
-          this.bodies.seed(folder.id, bodyItems)
-          this.kickBodyBackfill()
-        }
-      }
-      this.lastFolderSyncAt.set(folder.id, Date.now())
-      return added
-    } catch (error) {
-      closePass(error instanceof Error ? error.message : String(error))
-      throw error
-    } finally {
-      closePass()
-      lock.release()
-    }
+  private syncFolder(folder: Folder, limit: number, quiet = false): Promise<number> {
+    return runSyncFolder(this.syncPassContext(), folder, limit, quiet)
   }
 
   /** 本地标记已读/未读后推送到服务器；断线时留在队列，等下一次对账前补发。 */

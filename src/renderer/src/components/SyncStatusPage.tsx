@@ -1,3 +1,4 @@
+import { reportError } from "@/lib/report-error"
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 import { ArrowsClockwise, CaretRight, CheckCircle, CopySimple, Folder, FolderOpen, Pulse, WarningCircle, WifiSlash } from "@phosphor-icons/react"
 import type {
@@ -523,7 +524,11 @@ function AccountCard({ account }: { account: AccountSyncSnapshot }) {
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => void mail.sync.reconnect(account.accountId).catch(() => undefined)}
+            onClick={() =>
+              void mail.sync
+                .reconnect(account.accountId)
+                .catch((error) => reportError("重连失败", error))
+            }
             className="h-6 shrink-0 rounded-md px-2.5"
           >
             <ArrowsClockwise className="size-3" /> 重连
@@ -804,10 +809,10 @@ export function SyncStatusPage({ active }: SyncStatusPageProps) {
     const timer = window.setInterval(load, 1000)
     void mail.app.logPath().then((path) => {
       if (!cancelled) setLogPath(path)
-    }).catch(() => undefined)
+    }).catch((error) => reportError("读取日志路径失败", error, { quiet: true }))
     void mail.app.getInfo().then((info) => {
       if (!cancelled) setVersion(info.version)
-    }).catch(() => undefined)
+    }).catch((error) => reportError("读取版本信息失败", error, { quiet: true }))
     return () => {
       cancelled = true
       window.clearInterval(timer)
@@ -980,7 +985,7 @@ export function SyncStatusPage({ active }: SyncStatusPageProps) {
             type="button"
             variant="tinted"
             size="sm"
-            onClick={() => void mail.sync.now().catch(() => undefined)}
+            onClick={() => void mail.sync.now().catch((error) => reportError("立即同步失败", error))}
             disabled={busy}
             className="h-6 rounded-md px-2.5"
           >
@@ -1120,7 +1125,7 @@ export function SyncStatusPage({ active }: SyncStatusPageProps) {
           type="button"
           variant="ghost"
           size="sm"
-          onClick={() => void mail.app.openLogFolder().catch(() => undefined)}
+          onClick={() => void mail.app.openLogFolder().catch((error) => reportError("打开日志文件夹失败", error))}
           className="shrink-0"
         >
           <FolderOpen className="size-3" /> 打开目录

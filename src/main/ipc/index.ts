@@ -176,7 +176,7 @@ export function registerIpc(): void {
       try {
         startAccountSync(id)
       } catch (error) {
-        console.error("[ipc] restart sync after account update failed", error)
+        logger.error("[ipc] restart sync after account update failed", error)
       }
     }
     return account

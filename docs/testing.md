@@ -11,7 +11,7 @@ npx vitest run src/main/db/search.test.ts  # 只跑一个文件
 npm run typecheck                          # node + web 两侧
 ```
 
-## 2. 覆盖范围（33 个文件 / 228 例）
+## 2. 覆盖范围（34 个文件 / 230 例）
 
 | 文件 | 覆盖 |
 | --- | --- |
@@ -19,6 +19,7 @@ npm run typecheck                          # node + web 两侧
 | `src/main/sync/body-chunks.test.ts` | 正文按 50 封切块、大图单独成块、小图与文本合并 |
 | `src/main/sync/eml.test.ts` | 本地邮件重建 MIME：RFC2047 中文主题、头注入清理、single part / multipart 附件、base64 往返 |
 | `src/main/sync/attachment-tail.test.ts` | 附件「数据收完但流不结束」的收尾判定（大小误差 ≤4、字节超出/未知时不收尾） |
+| `src/main/db/statement-cache.test.ts` | 预编译语句缓存：同一 SQL 重复执行结果一致、超过 256 条不同 SQL 清空后仍正确、关闭重开不复用失效语句 |
 | `src/main/db/migrations.test.ts` | `user_version` 与 `MIGRATIONS.length` 一致、核心表与 FTS 触发器/同步事实表存在、事务回滚与提交 |
 | `src/main/db/sync-state.test.ts` | 同步事实持久化：`pending_flag` 写入/覆盖/重启重载/单条与批量删除；`folder.server_snapshot` 存取；UIDVALIDITY 重置清 modseq/快照并递增 epoch；`sync_pass` 开始/结束、最近记录与每账户保留 300 条；按 UID 的 flags 对齐与 VANISHED 删除（未知 UID、归档行保护）；面板口径的 `folderSyncStates` 与 `recentSyncPassSummaries`（未知模式、对账轮、损坏 JSON、非 noop 优先）；守卫/普通错误的分开清理；悬挂 pass 启动时标中断；清空文件夹时整箱丢弃待推送已读 |
 | `src/main/db/schema-ahead.test.ts` | `user_version` 领先于本分支（Electron/Tauri 曾共库）时 `ensureSyncFactsSchema` 仍补上 v18 列/表，并把版本对齐到本分支迁移数；重复打开幂等 |
@@ -158,3 +159,4 @@ npm run imapkit:ctl -- kill all
 | 2026-12-16 | 架构整改第 2 期：新增 `attachments-fs.test.ts`（5 例）、`download-tracker.test.ts`（10 例）、`attachment-batch.test.ts`（9 例），总数 31 个文件 / 218 例。 |
 | 2026-12-16 | 架构整改第 3 期：新增 `invalidation.test.ts`（5 例），总数 32 个文件 / 223 例。 |
 | 2026-12-16 | 架构整改第 4 期：新增 `work-tracker.test.ts`（5 例），总数 33 个文件 / 228 例。 |
+| 2026-12-16 | 架构整改第 5 期：新增 `statement-cache.test.ts`（2 例），总数 34 个文件 / 230 例。 |

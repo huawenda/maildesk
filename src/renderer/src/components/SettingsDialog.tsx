@@ -19,6 +19,7 @@ import {
 import { Switch } from "@/components/ui/switch"
 import type { Density } from "@/App"
 import { mail } from "@/lib/ipc"
+import { reportError } from "@/lib/report-error"
 import { isDarkTheme } from "@/lib/theme"
 import { cn } from "@/lib/utils"
 
@@ -215,7 +216,7 @@ export function SettingsDialog({
         const error = overview.accounts.find((item) => item.error)?.error ?? null
         setSyncSummary({ lastSyncAt, error })
       })
-      .catch(() => undefined)
+      .catch((error) => reportError("读取同步摘要失败", error, { quiet: true }))
     return () => {
       cancelled = true
     }

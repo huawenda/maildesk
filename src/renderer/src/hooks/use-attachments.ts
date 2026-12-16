@@ -7,6 +7,7 @@ import type {
   DownloadTask
 } from "@shared/types"
 import { mail } from "@/lib/ipc"
+import { reportError } from "@/lib/report-error"
 
 const PAGE_SIZE = 200
 
@@ -200,7 +201,10 @@ export function useAttachments({
     }
     const offDownloads = mail.attachments.onDownloads(applyTasks)
     // 页面挂载时可能已经有自动预取在跑：补一次快照，避免只显示「未下载」
-    void mail.attachments.downloads().then(applyTasks).catch(() => undefined)
+    void mail.attachments
+      .downloads()
+      .then(applyTasks)
+      .catch((error) => reportError("读取下载任务失败", error, { quiet: true }))
 
     return () => {
       offState()
@@ -281,7 +285,7 @@ export function useAttachments({
         }
         sync()
       })
-      .catch(() => undefined)
+      .catch((error) => reportError("读取下载任务失败", error, { quiet: true }))
 
     return () => {
       offState()

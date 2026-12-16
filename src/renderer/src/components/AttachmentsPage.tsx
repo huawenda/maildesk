@@ -59,6 +59,7 @@ import { isTypingTarget, normalizeHotkey } from "@/lib/hotkeys"
 import { attachmentKind } from "@/lib/live"
 import { formatSize } from "@/lib/format"
 import { mail } from "@/lib/ipc"
+import { reportError } from "@/lib/report-error"
 import { cn } from "@/lib/utils"
 
 const ROW_HEIGHT = 32
@@ -661,7 +662,11 @@ export function AttachmentsPage({
               variant="secondary"
               size="sm"
               className="h-6 rounded-md px-2.5"
-              onClick={() => void mail.attachments.cancelBatch(batch.id).catch(() => undefined)}
+              onClick={() =>
+                void mail.attachments
+                  .cancelBatch(batch.id)
+                  .catch((error) => reportError("取消批量任务失败", error))
+              }
             >
               取消
             </Button>

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { mail } from "@/lib/ipc"
+import { reportError } from "@/lib/report-error"
 import { normalizeDensity, readStored, store, type Density } from "@/lib/preferences"
 import { normalizeTheme } from "@/lib/theme"
 import type { Settings, ThemeName } from "@shared/types"
@@ -67,7 +68,7 @@ export function useSettings() {
         setBodyConcurrency(settings.bodyConcurrency)
         setBodyPrefetchDays(settings.bodyPrefetchDays)
       })
-      .catch(() => undefined)
+      .catch((error) => reportError("读取设置失败", error, { quiet: true }))
       .finally(() => {
         ready.current = true
       })

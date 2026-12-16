@@ -4,6 +4,22 @@ import { DatabaseSync } from "node:sqlite"
 import { MIGRATIONS, ensureSyncFactsSchema } from "./schema"
 
 let db: DatabaseSync | null = null
+type PreparedStatement = ReturnType<DatabaseSync["prepare"]>
+/**
+ * 预编译语句缓存：同一 SQL（尤其是热点查询/写入）反复 prepare 没必要。
+ * 设上限防止动态 `IN (...)` 占位符数量变化导致缓存无限增长；超限时整体清空。
+ */
+const STATEMENT_CACHE_LIMIT = 256
+const statementCache = new Map<string, PreparedStatement>()
+
+function prepared(sql: string): PreparedStatement {
+  const cached = statementCache.get(sql)
+  if (cached) return cached
+  if (statementCache.size >= STATEMENT_CACHE_LIMIT) statementCache.clear()
+  const statement = getDb().prepare(sql)
+  statementCache.set(sql, statement)
+  return statement
+}
 
 export function openDb(dir: string): DatabaseSync {
   mkdirSync(dir, { recursive: true })
@@ -15,6 +31,7 @@ export function openDb(dir: string): DatabaseSync {
   // 共库（Electron/Tauri）时 user_version 可能领先于本分支的迁移数，循环会跳过 v18；
   // 按列/表存在性补一次，幂等，不推进 user_version。
   ensureSyncFactsSchema(instance)
+  statementCache.clear()
   db = instance
   return instance
 }
@@ -25,6 +42,7 @@ export function getDb(): DatabaseSync {
 }
 
 export function closeDb(): void {
+  statementCache.clear()
   db?.close()
   db = null
 }
@@ -58,15 +76,15 @@ function migrate(instance: DatabaseSync): void {
 
 /** node:sqlite 的返回值都是 unknown，这里统一收口，避免每个调用点重复断言。 */
 export function all<T>(sql: string, ...params: (string | number | null | Uint8Array)[]): T[] {
-  return getDb().prepare(sql).all(...params) as T[]
+  return prepared(sql).all(...params) as T[]
 }
 
 export function get<T>(sql: string, ...params: (string | number | null | Uint8Array)[]): T | undefined {
-  return getDb().prepare(sql).get(...params) as T | undefined
+  return prepared(sql).get(...params) as T | undefined
 }
 
 export function run(sql: string, ...params: (string | number | null | Uint8Array)[]): void {
-  getDb().prepare(sql).run(...params)
+  prepared(sql).run(...params)
 }
 
 /**

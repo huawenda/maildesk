@@ -33,6 +33,7 @@ import { attachmentDisplayStatus, type AttachmentDisplayStatus } from "@/lib/att
 import type { Attachment, Message } from "@/lib/message"
 import type { AttachmentStateEvent } from "@shared/types"
 import { cn } from "@/lib/utils"
+import { reportError } from "@/lib/report-error"
 
 const attachmentIcons = {
   image: FileImage,
@@ -283,7 +284,10 @@ export function Reader({
     }
     const offDownloads = mail.attachments.onDownloads(applyTasks)
     // 打开邮件时可能已经有自动预取在跑：补一次快照，再靠事件增量更新
-    void mail.attachments.downloads().then(applyTasks).catch(() => undefined)
+    void mail.attachments
+      .downloads()
+      .then(applyTasks)
+      .catch((error) => reportError("读取下载任务失败", error, { quiet: true }))
     return () => {
       offState()
       offProgress()

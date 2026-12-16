@@ -68,7 +68,8 @@ function GroupedFormRow({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="grouped-form-row"
       className={cn(
-        "flex min-h-9 items-center justify-between gap-4 py-2 not-first:min-h-[37px] has-[[data-slot=grouped-form-row-description]]:py-2.5 not-first:border-t not-first:border-mac-separator has-[[data-slot=select-trigger]]:min-h-[37.5px] not-first:has-[[data-slot=select-trigger]]:min-h-[38.5px]",
+        // 设置项统一等高（容纳两行 label + 辅助说明），不随文本高度自适应
+        "flex h-[52px] shrink-0 items-center justify-between gap-4 not-first:border-t not-first:border-mac-separator",
         className
       )}
       {...props}

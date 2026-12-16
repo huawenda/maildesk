@@ -1352,14 +1352,22 @@ function AttachmentRow({
         ) : (
           <>
             {refreshing ? (
-              status === "downloading" ? (
-                <ContextMenuItem onSelect={() => void mail.attachments.cancelDownload(item.id)}>
-                  取消下载
+              <>
+                {status === "downloading" ? (
+                  <ContextMenuItem onSelect={() => void mail.attachments.cancelDownload(item.id)}>
+                    取消下载
+                  </ContextMenuItem>
+                ) : null}
+                <ContextMenuItem onSelect={() => onOpenMessage(item.messageId)}>
+                  打开所属邮件
                 </ContextMenuItem>
-              ) : null
+              </>
             ) : downloaded ? (
               <>
                 <ContextMenuItem onSelect={() => onOpen(item)}>打开</ContextMenuItem>
+                <ContextMenuItem onSelect={() => onOpenMessage(item.messageId)}>
+                  打开所属邮件
+                </ContextMenuItem>
                 <ContextMenuItem onSelect={() => onLocate(item, "reveal")}>
                   在文件夹中显示
                 </ContextMenuItem>
@@ -1371,15 +1379,20 @@ function AttachmentRow({
                   </>
                 ) : null}
               </>
-            ) : status === "lost" ? null : (
-              <ContextMenuItem onSelect={() => onDownload(item)}>
-                {failed ? "重新下载" : "下载"}
+            ) : status === "lost" ? (
+              <ContextMenuItem onSelect={() => onOpenMessage(item.messageId)}>
+                打开所属邮件
               </ContextMenuItem>
+            ) : (
+              <>
+                <ContextMenuItem onSelect={() => onDownload(item)}>
+                  {failed ? "重新下载" : "下载"}
+                </ContextMenuItem>
+                <ContextMenuItem onSelect={() => onOpenMessage(item.messageId)}>
+                  打开所属邮件
+                </ContextMenuItem>
+              </>
             )}
-            <ContextMenuSeparator />
-            <ContextMenuItem onSelect={() => onOpenMessage(item.messageId)}>
-              打开所属邮件
-            </ContextMenuItem>
           </>
         )}
       </ContextMenuContent>

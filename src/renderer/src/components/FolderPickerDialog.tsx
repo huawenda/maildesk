@@ -178,7 +178,7 @@ export function FolderPickerDialog({ open, onOpenChange, accountId, onSaved }: F
         </div>
 
         <ScrollArea
-          className="min-h-[260px] flex-1"
+          className="max-h-[55vh] min-h-[260px]"
           viewportRef={listRef}
           viewportClassName="space-y-0.5 px-2 py-2"
         >

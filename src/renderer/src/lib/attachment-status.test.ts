@@ -4,6 +4,7 @@ import { attachmentDisplayStatus } from "./attachment-status"
 describe("attachmentDisplayStatus", () => {
   it("进行中优先于已缓存/已保存", () => {
     expect(attachmentDisplayStatus({ transferStatus: "prefetching", cached: true })).toBe("prefetching")
+    expect(attachmentDisplayStatus({ transferStatus: "queued" })).toBe("queued")
     expect(attachmentDisplayStatus({ transferStatus: "downloading", saving: true })).toBe("downloading")
   })
 

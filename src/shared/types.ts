@@ -111,7 +111,7 @@ export interface DownloadTask {
   attachmentId: string
   messageId: string
   filename: string
-  status: "prefetching" | "downloading" | "done" | "error" | "canceled"
+  status: "queued" | "prefetching" | "downloading" | "done" | "error" | "canceled"
   /** 自动预取还是用户手动保存/打开/下载 */
   source: "manual" | "prefetch"
   loaded: number

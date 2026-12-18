@@ -45,6 +45,10 @@ export interface AttachmentBatchDeps {
   download(messageId: string, attachmentId: string): Promise<unknown | null>
   cancelDownload(attachmentId: string, options?: { allowPrefetch?: boolean }): boolean
   listDownloads(): DownloadTask[]
+  /** 批量下载开始：把待处理项登记为排队中（已在传输中的项不动） */
+  queueDownloads(items: AttachmentBatchItem[]): void
+  /** 单项处理结束 / 任务收尾：清掉仍处于排队中的标记 */
+  dequeueDownload(attachmentId: string): void
   localFile(messageId: string, attachmentId: string): Promise<unknown | null>
   isRemovable(messageId: string): boolean
   copyIntoDirectory(
@@ -190,6 +194,7 @@ export function createAttachmentBatchRunner(deps: AttachmentBatchDeps): Attachme
       return "failed"
     } finally {
       batch.currentAttachmentId = null
+      if (batch.kind === "download") deps.dequeueDownload(item.attachmentId)
     }
   }
 
@@ -217,6 +222,7 @@ export function createAttachmentBatchRunner(deps: AttachmentBatchDeps): Attachme
     }
     active = batch
     deps.pausePrefetch()
+    if (kind === "download") deps.queueDownloads(items)
     try {
       deps.broadcast(stateOf(batch, "running"))
       for (const item of items) {
@@ -232,6 +238,10 @@ export function createAttachmentBatchRunner(deps: AttachmentBatchDeps): Attachme
           batch.failedIds.push(item.attachmentId)
         }
         deps.broadcast(stateOf(batch, "running"))
+      }
+      // 取消时剩余项还在排队，统一清掉（已出队的项是无操作）
+      if (kind === "download") {
+        for (const item of items) deps.dequeueDownload(item.attachmentId)
       }
       const status = batch.canceled ? "canceled" : "done"
       deps.broadcast(stateOf(batch, status))

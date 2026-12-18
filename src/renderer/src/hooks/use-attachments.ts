@@ -49,7 +49,7 @@ export function useAttachments({
   const [failed, setFailed] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
 
-  const [live, setLive] = useState<Record<string, AttachmentStateEvent["status"]>>({})
+  const [live, setLive] = useState<Record<string, AttachmentStateEvent["status"] | "queued">>({})
   const [progress, setProgress] = useState<Record<string, AttachmentProgressView>>({})
 
   const requestRef = useRef(0)
@@ -185,7 +185,11 @@ export function useAttachments({
       setLive((current) => {
         const next = { ...current }
         for (const task of tasks) {
-          if (task.status === "downloading" || task.status === "prefetching") {
+          if (
+            task.status === "queued" ||
+            task.status === "downloading" ||
+            task.status === "prefetching"
+          ) {
             next[task.attachmentId] = task.status
           } else if (task.status === "error") {
             next[task.attachmentId] = "error"
@@ -266,7 +270,11 @@ export function useAttachments({
     })
     const offDownloads = mail.attachments.onDownloads((tasks) => {
       for (const task of tasks) {
-        if (task.status === "downloading" || task.status === "prefetching") {
+        if (
+          task.status === "queued" ||
+          task.status === "downloading" ||
+          task.status === "prefetching"
+        ) {
           active.set(task.attachmentId, task.status)
         } else {
           active.delete(task.attachmentId)
@@ -279,7 +287,11 @@ export function useAttachments({
       .downloads()
       .then((tasks) => {
         for (const task of tasks) {
-          if (task.status === "downloading" || task.status === "prefetching") {
+          if (
+            task.status === "queued" ||
+            task.status === "downloading" ||
+            task.status === "prefetching"
+          ) {
             active.set(task.attachmentId, task.status)
           }
         }

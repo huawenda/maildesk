@@ -26,6 +26,8 @@ function makeDeps(overrides: Partial<AttachmentBatchDeps> = {}) {
     download: vi.fn(async () => ({ path: "/tmp/x" })),
     cancelDownload: vi.fn(() => true),
     listDownloads: vi.fn((): DownloadTask[] => []),
+    queueDownloads: vi.fn(),
+    dequeueDownload: vi.fn(),
     localFile: vi.fn(async () => null),
     isRemovable: vi.fn(() => true),
     copyIntoDirectory: vi.fn(async () => ({ ok: true, path: "/tmp/out" })),

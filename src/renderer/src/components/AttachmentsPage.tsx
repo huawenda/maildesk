@@ -6,6 +6,7 @@ import {
   CaretDown,
   CaretUp,
   Check,
+  Clock,
   CloudArrowDown,
   DownloadSimple,
   FileArchive,
@@ -21,8 +22,7 @@ import type {
   Account,
   AttachmentBatchItem,
   AttachmentBatchState,
-  AttachmentListItem,
-  AttachmentStateEvent
+  AttachmentListItem
 } from "@shared/types"
 import {
   AlertDialog,
@@ -47,7 +47,7 @@ import {
   ContextMenuTrigger
 } from "@/components/ui/context-menu"
 import { useAttachments, type AttachmentProgressView, type AttachmentSort } from "@/hooks/use-attachments"
-import { attachmentDisplayStatus } from "@/lib/attachment-status"
+import { attachmentDisplayStatus, type AttachmentTransferStatus } from "@/lib/attachment-status"
 import {
   pruneSelection,
   selectAll,
@@ -59,7 +59,6 @@ import { isTypingTarget, normalizeHotkey } from "@/lib/hotkeys"
 import { attachmentKind } from "@/lib/live"
 import { formatSize } from "@/lib/format"
 import { mail } from "@/lib/ipc"
-import { reportError } from "@/lib/report-error"
 import { cn } from "@/lib/utils"
 
 const ROW_HEIGHT = 32
@@ -176,6 +175,7 @@ function friendlyError(error: string | undefined): string {
 
 type RowStatus =
   | "downloaded"
+  | "queued"
   | "prefetching"
   | "downloading"
   | "error"
@@ -186,13 +186,14 @@ type RowStatus =
 
 function statusOf(
   item: AttachmentListItem,
-  live: Record<string, AttachmentStateEvent["status"]>
+  live: Record<string, AttachmentTransferStatus>
 ): RowStatus {
   const display = attachmentDisplayStatus({
     transferStatus: live[item.id],
     cached: item.cachedAt !== null || Boolean(item.localPath)
   })
-  if (display === "prefetching" || display === "downloading" || display === "error") return display
+  if (display === "queued" || display === "prefetching" || display === "downloading" || display === "error")
+    return display
   if (display === "cached" || display === "saving" || display === "saved") return "downloaded"
   // 本地账户 / 归档邮件的附件只剩本地一份：缓存丢了就无法再从服务器补下
   if (!item.removable) return "lost"
@@ -487,16 +488,14 @@ export function AttachmentsPage({
       if (selectedIds.length > 0) {
         event.preventDefault()
         event.stopPropagation()
-        // 批量任务运行中不丢选择（进度条与取消按钮挂在选择条上）
-        if (batch === null) {
-          setSelectedIds([])
-          setAnchorId(null)
-        }
+        // 批量运行中也可以重新选择；任务进行时批量操作按钮自动禁用
+        setSelectedIds([])
+        setAnchorId(null)
       }
     }
     window.addEventListener("keydown", onKeyDown, true)
     return () => window.removeEventListener("keydown", onKeyDown, true)
-  }, [active, order, selectedIds, batch])
+  }, [active, order, selectedIds])
 
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds])
   const selectedRows = useMemo(
@@ -513,6 +512,7 @@ export function AttachmentsPage({
         .filter(
           ({ status }) =>
             status !== "downloaded" &&
+            status !== "queued" &&
             status !== "downloading" &&
             status !== "prefetching" &&
             status !== "lost"
@@ -592,6 +592,9 @@ export function AttachmentsPage({
     const off = mail.attachments.onBatch((state) => {
       if (state.status === "running") {
         setBatch(state)
+        // 任务真正开始后收起选择条，恢复筛选与状态切换（2026-12-18 用户要求）
+        setSelectedIds([])
+        setAnchorId(null)
         return
       }
       setBatch(null)
@@ -635,43 +638,7 @@ export function AttachmentsPage({
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-card">
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-table-line px-4">
-        {batch ? (
-          <div className="flex min-w-0 items-center gap-2">
-            <span className="relative flex h-8 items-center gap-2 overflow-hidden rounded-mac-control bg-foreground/[0.05] px-3 text-mac-callout text-mac-label">
-              <Spinner className="size-3.5" />
-              <span className="tabular-nums">
-                {batch.done + batch.failed + batch.skipped} / {batch.total}
-              </span>
-              <span className="pointer-events-none absolute inset-x-2 bottom-0 h-0.5 overflow-hidden rounded-full bg-foreground/10">
-                <span
-                  className="block h-full rounded-full bg-primary transition-[width] duration-300"
-                  style={{
-                    width: `${
-                      batch.total
-                        ? Math.round(
-                            ((batch.done + batch.failed + batch.skipped) / batch.total) * 100
-                          )
-                        : 0
-                    }%`
-                  }}
-                />
-              </span>
-            </span>
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              className="h-6 rounded-md px-2.5"
-              onClick={() =>
-                void mail.attachments
-                  .cancelBatch(batch.id)
-                  .catch((error) => reportError("取消批量任务失败", error))
-              }
-            >
-              取消
-            </Button>
-          </div>
-        ) : selectedRows.length > 0 ? (
+        {selectedRows.length > 0 ? (
           <div className="flex min-w-0 items-center gap-1.5">
             <span className="flex items-center gap-1.5 pr-1 text-mac-callout text-mac-label">
               <span
@@ -1208,6 +1175,11 @@ function AttachmentRow({
         <div className="flex w-full items-center justify-center gap-1 whitespace-nowrap">
           {downloaded ? (
             <span className="text-mac-green">已下载</span>
+          ) : status === "queued" ? (
+            <>
+              <Clock className="size-3 shrink-0 text-mac-accent/70" />
+              <span className="text-mac-label">等待中</span>
+            </>
           ) : refreshing ? (
             <>
               {status === "prefetching" ? (

@@ -151,4 +151,32 @@ describe("DownloadTracker", () => {
     expect(tracker.activeIds()).toEqual([])
     expect(tracker.get("a1")).toMatchObject({ status: "error", error: "网络失败" })
   })
+
+  it("enqueue 把批量等待项标为 queued 并计入 activeIds；dequeue 只清 queued", () => {
+    const { tracker, emissions } = makeTracker()
+    tracker.beginManual("m-1", "a1")
+    const before = emissions.length
+    tracker.enqueue([
+      { messageId: "m-1", attachmentId: "a1" },
+      { messageId: "m-2", attachmentId: "a2" }
+    ])
+    expect(emissions.length).toBe(before + 1)
+    // 已在下载的项不被覆盖
+    expect(tracker.get("a1")?.status).toBe("downloading")
+    expect(tracker.get("a2")?.status).toBe("queued")
+    expect(tracker.activeIds().sort()).toEqual(["a1", "a2"])
+    tracker.dequeue("a1")
+    expect(tracker.get("a1")?.status).toBe("downloading")
+    tracker.dequeue("a2")
+    expect(tracker.get("a2")).toBeUndefined()
+    expect(tracker.activeIds()).toEqual(["a1"])
+  })
+
+  it("queued 被 beginManual 接管后转成 downloading", () => {
+    const { tracker } = makeTracker()
+    tracker.enqueue([{ messageId: "m-1", attachmentId: "a1" }])
+    const { task, shared } = tracker.beginManual("m-1", "a1")
+    expect(shared).toBe(false)
+    expect(task.status).toBe("downloading")
+  })
 })

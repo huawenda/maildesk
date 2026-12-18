@@ -16,8 +16,10 @@ import {
 import { broadcast, broadcastAttachmentState } from "./sync/broadcast"
 import {
   cancelAttachmentDownload,
+  dequeueAttachmentDownload,
   downloadAttachment,
   listAttachmentDownloads,
+  queueAttachmentDownloads,
   recordDownloadPath
 } from "./sync/attachment-service"
 import {
@@ -52,6 +54,8 @@ export const batchRunner: AttachmentBatchRunner = createAttachmentBatchRunner({
   download: downloadAttachment,
   cancelDownload: cancelAttachmentDownload,
   listDownloads: listAttachmentDownloads,
+  queueDownloads: queueAttachmentDownloads,
+  dequeueDownload: dequeueAttachmentDownload,
   localFile: localAttachmentFile,
   isRemovable: isAttachmentRemovable,
   copyIntoDirectory: copyAttachmentIntoDirectory,

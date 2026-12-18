@@ -74,6 +74,17 @@ export function listAttachmentDownloads(): DownloadTask[] {
   return downloadTracker.list()
 }
 
+/** 批量下载排队：把待处理附件标为 queued，让它们进入「下载中」集合。 */
+export function queueAttachmentDownloads(
+  items: { attachmentId: string; messageId: string }[]
+): void {
+  downloadTracker.enqueue(items)
+}
+
+export function dequeueAttachmentDownload(attachmentId: string): void {
+  downloadTracker.dequeue(attachmentId)
+}
+
 /** 保存/打开成功后记下落盘路径，浮层里的「打开文件夹」用它。 */
 export function recordDownloadPath(attachmentId: string, path: string): void {
   downloadTracker.recordPath(attachmentId, path)

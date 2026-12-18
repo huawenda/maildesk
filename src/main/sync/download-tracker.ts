@@ -9,6 +9,9 @@ import type { AttachmentProgress, AttachmentStateEvent, DownloadTask } from "@sh
 import { getAttachment } from "../db/messages"
 
 const MAX_FINISHED = 20
+
+const isOngoing = (status: DownloadTask["status"]): boolean =>
+  status === "queued" || status === "downloading" || status === "prefetching"
 /** 进度每秒最多推 5 次，避免自动预取给浮层造成事件风暴。 */
 const THROTTLE_MS = 200
 
@@ -112,12 +115,45 @@ export class DownloadTracker {
   /** 下载中的任务 + 最近完成的手动任务（浮层下线后不再保留历史）。 */
   list(): DownloadTask[] {
     const all = [...this.tasks.values()]
-    const active = all.filter((task) => task.status === "downloading" || task.status === "prefetching")
+    const active = all.filter((task) => isOngoing(task.status))
     const finished = all
-      .filter((task) => task.status !== "downloading" && task.status !== "prefetching" && task.source === "manual")
+      .filter((task) => !isOngoing(task.status) && task.source === "manual")
       .sort((a, b) => (b.finishedAt ?? b.startedAt) - (a.finishedAt ?? a.startedAt))
       .slice(0, MAX_FINISHED)
     return [...active, ...finished]
+  }
+
+  /** 批量下载排队：登记为 queued（不启动传输），让等待中的附件提前出现在「下载中」。 */
+  enqueue(items: { attachmentId: string; messageId: string }[]): void {
+    const now = this.now()
+    let changed = false
+    for (const item of items) {
+      const previous = this.tasks.get(item.attachmentId)
+      if (previous && isOngoing(previous.status)) continue
+      this.tasks.set(item.attachmentId, {
+        attachmentId: item.attachmentId,
+        messageId: item.messageId,
+        filename: this.filenameOf(item.attachmentId) ?? "附件",
+        status: "queued",
+        source: "manual",
+        loaded: 0,
+        total: null,
+        startedAt: now,
+        finishedAt: null,
+        path: null,
+        error: undefined
+      })
+      changed = true
+    }
+    if (changed) this.emitNow()
+  }
+
+  /** 批量逐项出队：只清 queued，不动已经开始的真实传输。 */
+  dequeue(attachmentId: string): void {
+    const task = this.tasks.get(attachmentId)
+    if (!task || task.status !== "queued") return
+    this.tasks.delete(attachmentId)
+    this.emitNow()
   }
 
   get(attachmentId: string): DownloadTask | undefined {
@@ -126,7 +162,7 @@ export class DownloadTracker {
 
   activeIds(): string[] {
     return this.list()
-      .filter((task) => task.status === "downloading" || task.status === "prefetching")
+      .filter((task) => isOngoing(task.status))
       .map((task) => task.attachmentId)
   }
 

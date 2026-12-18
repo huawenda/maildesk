@@ -33,7 +33,7 @@ const isActivatableTarget = (target: EventTarget | null) => {
 const hasOpenMenu = () =>
   Boolean(
     document.querySelector(
-      '[data-slot="dropdown-menu-content"], [data-slot="context-menu-content"], [data-slot="select-content"], [data-slot="popover-content"]'
+      '[data-slot="dropdown-menu-content"]:not([data-closed]), [data-slot="context-menu-content"]:not([data-closed]), [data-slot="select-content"]:not([data-closed]), [data-slot="popover-content"]:not([data-closed])'
     )
   )
 
@@ -41,7 +41,7 @@ const hasOpenMenu = () =>
 const hasOpenModal = () =>
   Boolean(
     document.querySelector(
-      '[data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="sheet-content"], [data-slot="attachment-preview"]'
+      '[data-slot="dialog-content"]:not([data-closed]), [data-slot="alert-dialog-content"]:not([data-closed]), [data-slot="sheet-content"]:not([data-closed]), [data-slot="attachment-preview"]'
     )
   )
 

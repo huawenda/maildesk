@@ -762,7 +762,19 @@ export function MessageList({
           tabIndex: 0,
           "data-maildesk-list": "",
           "aria-label": "邮件列表",
-          "aria-activedescendant": selectedId ? `msg-${selectedId}` : undefined
+          "aria-activedescendant": selectedId ? `msg-${selectedId}` : undefined,
+          // 焦点在阅读器 iframe 里时（点过正文或只滚了列表没点），列表的按键会全部送进 iframe：
+          // 滚轮 / 按下列表时把焦点收回列表容器，Delete / Esc / Ctrl+A 才落在列表上
+          onPointerDown: () => {
+            if (document.activeElement instanceof HTMLIFrameElement) {
+              scrollRef.current?.focus({ preventScroll: true })
+            }
+          },
+          onWheel: () => {
+            if (document.activeElement instanceof HTMLIFrameElement) {
+              scrollRef.current?.focus({ preventScroll: true })
+            }
+          }
         }}
         viewportClassName={cn(
           "pb-2 outline-none focus-visible:ring-1 focus-visible:ring-primary/40 focus-visible:ring-inset",

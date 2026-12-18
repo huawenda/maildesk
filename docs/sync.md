@@ -299,8 +299,12 @@ facts（持久化） + server（本次 SELECT） + caps（连接能力）
   - **结构复用**（2026-11-29）：`syncFolder` 头部那一轮 FETCH 已经带回 BODYSTRUCTURE，
     交给 `BodySync.seed(folderId, items)` 暂存；正文链按块取结构时优先用掉，省掉每块一次结构往返
     （上限 5000 条兜底，历史回溯批次没有结构、照常 fetch）。
-  - 每完成一块才推 `bodies { done, total }`（只按真正落库的封数前进），整轮结束再发一次
-    `messages { added: 0, bodiesDone: true }` 让摘要刷新（**每个 `BODY_BATCH` 批次结束后都会发一次**，不是整轮结束才发）。
+  - **进度按每封落库推进**（2026-12-18）：`BodySync.fetch` 每写完一封正文就调用 `noteBodySaved()`，
+    更新 `done` 并节流（150ms）推 `bodies { done, total }`；内联 / 后台 / 按需三条路径的落库都计入。
+    以前只在整块（最多 200 封）结束后才加一次，慢链路或大块时「缺正文」统计在降、进度条却停在 0。
+    `total` 按「本次会话已落库 `done` + 库里当前仍缺正文数」在启动与每个 `BODY_BATCH` 批次结束时校准，
+    首次同步期间新落库的头部会让总量随之上调；结束态同样按真实缺口校准，保证 `done / total` 对得上。
+    每个 `BODY_BATCH` 批次结束后仍发一次 `messages { added: 0, bodiesDone: true }` 让摘要刷新。
 - 兜底 `fetchBody(messageId)`：点开缺正文的邮件时走同一条 BODYSTRUCTURE + part 路径
   （旧实现只取整封前 2MB 的 MIME 源，内嵌图拿不到）。
   正文已在库里但 HTML 仍残留 `cid:`（当初某张图没取到）时，打开会尝试补一次内嵌图：
@@ -551,7 +555,7 @@ facts（持久化） + server（本次 SELECT） + caps（连接能力）
   缓存优先、2MB 分窗重试）→ 删除服务器副本 → **搬进该账户在 MailDesk 下的专属归档文件夹**
   （`ensureArchiveFolder(account)` 按 `folder.archive_account_id` 查找/创建；`archiveIntoLocalFolder`：
   写 `archived_at` + 改 `folder_id` + 合成负数 UID，一次事务）。任何一步失败就跳过，服务器副本保持不动。
-  账户归档文件夹不可重命名但允许删除（界面二次确认；删除后解除映射，下次归档或复原按需重建空文件夹）；删除账户时保留归档文件夹并解除 `archive_account_id` 绑定。
+  账户归档文件夹不可重命名但允许删除（界面二次确认；删除后解除映射，下次归档或复原按需重建空文件夹）；删除账户时保留归档文件夹并解除 `archive_account_id` 绑定；同一邮箱重新添加时 `ensureArchiveFolder` 会按邮箱名认领 `/Archive/*` 下无归属的旧归档目录，不新建第二个。
   `deleteServerCopy` 在无 UIDPLUS 时会先 `SEARCH DELETED` 预检：本箱还有目标之外的待删除邮件就跳过这一封（避免普通 `EXPUNGE` 误删网页端/其它客户端挂起的删除）。
   `deleteServerCopy` **必须检查 `imapflow.messageDelete` 的返回值**（失败返回 `false` 不抛错）：返回 false 时
   再用 `fetchOne` 确认服务器上是否真的已不存在，只有确认不存在才算成功，否则抛错让整封失败。
@@ -570,6 +574,7 @@ facts（持久化） + server（本次 SELECT） + caps（连接能力）
   归档在账户同步队列里串行执行，但每封之间都有 await（正文、附件、IMAP 删除），主进程事件循环
   不会被占住；队列被占用期间该账户的新信同步与对账会等待，界面不受影响。
 - 候选查询多取一列 `subject`，仅用于进度文案。
+- 后台进度恢复（2026-12-18）：`ArchiveController` 保留 `running` 与最后一帧 `progress`（pass 结束清空），`engine.archiveState()` 经 `archive:state` 查询返回给弹窗；弹窗关闭后重开能直接显示进度并在结束后刷新规则/预览。
 - 归档**不导出 `.eml`**：正文在库里、附件在缓存目录，删服务器副本后不再需要联网；换机/清库不可恢复。
 - MailDesk 本地账户（迁移 v13；v26 删除固定收件箱 / 已发送）：`account.kind='local'` 的隐藏账户 `maildesk-local` 持有 `folder.local=1` 的
   账户归档文件夹 / 已删除 / 自建文件夹；`listAccounts` 只返回 `kind='imap'`，同步引擎永远拿不到它，
@@ -876,3 +881,6 @@ FTS5 的触发器挂在 `message` 的 INSERT/DELETE/UPDATE 上；删文件夹必
 | 2026-12-16 | 架构整改第 4 期续：抽出 `sync/connection-host.ts`（主连接/worker 连接、健康检查与断开回收，事件与重连调度回调回引擎）与 `sync/sync-pass.ts`（`syncFolder` / `syncFolderOnce` 含断流重试）；`engine.ts` 2,478 → 2,115 行。预取、回溯、首次同步状态机与对账仍在引擎内 |
 | 2026-12-16 | 架构整改第 4 期：`WorkTracker` 追踪 queue/backfill/archive/empty 分组，`stopAndDrain` 改等全部登记工作并追加等待附件下载 `whenIdle()`；退出链路改为 `before-quit` 阻止退出 → `stopSyncAndDrain(5s)` → `closeDb()` → `app.quit()`；消息写操作拆到 `sync/message-ops.ts`，归档轮次拆到 `sync/archive-pass.ts`，清空轮次拆到 `sync/empty-pass.ts`（`engine.ts` 3135 → 2478 行，语义不变）。连接主机与 `syncFolderOnce` 轮次仍未拆 |
 | 2026-12-16 | 架构整改第 2 期：`sync/manager.ts` 拆为 `events.ts`（事件订阅，广播由组合根注入）、`engine-registry.ts`（引擎生命周期/预取开关/状态）、`attachment-service.ts`（下载与附件查询）、`operations.ts`（消息/文件夹操作与归档规则）、`download-tracker.ts`（纯任务表+节流）、`broadcast.ts`（窗口广播适配）；`manager.ts` 保留兼容导出与组合接线。附件导出层改为 `createAttachmentExporter(deps)` 注入下载/取消/抑制/广播，批量执行器改为 `createAttachmentBatchRunner(deps)`，依赖由 `attachments-runtime.ts` 组装，不再反向依赖 manager |
+| 2026-12-18 | 正文进度按封更新：`BodySync.fetch` 每封落库经 `noteBodySaved()` 推进 `done`（150ms 节流），启动/每批结束/收尾按「done + 当前缺口」校准 `total`；同步轮次 `progress.fetched/total` 的 total 取 max(expected, fetched) 且不小于 fetched |
+| 2026-12-18 | 自动存档：`ArchiveController` 记录运行状态与进度帧，新增 `archive:state`；`ensureArchiveFolder` 认领删除账户后遗留的同邮箱归档目录（路径 `/Archive/*` + `archive_account_id IS NULL`） |
+| 2026-12-18 | 首次同步补全历史进度按真实回溯推进：`FirstSyncController.view/emit` 附带 `backfillDone/backfillTotal`（启用文件夹已落库头部汇总 / max(服务端, 本地)），回溯事件触发 `first-sync` 事件刷新；`FirstSyncCard` 与同步状态页在 backfill 阶段按比例映射到 88%–99% |

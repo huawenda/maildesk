@@ -65,6 +65,7 @@ export interface BodySyncContext {
 export class BodySync {
   private running = false
   private current?: { done: number; total: number }
+  private lastReportAt = 0
   /**
    * 初次同步刚取到的 BODYSTRUCTURE（folderId → uid → 结构）。
    * 正文链按块取结构时优先用这里的，能省掉每块一次结构往返。
@@ -97,6 +98,32 @@ export class BodySync {
   /** 供 SyncStatus 快照读取的正文进度（没有任务时为 undefined）。 */
   get progress(): { done: number; total: number } | undefined {
     return this.current
+  }
+
+  /**
+   * 每真正落库一封正文就推进一次进度（内联、后台、按需都算）。
+   * 之前只在整块（最多 200 封）完成后才加一次，块大/链路慢时缺正文数在降、进度条却停在 0。
+   */
+  private noteBodySaved(): void {
+    const current = this.current
+    if (!current) return
+    current.done += 1
+    if (current.done > current.total) current.total = current.done
+    const now = Date.now()
+    if (now - this.lastReportAt < 150) return
+    this.reportBodies()
+  }
+
+  private reportBodies(): void {
+    const current = this.current
+    if (!current) return
+    this.lastReportAt = Date.now()
+    this.ctx.emit({
+      type: "bodies",
+      accountId: this.ctx.accountId,
+      done: Math.min(current.done, current.total),
+      total: current.total
+    })
   }
   /**
    * 正文预下载：按 BODYSTRUCTURE 里的 part 号把 text/plain 与 text/html 取回来解码落库。
@@ -157,6 +184,7 @@ export class BodySync {
       logger.warn("[sync] body has no text part", { messageId: id, uid: item.uid, leaves })
       const attachments = attachmentsFromParts(collectAttachmentParts(item.structure), id)
       setMessageBody(id, "", null, false, attachments)
+      this.noteBodySaved()
       this.ctx.onBodySaved?.(id)
     }
     for (const group of groups.values()) {
@@ -233,6 +261,7 @@ export class BodySync {
             attachments,
             toSnippet(body.text || html || "")
           )
+          this.noteBodySaved()
           this.ctx.onBodySaved?.(id)
         }
       }
@@ -320,18 +349,27 @@ export class BodySync {
     this.running = true
     try {
       const days = getSettings().bodyPrefetchDays
-      const total = countMessagesNeedingBody(this.ctx.accountId, days)
-      if (total === 0) return
-      let done = 0
-      const report = () => {
-        this.current = { done: Math.min(done, total), total }
-        this.ctx.emit({ type: "bodies", accountId: this.ctx.accountId, done: Math.min(done, total), total })
-      }
-      report()
+      const initial = countMessagesNeedingBody(this.ctx.accountId, days)
+      if (initial === 0) return
+      this.current = { done: 0, total: initial }
+      this.lastReportAt = 0
+      this.reportBodies()
       const finish = () => {
+        const current = this.current
+        if (current) {
+          // 收尾再按库里的真实缺口校准一次 total，避免结束态出现 done < total
+          const remaining = countMessagesNeedingBody(this.ctx.accountId, days)
+          current.total = Math.max(current.done, current.done + remaining)
+        }
         logger.info("[sync] body backfill done", this.ctx.accountEmail)
         this.current = undefined
-        this.ctx.emit({ type: "bodies", accountId: this.ctx.accountId, done: total, total, finished: true })
+        this.ctx.emit({
+          type: "bodies",
+          accountId: this.ctx.accountId,
+          done: current?.done ?? 0,
+          total: current?.total ?? 0,
+          finished: true
+        })
       }
       while (!this.ctx.stopped()) {
         const candidates = messagesNeedingBody(this.ctx.accountId, BODY_BATCH, days)
@@ -352,16 +390,19 @@ export class BodySync {
           if (!folder) continue
           // 查询已经按账户过滤；这里再兜一层，避免任何路径把别的账户的箱子拿到本连接上开
           if (folder.accountId !== this.ctx.accountId || !folder.enabled) continue
-          processed += await this.download(folder, list, (count) => {
-            done += count
-            report()
-          })
+          processed += await this.download(folder, list)
         }
         // 一封也没处理（网络/服务器拒绝）就停下，别在启动时空转
         if (processed === 0) {
-          this.current = undefined
-          this.ctx.emit({ type: "bodies", accountId: this.ctx.accountId, done, total, finished: true })
+          finish()
           return
+        }
+        // 每轮结束按真实缺口刷新 total：首次同步期间还在不断落新邮件头，总量会跟着上调，
+        // 保证 done / total 始终对得上（done = 本次已落库，total = done + 当前仍缺）。
+        const remaining = countMessagesNeedingBody(this.ctx.accountId, days)
+        if (this.current) {
+          this.current.total = Math.max(this.current.done, this.current.done + remaining)
+          this.reportBodies()
         }
         // 这一批的摘要已经随正文写库：让列表重拉一次（added 为 0，不触发通知气泡）
         this.ctx.emit({
@@ -373,10 +414,10 @@ export class BodySync {
         })
         await sleep(120)
       }
-      this.current = undefined
-      this.ctx.emit({ type: "bodies", accountId: this.ctx.accountId, done, total, finished: true })
+      finish()
     } finally {
       this.running = false
+      this.current = undefined
     }
   }
 
@@ -388,12 +429,11 @@ export class BodySync {
 
   /**
    * 一个文件夹的缺正文邮件切成若干块，交给最多 bodyConcurrency 条连接并行下载。
-   * 每完成一块才回调进度（进度只按真正落库的封数前进）。
+   * 进度由 `fetch` 里每封落库时经 `noteBodySaved` 推进，不再等整块结束。
    */
   private async download(
     folder: Folder,
-    list: { id: string; uid: number }[],
-    onProgress: (count: number) => void
+    list: { id: string; uid: number }[]
   ): Promise<number> {
     type Chunk = { uids: number[]; tries: number }
     const chunks: Chunk[] = []
@@ -422,10 +462,7 @@ export class BodySync {
         if (!chunk) return
         try {
           const count = await this.downloadBodyChunk(client, folder, chunk.uids)
-          if (count > 0) {
-            processed += count
-            onProgress(count)
-          }
+          if (count > 0) processed += count
         } catch (error) {
           logger.error("[sync] body chunk failed", folder.path, String(error))
           requeue(chunk)

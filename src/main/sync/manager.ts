@@ -55,6 +55,7 @@ export {
 export {
   archivePreviewForAccount,
   archiveRule,
+  archiveStateForAccount,
   copyMessages,
   deleteMessages,
   emptyFolder,

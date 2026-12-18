@@ -224,8 +224,10 @@ export async function syncFolderOnce(
           uidNext,
           lastSyncedUid: Math.max(maxUid, lastSyncedUid)
         })
-        ctx.setProgress({ folder: folder.path, fetched, total: expected })
-        ctx.emit({ type: "progress", accountId: ctx.account.id, folder: folder.path, fetched, total: expected })
+        // 服务端实际封数可能比计划估算多（UID 空洞/新到邮件），total 只升不降且不小于 fetched
+        const total = Math.max(expected, fetched)
+        ctx.setProgress({ folder: folder.path, fetched, total })
+        ctx.emit({ type: "progress", accountId: ctx.account.id, folder: folder.path, fetched, total })
         batch = []
       }
       for await (const message of client.fetch(from + ":*", FETCH_QUERY, { uid: true })) {

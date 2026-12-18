@@ -3,7 +3,7 @@
  * （跨账户移动与复制、本地账户回收站、整箱操作、归档规则与立即归档、正文懒加载）。
  */
 import { ipcError } from "@shared/errors"
-import type { ArchivePreview, ArchiveResult, ArchiveRule } from "@shared/types"
+import type { ArchivePreview, ArchiveResult, ArchiveRule, ArchiveState } from "@shared/types"
 import { logger } from "../log"
 import { getAccount } from "../db/accounts"
 import {
@@ -269,6 +269,11 @@ export function archivePreviewForAccount(
 /** 归档安全点停止（当前一封结束就收尾）。 */
 export function stopArchiveNow(accountId: string): boolean {
   return getEngine(accountId)?.stopArchiveNow() ?? false
+}
+
+/** 后台归档运行状态与当前进度（弹窗重开恢复显示）。 */
+export function archiveStateForAccount(accountId: string): ArchiveState {
+  return getEngine(accountId)?.archiveState() ?? { running: false, progress: null }
 }
 
 /** 清空文件夹安全点停止（当前一批结束就收尾）。 */

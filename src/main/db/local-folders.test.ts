@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { closeDb, openDb } from "./index"
+import { closeDb, openDb, run } from "./index"
 import {
   createLocalFolder,
   deleteLocalFolder,
@@ -61,6 +61,19 @@ describe("MailDesk 本地文件夹", () => {
     const recreated = ensureArchiveFolder({ id: "acc-a", email: "a@example.com" })
     expect(recreated.id).not.toBe(a.id)
     expect(recreated.archiveAccountId).toBe("acc-a")
+  })
+
+  it("删除账户后重新添加同邮箱：认领原归档文件夹，不新建第二个", () => {
+    const first = ensureArchiveFolder({ id: "acc-readd-1", email: "readd@example.com" })
+    // 模拟 removeAccount：保留文件夹与邮件，只清归属
+    run("UPDATE folder SET archive_account_id = NULL WHERE id = ?", first.id)
+    const second = ensureArchiveFolder({ id: "acc-readd-2", email: "readd@example.com" })
+    expect(second.id).toBe(first.id)
+    expect(second.archiveAccountId).toBe("acc-readd-2")
+    expect(listLocalFolders().filter((folder) => folder.name === "readd@example.com")).toHaveLength(1)
+    // 不同邮箱不会被认领
+    const other = ensureArchiveFolder({ id: "acc-other", email: "other@example.com" })
+    expect(other.id).not.toBe(first.id)
   })
 
   it("账户归档文件夹与已有本地文件夹重名时自动加后缀", () => {

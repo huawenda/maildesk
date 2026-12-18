@@ -32,6 +32,7 @@ import type {
   ArchiveProgress,
   ArchiveResult,
   ArchiveRule,
+  ArchiveState,
   AttachmentBatchState,
   AttachmentBatchSummary,
   AttachmentListItem,
@@ -112,6 +113,7 @@ export interface InvokeResults {
   archivePreview: ArchivePreview
   archiveRun: ArchiveResult
   archiveStop: boolean
+  archiveState: ArchiveState
 
   messagesList: MessageSummary[]
   messagesGet: MessageDetail
@@ -206,6 +208,7 @@ export const INVOKE = {
   archivePreview: { payload: z.object({ accountId: idSchema, rule: archivePreviewSchema }) },
   archiveRun: { payload: idSchema },
   archiveStop: { payload: idSchema },
+  archiveState: { payload: idSchema },
 
   messagesList: { payload: listQuerySchema },
   messagesGet: { payload: idSchema },

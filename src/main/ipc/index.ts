@@ -75,6 +75,7 @@ import {
   syncOverview,
   syncStatus,
   archiveRule,
+  archiveStateForAccount,
   saveArchiveRuleForAccount,
   archivePreviewForAccount,
   runArchiveNow,
@@ -248,6 +249,7 @@ export function registerIpc(): void {
   handle("archivePreview", ({ accountId, rule }) => archivePreviewForAccount(accountId, rule))
   handle("archiveRun", (accountId) => runArchiveNow(accountId))
   handle("archiveStop", (accountId) => stopArchiveNow(accountId))
+  handle("archiveState", (accountId) => archiveStateForAccount(accountId))
 
   handle("messagesList", ({ folderId }) => listMessages(folderId))
 

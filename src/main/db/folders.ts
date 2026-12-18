@@ -78,6 +78,14 @@ function archiveFolderLabel(email: string, excludeId?: string): string {
   return candidate.slice(0, 60)
 }
 
+/** 脱离账户后的归档文件夹（删除账户时保留邮件、只清 archive_account_id）是否属于这个邮箱。 */
+function matchesArchiveEmail(name: string, email: string): boolean {
+  const base = (email.trim() || "账户归档").slice(0, 60)
+  if (name === base) return true
+  const fallback = base.slice(0, 52) + " · 归档"
+  return name === fallback || name.startsWith(fallback + " ")
+}
+
 /**
  * 确保某个 IMAP 账户有专属的本地归档文件夹（自动存档落点，按账户区分）。
  * 映射存 folder.archive_account_id，不依赖显示名；文件夹固定（不可重命名/删除）。
@@ -88,6 +96,20 @@ export function ensureArchiveFolder(account: { id: string; email: string }): Fol
     account.id
   )
   if (existing) return toFolder(existing)
+  // 删除账户后归档文件夹会以「无归属归档目录」保留（path 仍是 /Archive/*，archive_account_id 为 NULL）。
+  // 同一邮箱重新添加时认领回这个文件夹，避免新建同名的第二个归档目录（2026-12-18 用户反馈）。
+  const orphan = all<FolderRow>(
+    "SELECT * FROM folder WHERE local = 1 AND archive_account_id IS NULL AND path LIKE '/Archive/%' ORDER BY sort_order ASC"
+  ).find((row) => matchesArchiveEmail(row.name, account.email))
+  if (orphan) {
+    run(
+      "UPDATE folder SET archive_account_id = ?, path = ? WHERE id = ?",
+      account.id,
+      `/Archive/${account.id}`,
+      orphan.id
+    )
+    return toFolder(get<FolderRow>("SELECT * FROM folder WHERE id = ?", orphan.id) as FolderRow)
+  }
   const id = randomUUID()
   run(
     `INSERT INTO folder (id, account_id, path, name, delimiter, role, uid_validity, uid_next,

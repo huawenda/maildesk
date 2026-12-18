@@ -26,6 +26,8 @@ export interface FirstSyncOptions {
   stopAndDrain(): Promise<void>
   /** 首次同步全部完成：放开附件预取并补跑积压队列。 */
   onReady(): void
+  /** 补全历史阶段的真实回溯进度（跨全部启用文件夹汇总）。 */
+  backfillProgress(): { done: number; total: number }
 }
 
 export class FirstSyncController {
@@ -45,6 +47,14 @@ export class FirstSyncController {
 
   get paused(): boolean {
     return this.snapshot?.paused === true
+  }
+
+  /** 对外快照：backfill 阶段附带实时回溯进度（持久化字段之外算出来，不写库）。 */
+  get view(): FirstSyncSnapshot | null {
+    if (!this.snapshot) return null
+    if (this.snapshot.phase !== "backfill") return this.snapshot
+    const progress = this.opts.backfillProgress()
+    return { ...this.snapshot, backfillDone: progress.done, backfillTotal: progress.total }
   }
 
   private patch(
@@ -73,6 +83,7 @@ export class FirstSyncController {
   emit(extra: { folder?: string; done?: boolean; durationMs?: number } = {}): void {
     const first = this.snapshot
     if (!first) return
+    const backfill = first.phase === "backfill" ? this.opts.backfillProgress() : null
     this.opts.emit({
       type: "first-sync",
       accountId: this.opts.account.id,
@@ -80,6 +91,7 @@ export class FirstSyncController {
       foldersTotal: first.foldersTotal,
       foldersDone: first.foldersDone,
       messagesFetched: first.messagesFetched,
+      ...(backfill ? { backfillDone: backfill.done, backfillTotal: backfill.total } : {}),
       ...(extra.folder ? { folder: extra.folder } : {}),
       ...(extra.done ? { done: true } : {}),
       ...(extra.durationMs !== undefined ? { durationMs: extra.durationMs } : {}),

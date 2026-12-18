@@ -64,6 +64,7 @@ const api: MailApi = {
     preview: (accountId, rule) => invoke("archivePreview", { accountId, rule }),
     run: (accountId) => invoke("archiveRun", accountId),
     stop: (accountId) => invoke("archiveStop", accountId),
+    state: (accountId) => invoke("archiveState", accountId),
     onProgress: (cb) => subscribe("archiveProgress", cb)
   },
   messages: {

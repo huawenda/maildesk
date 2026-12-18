@@ -75,11 +75,16 @@ const FIRST_SYNC_PERCENT: Record<FirstSyncPhase, number> = {
   error: 15
 }
 
-/** 与列表顶部卡片同一套口径：文件夹阶段按 done/total 推进到 85% 左右。 */
-const firstSyncPercent = (first: FirstSyncSnapshot): number =>
-  first.phase === "folders" && first.foldersTotal > 0
-    ? Math.min(95, 15 + (first.foldersDone / first.foldersTotal) * 70)
-    : FIRST_SYNC_PERCENT[first.phase]
+/** 与列表顶部卡片同一套口径：文件夹阶段按 done/total 推进到 ~85%，补全历史阶段按真实回溯进度推进到 99%。 */
+const firstSyncPercent = (first: FirstSyncSnapshot): number => {
+  if (first.phase === "folders" && first.foldersTotal > 0) {
+    return Math.min(95, 15 + (first.foldersDone / first.foldersTotal) * 70)
+  }
+  if (first.phase === "backfill" && first.backfillTotal && first.backfillTotal > 0) {
+    return Math.min(99, 88 + ((first.backfillDone ?? 0) / first.backfillTotal) * 11)
+  }
+  return FIRST_SYNC_PERCENT[first.phase]
+}
 
 /** 最近一次扫描走的增量模式：确认 QRESYNC/CONDSTORE 是否真的生效就看这里。 */
 const MODE_LABEL: Record<SyncMode, string> = {
@@ -90,7 +95,7 @@ const MODE_LABEL: Record<SyncMode, string> = {
   noop: "无变化"
 }
 
-/** 文件夹表里的窄列口径：CONDSTORE 是这组里最长的，w-20 放得下。 */
+/** 文件夹表：`table-auto` 各列按内容自适应宽度，文件夹列（`w-full` + `max-w-0`）吃剩余空间并截断长名称。 */
 const MODE_SHORT: Record<SyncMode, string> = {
   qresync: "QRESYNC",
   condstore: "CONDSTORE",
@@ -226,22 +231,22 @@ function FolderTable({ account }: { account: AccountSyncSnapshot }) {
   }
   return (
     <section className="overflow-hidden rounded-xl bg-foreground/[0.05]">
-      <table className="w-full table-fixed border-separate border-spacing-0 text-mac-subheadline">
+      <table className="w-full table-auto whitespace-nowrap border-separate border-spacing-0 text-mac-subheadline">
         {/* 表头用一层淡底，和卡片白底拉开层级 */}
         <thead className="text-mac-label-secondary">
         <tr>
-          <th className="h-8 pl-7 pr-2 text-left align-middle text-mac-caption font-semibold leading-8">文件夹</th>
-          <th className="h-8 w-14 px-2 text-center align-middle text-mac-caption font-semibold leading-8">本地</th>
+          <th className="h-8 w-full pl-7 pr-2 text-left align-middle text-mac-caption font-semibold leading-8">文件夹</th>
+          <th className="h-8 px-2 text-center align-middle text-mac-caption font-semibold leading-8">本地</th>
           <th
-            className="h-8 w-14 px-2 text-center align-middle text-mac-caption font-semibold leading-8"
+            className="h-8 px-2 text-center align-middle text-mac-caption font-semibold leading-8"
             title="本次会话最近一次 SELECT / STATUS 看到的服务端封数；重启后第一次扫描前为空"
           >
             服务端
           </th>
-          <th className="h-8 w-12 px-2 text-center align-middle text-mac-caption font-semibold leading-8">未读</th>
-          <th className="h-8 w-16 px-2 text-center align-middle text-mac-caption font-semibold leading-8">回溯</th>
-          <th className="h-8 w-[88px] px-2 text-center align-middle text-mac-caption font-semibold leading-8">模式</th>
-          <th className="h-8 w-[72px] px-2 text-center align-middle text-mac-caption font-semibold leading-8">状态</th>
+          <th className="h-8 px-2 text-center align-middle text-mac-caption font-semibold leading-8">未读</th>
+          <th className="h-8 px-2 text-center align-middle text-mac-caption font-semibold leading-8">回溯</th>
+          <th className="h-8 px-2 text-center align-middle text-mac-caption font-semibold leading-8">模式</th>
+          <th className="h-8 px-2 text-center align-middle text-mac-caption font-semibold leading-8">状态</th>
         </tr>
       </thead>
       <tbody>
@@ -249,7 +254,7 @@ function FolderTable({ account }: { account: AccountSyncSnapshot }) {
           const folderDiff = folder.serverCount === null ? null : folder.serverCount - folder.localCount
           return (
           <tr key={folder.id} className="transition-colors hover:bg-foreground/[0.04] [&>td]:border-t [&>td]:border-foreground/[0.07]">
-            <td className="h-7 px-2 align-middle leading-7" title={folder.path}>
+            <td className="h-7 max-w-0 px-2 align-middle leading-7" title={folder.path}>
               <span className="flex min-w-0 items-center gap-1.5">
                 <Folder className="size-3.5 shrink-0 text-muted-foreground/60" />
                 <span className="truncate">{folderSnapshotLabel(folder)}</span>
@@ -257,7 +262,7 @@ function FolderTable({ account }: { account: AccountSyncSnapshot }) {
             </td>
             <td
               className={cn(
-                "h-7 px-2 text-center align-middle tabular-nums leading-7",
+                "h-7 whitespace-nowrap px-2 text-center align-middle tabular-nums leading-7",
                 folderDiff !== null && folderDiff < 0 ? "text-muted-foreground" : "text-foreground/80"
               )}
               title={
@@ -268,7 +273,7 @@ function FolderTable({ account }: { account: AccountSyncSnapshot }) {
             </td>
             <td
               className={cn(
-                "h-7 px-2 text-center align-middle tabular-nums leading-7",
+                "h-7 whitespace-nowrap px-2 text-center align-middle tabular-nums leading-7",
                 folderDiff !== null && folderDiff > 0 ? "font-semibold text-primary" : "text-muted-foreground"
               )}
               title={folderDiff !== null && folderDiff > 0 ? `服务端比本地多 ${folderDiff} 封，等待拉取` : undefined}
@@ -277,17 +282,23 @@ function FolderTable({ account }: { account: AccountSyncSnapshot }) {
             </td>
             <td
               className={cn(
-                "h-7 px-2 text-center align-middle tabular-nums leading-7",
+                "h-7 whitespace-nowrap px-2 text-center align-middle tabular-nums leading-7",
                 folder.unreadCount > 0 ? "text-foreground/80" : "text-muted-foreground/60"
               )}
             >
               {folder.unreadCount}
             </td>
-            <td className={cn("h-7 px-2 text-center align-middle tabular-nums leading-7", backfillTone(folder))}>
+            <td
+              className={cn(
+                "h-7 truncate whitespace-nowrap px-2 text-center align-middle tabular-nums leading-7",
+                backfillTone(folder)
+              )}
+              title={folderBackfillLabel(folder)}
+            >
               {folderBackfillLabel(folder)}
             </td>
             <td
-              className="h-7 truncate px-2 text-center align-middle leading-7"
+              className="h-7 truncate whitespace-nowrap px-2 text-center align-middle leading-7"
               title={
                 folder.syncMode
                   ? `最近扫描：${MODE_LABEL[folder.syncMode]}${
@@ -322,11 +333,11 @@ function FolderTable({ account }: { account: AccountSyncSnapshot }) {
             </td>
             <td
               className={cn(
-                "h-7 truncate px-2 text-center align-middle leading-7",
+                "h-7 truncate whitespace-nowrap px-2 text-center align-middle leading-7",
                 folder.busy
-                  ? "text-primary"
+                  ? "font-medium text-primary"
                   : folder.lastError
-                    ? "text-destructive"
+                    ? "font-medium text-destructive"
                     : "text-muted-foreground"
               )}
               title={
@@ -343,20 +354,7 @@ function FolderTable({ account }: { account: AccountSyncSnapshot }) {
                         : "未启用"
               }
             >
-              <span className="inline-flex items-center gap-1.5">
-                <span
-                  aria-hidden
-                  className={cn(
-                    "size-1.5 rounded-full",
-                    folder.busy
-                      ? "animate-pulse bg-primary"
-                      : folder.lastError
-                        ? "bg-destructive"
-                        : "bg-muted-foreground/40"
-                  )}
-                />
-                {folder.busy || !folder.lastError ? folderStatusLabel(folder) : folderErrorLabel(folder.lastError)}
-              </span>
+              {folder.busy || !folder.lastError ? folderStatusLabel(folder) : folderErrorLabel(folder.lastError)}
             </td>
           </tr>
           )
@@ -470,9 +468,7 @@ function AccountCard({ account }: { account: AccountSyncSnapshot }) {
               >
                 {account.firstSync.paused
                   ? "首次同步 · 已暂停"
-                  : `首次同步 · ${FIRST_SYNC_PHASE_LABEL[account.firstSync.phase]} ${
-                      account.firstSync.foldersDone
-                    }/${account.firstSync.foldersTotal}`}
+                  : `首次同步 · ${FIRST_SYNC_PHASE_LABEL[account.firstSync.phase]}`}
               </span>
             ) : null}
             {lastPass ? (
@@ -558,9 +554,8 @@ function AccountCard({ account }: { account: AccountSyncSnapshot }) {
             >
               {account.firstSync.paused ? "已暂停" : FIRST_SYNC_PHASE_LABEL[account.firstSync.phase]}
             </span>
-            <span className="ml-auto tabular-nums text-muted-foreground">
-              {account.firstSync.foldersDone} / {account.firstSync.foldersTotal} · 已落库{" "}
-              {account.firstSync.messagesFetched} 封
+            <span className="ml-auto shrink-0 tabular-nums text-muted-foreground">
+              {Math.round(firstSyncPercent(account.firstSync))}%
             </span>
           </div>
           <Progress

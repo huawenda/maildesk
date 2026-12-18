@@ -227,7 +227,8 @@ export class SyncEngine {
       onReady: () => {
         this.prefetch.markReady()
         this.prefetch.flushPending()
-      }
+      },
+      backfillProgress: () => this.firstSyncBackfillProgress()
     })
     // 已有游标且没有未完成的首次同步才算「同步过」：首次连接期间（含后台回溯阶段）
     // 不启动新邮件附件预取，把带宽/连接留给首次拉取；期间到达的新邮件先登记，首次同步 ready 后再补预取。
@@ -306,7 +307,13 @@ export class SyncEngine {
       account,
       stopped: () => this.stopped,
       client: () => this.client,
-      emit: (event) => this.hooks.emit(event),
+      emit: (event) => {
+        this.hooks.emit(event)
+        // 补全历史阶段：回溯每推进一批就把真实进度通过 first-sync 事件带给卡片（不写库）
+        if (event.type === "backfill" && this.firstSyncFlow.snapshot?.phase === "backfill") {
+          this.firstSyncFlow.emit()
+        }
+      },
       track: (promise) => this.work.track("backfill", promise),
       markFolderSynced: (folderId) => this.lastFolderSyncAt.set(folderId, Date.now()),
       setServerCount: (folderId, count) => this.serverCounts.set(folderId, count),
@@ -347,8 +354,30 @@ export class SyncEngine {
       startedAt: this.startedAt,
       progress: this.progress,
       bodies: this.bodies.progress,
-      firstSync: this.firstSyncFlow.snapshot
+      firstSync: this.firstSyncFlow.view
     }
+  }
+
+  /**
+   * 补全历史阶段的真实进度：按启用文件夹汇总
+   *   done  = 已落库头部封数（回溯到底的文件夹记满 expected）
+   *   total = max(服务端封数, 本地封数)
+   * 首次同步期间 serverCounts 已由各文件夹首屏 SELECT 填好；未知时退回本地数。
+   */
+  private firstSyncBackfillProgress(): { done: number; total: number } {
+    let done = 0
+    let total = 0
+    for (const folder of listFolders(this.account.id)) {
+      if (!folder.enabled) continue
+      const local = folder.totalCount
+      const server = this.serverCounts.get(folder.id) ?? local
+      const expected = Math.max(server, local)
+      if (expected <= 0) continue
+      total += expected
+      const finished = folder.backfillUid !== null && folder.backfillUid < 1
+      done += finished ? expected : Math.min(local, expected)
+    }
+    return { done, total }
   }
 
   /** 返回首轮 bootstrap 的 Promise，方便调用方（自检 / 首次同步）等到真的连上。 */
@@ -379,7 +408,7 @@ export class SyncEngine {
       pendingFlags: this.pendingFlags.size,
       archiving: this.archive.running,
       emptying: this.empty.running,
-      firstSync: this.firstSyncFlow.snapshot,
+      firstSync: this.firstSyncFlow.view,
       nextPollAt: this.lifecycle.nextPollAt,
       nextReconcileAt: this.lifecycle.nextReconcileAt,
       nextRetryAt: this.lifecycle.nextRetryAt,
@@ -507,6 +536,11 @@ export class SyncEngine {
   /** 归档安全点停止：当前一封结束就收尾；已经归档的保留。 */
   stopArchiveNow(): boolean {
     return this.archive.stop()
+  }
+
+  /** 后台归档是否正在跑 / 当前进度（重开弹窗恢复显示）。 */
+  archiveState(): { running: boolean; progress: ArchiveProgress | null } {
+    return this.archive.state
   }
 
   /** 清空安全点停止：当前一批结束就收尾；已删的保留。 */

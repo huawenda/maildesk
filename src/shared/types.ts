@@ -394,6 +394,9 @@ export interface FirstSyncSnapshot {
   error: string | null
   /** 用户暂停了首次同步：引擎停止，恢复前不会自动续跑 */
   paused: boolean
+  /** 补全历史阶段的真实回溯进度（已落库头部封数 / 目标总封数，跨全部启用文件夹汇总） */
+  backfillDone?: number
+  backfillTotal?: number
 }
 
 /** 一次文件夹扫描走的增量模式（`sync_pass.mode` 的取值）。 */
@@ -554,6 +557,9 @@ export type SyncEvent =
       foldersTotal: number
       foldersDone: number
       messagesFetched: number
+      /** 补全历史阶段的真实回溯进度（跨全部启用文件夹汇总） */
+      backfillDone?: number
+      backfillTotal?: number
       /** 当前正在同步的文件夹 path */
       folder?: string
       /** 首次同步完成（phase=ready） */
@@ -610,6 +616,12 @@ export interface ArchiveProgress {
   failed: number
   /** 当前正在处理的邮件主题（可选，用于进度文案） */
   subject?: string
+}
+
+/** 自动存档当前状态（重开弹窗 / 后台运行时恢复进度用）。 */
+export interface ArchiveState {
+  running: boolean
+  progress: ArchiveProgress | null
 }
 
 /** UI 可写的规则字段；lastRun* 由主进程回写 */
@@ -688,6 +700,8 @@ export interface MailApi {
     run(accountId: string): Promise<ArchiveResult>
     /** 安全点停止：当前一封处理完后收尾 */
     stop(accountId: string): Promise<boolean>
+    /** 后台是否正在归档以及当前进度（重开弹窗时恢复显示） */
+    state(accountId: string): Promise<ArchiveState>
     /** 归档进度（按封推送）；返回取消订阅函数 */
     onProgress(cb: (progress: ArchiveProgress) => void): () => void
   }

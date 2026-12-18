@@ -42,6 +42,7 @@ export const CH = {
   archiveRun: "archive:run",
   archiveProgress: "archive:progress",
   archiveStop: "archive:stop",
+  archiveState: "archive:state",
 
   messagesList: "messages:list",
   messagesGet: "messages:get",

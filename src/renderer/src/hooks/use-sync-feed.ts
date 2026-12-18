@@ -23,6 +23,9 @@ export interface FirstSyncProgress {
   foldersTotal: number
   foldersDone: number
   messagesFetched: number
+  /** 补全历史阶段的真实回溯进度（跨全部启用文件夹汇总） */
+  backfillDone?: number
+  backfillTotal?: number
   /** 当前正在同步的文件夹 path */
   folder?: string
   done?: boolean
@@ -37,6 +40,8 @@ function firstProgressOf(snapshot: FirstSyncSnapshot | null | undefined): FirstS
     foldersTotal: snapshot.foldersTotal,
     foldersDone: snapshot.foldersDone,
     messagesFetched: snapshot.messagesFetched,
+    ...(snapshot.backfillDone !== undefined ? { backfillDone: snapshot.backfillDone } : {}),
+    ...(snapshot.backfillTotal !== undefined ? { backfillTotal: snapshot.backfillTotal } : {}),
     ...(snapshot.error ? { error: snapshot.error } : {}),
     ...(snapshot.paused ? { paused: true } : {})
   }
@@ -82,6 +87,8 @@ function sameFirstSync(a: FirstSyncProgress | null, b: FirstSyncProgress | null)
     a.foldersTotal === b.foldersTotal &&
     a.foldersDone === b.foldersDone &&
     a.messagesFetched === b.messagesFetched &&
+    a.backfillDone === b.backfillDone &&
+    a.backfillTotal === b.backfillTotal &&
     a.folder === b.folder &&
     a.done === b.done &&
     a.error === b.error &&
@@ -173,6 +180,8 @@ export function useSyncFeed({
                     foldersTotal: event.foldersTotal,
                     foldersDone: event.foldersDone,
                     messagesFetched: event.messagesFetched,
+                    ...(event.backfillDone !== undefined ? { backfillDone: event.backfillDone } : {}),
+                    ...(event.backfillTotal !== undefined ? { backfillTotal: event.backfillTotal } : {}),
                     ...(event.folder ? { folder: event.folder } : {}),
                     ...(event.error ? { error: event.error } : {}),
                     ...(event.paused ? { paused: true } : {})

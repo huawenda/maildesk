@@ -2,7 +2,7 @@
  * 自动存档控制器：手动/定时触发互斥、安全点停止与归档轮次执行（细节见 archive-pass.ts）。
  */
 import type { ImapFlow } from "imapflow"
-import type { Account, Folder } from "@shared/types"
+import type { Account, ArchiveProgress, ArchiveState, Folder } from "@shared/types"
 import { logger } from "../log"
 import { getArchiveRule } from "../db/archive"
 import { type ArchiveRunOutcome } from "./archive"
@@ -33,11 +33,17 @@ export interface ArchiveControlOptions {
 export class ArchiveController {
   private promise: Promise<ArchiveRunOutcome> | null = null
   private halt = false
+  private progress: ArchiveProgress | null = null
 
   constructor(private readonly opts: ArchiveControlOptions) {}
 
   get running(): boolean {
     return this.promise !== null
+  }
+
+  /** 后台运行状态与最后一帧进度：弹窗关掉再打开时用它恢复（2026-12-18）。 */
+  get state(): ArchiveState {
+    return { running: this.promise !== null, progress: this.progress }
   }
 
   /** 手动「立即归档」：走同步队列，和收信/对账串行；同一时刻只跑一轮。 */
@@ -74,6 +80,7 @@ export class ArchiveController {
   }
 
   private pass(): Promise<ArchiveRunOutcome> {
+    this.progress = null
     return runArchivePass({
       account: this.opts.account,
       client: () => this.opts.client(),
@@ -85,9 +92,14 @@ export class ArchiveController {
       deleteServerCopy: (folder, uid) => this.opts.deleteServerCopy(folder, uid),
       shouldStop: () => this.halt,
       forgetPendingFlag: (folderId, uid) => this.opts.forgetPendingFlag(folderId, uid),
-      onProgress: (progress) => this.opts.emitArchiveProgress(progress),
+      onProgress: (progress) => {
+        this.progress = progress
+        this.opts.emitArchiveProgress(progress)
+      },
       onArchived: (event) => this.opts.emit(event),
       openInboxForIdle: () => this.opts.openInboxForIdle()
+    }).finally(() => {
+      this.progress = null
     })
   }
 }

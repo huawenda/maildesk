@@ -46,6 +46,8 @@ export function ArchiveDialog({
   /** 规则有未保存修改：关闭时自动保存，避免「开了自动存档但其实没生效」 */
   const [dirty, setDirty] = useState(false)
   const confirmRef = useRef<HTMLDivElement>(null)
+  /** 当前这一轮是不是本弹窗实例发起的：区分本实例 runNow 与后台续跑，避免重复刷新/提示 */
+  const localRunRef = useRef(false)
   useFocusTrap(confirmRef, confirming, () => {
     if (!running) setConfirming(false)
   })
@@ -128,8 +130,57 @@ export function ArchiveDialog({
     })
   }, [open, accountId])
 
+  // 弹窗关掉时归档仍在后台跑：重开时从主进程恢复「运行中 + 当前进度」，
+  // 并在后台结束时刷新规则与命中预览（进度事件在后台结束那一刻不会再补一帧）
+  useEffect(() => {
+    if (!open || !accountId) return
+    let cancelled = false
+    let wasRunning = false
+    const sync = () => {
+      mail.archive
+        .state(accountId)
+        .then((state) => {
+          if (cancelled) return
+          if (state.running) {
+            wasRunning = true
+            setRunning(true)
+            setConfirming(true)
+            if (state.progress) setProgress(state.progress)
+            return
+          }
+          if (wasRunning && !localRunRef.current) {
+            wasRunning = false
+            setRunning(false)
+            setStopping(false)
+            setConfirming(false)
+            setProgress(null)
+            setNote("后台归档已结束")
+            void mail.archive
+              .rule(accountId)
+              .then((next) => {
+                if (cancelled) return
+                setRule(next)
+                setDirty(false)
+                void loadPreview(accountId, next.months, next.scope)
+              })
+              .catch(() => undefined)
+          } else {
+            wasRunning = false
+          }
+        })
+        .catch(() => undefined)
+    }
+    void sync()
+    const timer = window.setInterval(sync, 1000)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [open, accountId, loadPreview])
+
   const runNow = async () => {
     if (!accountId) return
+    localRunRef.current = true
     setRunning(true)
     setStopping(false)
     setNote(null)
@@ -161,6 +212,7 @@ export function ArchiveDialog({
     } catch (error) {
       setNote("归档失败 · " + describeIpcError(error))
     } finally {
+      localRunRef.current = false
       setRunning(false)
       setStopping(false)
     }
@@ -211,7 +263,10 @@ export function ArchiveDialog({
         </div>
 
         <div className="relative flex min-h-0 flex-1 flex-col">
-          <ScrollArea className="min-h-0 flex-1" viewportClassName="space-y-4 px-4 py-4 text-mac-callout">
+          <ScrollArea
+            className="max-h-[calc(86vh-112px)] min-h-0 flex-1"
+            viewportClassName="space-y-4 px-4 py-4 text-mac-callout"
+          >
             <div className="flex items-center justify-between gap-2.5">
               <span className="min-w-0">
                 <span className="font-medium text-mac-label">启用自动存档</span>

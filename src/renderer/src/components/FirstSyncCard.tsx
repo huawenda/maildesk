@@ -52,10 +52,18 @@ export function FirstSyncCard({
     progress.phase === "folders" && progress.foldersTotal > 0
       ? (progress.foldersDone / progress.foldersTotal) * 70
       : 0
+  const backfillRatio =
+    progress.phase === "backfill" &&
+    progress.backfillTotal &&
+    progress.backfillTotal > 0
+      ? (progress.backfillDone ?? 0) / progress.backfillTotal
+      : null
   const percent =
     progress.phase === "folders"
       ? Math.min(95, 15 + folderProgress)
-      : PHASE_PERCENT[progress.phase]
+      : backfillRatio !== null
+        ? Math.min(99, 88 + backfillRatio * 11)
+        : PHASE_PERCENT[progress.phase]
   const title = failed ? "首次同步遇到问题" : paused ? "已暂停" : PHASE_LABEL[progress.phase]
 
   return (
@@ -75,11 +83,9 @@ export function FirstSyncCard({
         <span className={cn("font-medium", failed ? "text-destructive" : "text-foreground")}>
           首次同步 · {title}
         </span>
-        {progress.foldersTotal > 0 ? (
-          <span className="ml-auto shrink-0 tabular-nums text-mac-caption text-mac-label-secondary">
-            {progress.foldersDone} / {progress.foldersTotal}
-          </span>
-        ) : null}
+        <span className="ml-auto shrink-0 tabular-nums text-mac-caption text-mac-label-secondary">
+          {Math.round(percent)}%
+        </span>
       </div>
 
       <Progress

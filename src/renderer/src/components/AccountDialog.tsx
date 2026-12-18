@@ -57,7 +57,13 @@ export function AccountDialog({ open, onOpenChange, accounts, editingId, onChang
           )}
         </div>
 
-        <ScrollArea className="min-h-0 flex-1" viewportRef={bodyRef} viewportClassName="p-4">
+        {/* DialogContent 只有 max-h（没有确定高度），ScrollArea 的 viewport 靠 height:100% 无法解析出
+            可滚动高度，必须自己给 max-h，否则文件夹多时会被弹窗 overflow-hidden 裁掉（2026-12-18 实测） */}
+        <ScrollArea
+          className="max-h-[calc(86vh-112px)] min-h-0 flex-1"
+          viewportRef={bodyRef}
+          viewportClassName="p-4"
+        >
           {step === 1 ? <AccountCredentialsStep form={form} /> : null}
           {step === 2 ? <AccountFoldersStep form={form} /> : null}
           {step === 3 ? <AccountScopeStep form={form} /> : null}

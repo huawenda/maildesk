@@ -82,6 +82,22 @@ export function useMailActions(ctx: MailActionsContext) {
   const autoReadRef = useRef<string | null>(null)
   const autoReadTimer = useRef<number | null>(null)
 
+  /**
+   * 搜索结果被删除 / 移走后的收尾（2026-12-19）：
+   * 本地剔除并扣减总数；还有剩余就重新查库补齐（含 200 条之后的下一页），全部删光则退出搜索回到原文件夹。
+   * 主进程全局搜索排除「已删除」，所以刚移入回收站的邮件不会被重新查回来。
+   */
+  const finishSearchRemoval = useCallback(
+    (ids: string[]) => {
+      if (!search.active) return
+      const { removed, remaining } = search.removeResults(ids)
+      if (removed === 0) return
+      if (remaining === 0) search.clear()
+      else search.reload()
+    },
+    [search.active, search.removeResults, search.clear, search.reload]
+  )
+
   const markRead = useCallback(
     (id: string, read = true) => {
       if (!read && autoReadTimer.current) {
@@ -140,7 +156,7 @@ export function useMailActions(ctx: MailActionsContext) {
         if (result.failed > 0) showNotice("移动失败 · 服务器拒绝了其中 " + result.failed + " 封")
         if (result.moved === 0) return
         setItems((current) => current.filter((message) => !idSet.has(message.id)))
-        search.setResults((current) => current.filter((message) => !idSet.has(message.id)))
+        finishSearchRemoval(ids)
         setSelectedId((current) => (current && idSet.has(current) ? null : current))
         setSelectedIds([])
         // 成功时不重取整箱：本地 filter 就是终态；部分失败才回库兜底
@@ -153,7 +169,7 @@ export function useMailActions(ctx: MailActionsContext) {
         showNotice("移动失败 · " + describeIpcError(error))
       }
     },
-    [dataSource, localFolders, invalidate, search.setResults, setItems, setSelectedId, setSelectedIds, showNotice]
+    [dataSource, localFolders, invalidate, finishSearchRemoval, setItems, setSelectedId, setSelectedIds, showNotice]
   )
 
   const moveMessage = useCallback(
@@ -183,7 +199,7 @@ export function useMailActions(ctx: MailActionsContext) {
           }
           if (result.moved > 0) {
             setItems((current) => current.filter((message) => !idSet.has(message.id)))
-            search.setResults((current) => current.filter((message) => !idSet.has(message.id)))
+            finishSearchRemoval(transfer.ids)
             setSelectedId((current) => (current && idSet.has(current) ? null : current))
             setSelectedIds([])
           }
@@ -216,7 +232,7 @@ export function useMailActions(ctx: MailActionsContext) {
         return false
       }
     },
-    [transfer, dataSource, invalidate, search.setResults, setItems, setSelectedId, setSelectedIds, showNotice]
+    [transfer, dataSource, invalidate, finishSearchRemoval, setItems, setSelectedId, setSelectedIds, showNotice]
   )
 
   const restoreMessage = useCallback(
@@ -262,9 +278,9 @@ export function useMailActions(ctx: MailActionsContext) {
         if (result.failed > 0) showNotice("删除失败 · 服务器拒绝了其中 " + result.failed + " 封")
         if (result.deleted === 0) return
         setItems((current) => current.filter((message) => !idSet.has(message.id)))
-        search.setResults((current) => current.filter((message) => !idSet.has(message.id)))
         setSelectedId((current) => (current && idSet.has(current) ? null : current))
         setSelectedIds([])
+        finishSearchRemoval(ids)
         // 删掉的邮件如果开着标签页，一起关掉（否则会留下一个打开就报错的空标签）
         tabs.remove(idSet)
         invalidate({
@@ -276,7 +292,7 @@ export function useMailActions(ctx: MailActionsContext) {
         showNotice("删除失败 · " + describeIpcError(error))
       }
     },
-    [dataSource, inTrash, invalidate, search.setResults, setItems, setSelectedId, setSelectedIds, showNotice, tabs]
+    [dataSource, inTrash, invalidate, finishSearchRemoval, setItems, setSelectedId, setSelectedIds, showNotice, tabs]
   )
 
   const deleteMessage = useCallback(

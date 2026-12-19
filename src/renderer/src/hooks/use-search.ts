@@ -1,4 +1,4 @@
-import { startTransition, useCallback, useEffect, useState } from "react"
+import { startTransition, useCallback, useEffect, useRef, useState } from "react"
 import type { SearchScope } from "@/components/TitleBarSearch"
 import type { MailDataSource } from "@/lib/data-source"
 import type { Message } from "@/lib/message"
@@ -25,6 +25,11 @@ export function useSearch({ dataSource }: { dataSource: MailDataSource }) {
   const [searching, setSearching] = useState(false)
   const [total, setTotal] = useState(0)
   const [expanded, setExpanded] = useState(false)
+  const [reloadToken, setReloadToken] = useState(0)
+  const resultsRef = useRef(results)
+  resultsRef.current = results
+  const totalRef = useRef(total)
+  totalRef.current = total
 
   const active = query.trim().length > 0
 
@@ -64,7 +69,7 @@ export function useSearch({ dataSource }: { dataSource: MailDataSource }) {
       cancelled = true
       window.clearTimeout(timer)
     }
-  }, [query, scope, dataSource, expanded])
+  }, [query, scope, dataSource, expanded, reloadToken])
 
   /** Ctrl+K / `/`：只把焦点送回输入框（不清空关键词）。 */
   const focus = useCallback(() => setFocusToken((token) => token + 1), [])
@@ -72,6 +77,27 @@ export function useSearch({ dataSource }: { dataSource: MailDataSource }) {
   const clear = useCallback(() => setQuery(""), [])
   /** 「显示全部」：被 MessageList（memo）当 prop 用，必须是稳定引用 */
   const expand = useCallback(() => setExpanded(true), [])
+
+  /**
+   * 删除 / 移动搜索结果后先本地剔除并同步扣减 total，避免出现「找到 29 封 · 已显示 0 封」的矛盾；
+   * 返回剔除后的剩余总数，调用方据此决定是重新查库还是退出搜索。
+   */
+  const removeResults = useCallback((ids: string[]): { removed: number; remaining: number } => {
+    const idSet = new Set(ids)
+    const current = resultsRef.current
+    const next = current.filter((message) => !idSet.has(message.id))
+    const removed = current.length - next.length
+    if (removed === 0) return { removed: 0, remaining: totalRef.current }
+    const remaining = Math.max(0, totalRef.current - removed)
+    resultsRef.current = next
+    totalRef.current = remaining
+    setResults(next)
+    setTotal(remaining)
+    return { removed, remaining }
+  }, [])
+
+  /** 重新查一次当前关键词（删除/移动后与库对齐，拿到下一页/剩余总数）。 */
+  const reload = useCallback(() => setReloadToken((token) => token + 1), [])
 
   return {
     query,
@@ -83,6 +109,8 @@ export function useSearch({ dataSource }: { dataSource: MailDataSource }) {
     searching,
     expanded,
     expand,
+    removeResults,
+    reload,
     focusToken,
     setQuery,
     setScope,

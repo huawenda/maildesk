@@ -91,4 +91,30 @@ describe("searchMessages", () => {
     expect(searchMessages("折扣", { scope: "subject", limit: 1 })).toHaveLength(1)
     expect(countSearchMessages("不存在", { scope: "subject" })).toBe(0)
   })
+
+  it("全局搜索不包含已删除文件夹；指定 folderId 时仍可搜回收站", () => {
+    const TRASH = "folder-trash"
+    run("INSERT INTO folder (id, account_id, path, name, role) VALUES (?, ?, ?, ?, ?)", TRASH, ACCOUNT, "Trash", "已删除", "trash")
+    saveIncoming(TRASH, [
+      {
+        uid: 1,
+        messageId: "mid-trash",
+        subject: "已删除的折扣邮件",
+        fromName: null,
+        fromAddr: null,
+        to: [],
+        cc: [],
+        sentAt: 1_700_000_100_000,
+        size: 1024,
+        isRead: false,
+        isFlagged: false,
+        hasHtml: false,
+        hasAttachments: false,
+        snippet: ""
+      }
+    ])
+    expect(countSearchMessages("折扣", { scope: "subject" })).toBe(2)
+    expect(searchMessages("已删除的折扣", { scope: "subject" })).toHaveLength(0)
+    expect(searchMessages("已删除的折扣", { scope: "subject", folderId: TRASH })).toHaveLength(1)
+  })
 })

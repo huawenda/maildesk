@@ -1076,6 +1076,10 @@ function buildSearchPlan(q: string, opts: SearchOptions): SearchPlan {
   if (opts.folderId) {
     filters.push("m.folder_id = ?")
     params.push(opts.folderId)
+  } else {
+    // 全局搜索不包含「已删除」（2026-12-19）：删除搜索结果（移入回收站）后，
+    // 搜「全部」不该把刚删掉的邮件又找回来；指定 folderId 时仍可搜回收站。
+    filters.push("COALESCE(f.role, '') <> 'trash'")
   }
   if (opts.accountId) {
     filters.push("f.account_id = ?")

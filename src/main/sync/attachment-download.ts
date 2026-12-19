@@ -21,6 +21,7 @@ import {
   touchCacheFile,
   type CachedAttachment
 } from "../attachments"
+import { writeEmptyFile } from "../attachments-fs"
 import { collectAttachmentParts } from "./parse"
 import { shouldFinalizeCompletePayload } from "./attachment-tail"
 
@@ -236,6 +237,30 @@ export class AttachmentDownloader {
       this.ctx.emitState({ attachmentId, messageId, status: "cached", source, path: target })
       const size = Number(attachment.size ?? 0)
       for (const listener of listeners) listener(size, size || null)
+      return { filename: name, mime: attachment.mime, path: target }
+    }
+
+    // 0 字节附件：没有内容需要从服务器取。QQ 企业邮 / 个别 Exchange 网关对空 part 的
+    // `BODY[part]` 会返回 NIL 或省略该段，imapflow 的 download() 因此返回 {}（无 content），
+    // 旧逻辑直接当失败，界面立刻标「失败」。这里直接原子落一个空文件并走缓存完成链路。
+    if (attachment.size === 0) {
+      if (job.canceled || this.ctx.stopped()) {
+        this.finishCanceled(job, attachmentId)
+        return null
+      }
+      await writeEmptyFile(target)
+      if (job.canceled) {
+        await rm(target, { force: true }).catch(() => undefined)
+        this.finishCanceled(job, attachmentId)
+        return null
+      }
+      if (!this.ctx.messageExists(messageId)) {
+        await rm(target, { force: true }).catch(() => undefined)
+        return null
+      }
+      setAttachmentCached(attachmentId, Date.now())
+      this.ctx.emitState({ attachmentId, messageId, status: "cached", source, path: target })
+      for (const listener of listeners) listener(0, 0)
       return { filename: name, mime: attachment.mime, path: target }
     }
 

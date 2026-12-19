@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { fileExists, safeFilename, uniquePath } from "./attachments-fs"
+import { fileExists, safeFilename, uniquePath, writeEmptyFile } from "./attachments-fs"
 
 describe("attachments-fs", () => {
   it("safeFilename 替换 Windows 保留字符并保留中文", () => {
@@ -42,5 +42,13 @@ describe("attachments-fs", () => {
   it("fileExists 只对真实文件返回 true", async () => {
     expect(await fileExists(join(dir, "report.pdf"))).toBe(true)
     expect(await fileExists(join(dir, "missing.bin"))).toBe(false)
+  })
+
+  it("writeEmptyFile 原子写入 0 字节文件并清理 .part", async () => {
+    const target = join(dir, "empty", "空附件.bin")
+    await writeEmptyFile(target)
+    expect(statSync(target).isFile()).toBe(true)
+    expect(statSync(target).size).toBe(0)
+    expect(await fileExists(`${target}.part`)).toBe(false)
   })
 })

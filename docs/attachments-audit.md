@@ -124,7 +124,7 @@ EML APPEND 前校验缓存存在。
 | 9 | 附件页列表先按 DB 标记过滤再懒校验文件，已下载筛选里出现「未下载」行且 `total` 偏大 | `sync/attachment-service.ts` `listAttachments` | 筛选为 `downloaded` / `missing` 时先对带标记的行做一轮文件校验并清理失效标记，再查页；校验 stat/access 并发上限 20 |
 | 10 | 删除本地副本 / LRU 清缓存不发事件，其他视图（阅读器 chip）仍显示已下载 / 已保存 | `attachments-export.ts`、`sync/attachment-download.ts`、renderer | `AttachmentStateEvent.status` 增加 `"removed"`；删除与 LRU 清标记时广播；附件页与阅读器清除对应行/进度、忽略旧的 `cachedAt/localPath` |
 | 11 | 「保存全部附件」部分失败时阅读器把全部 chip 标为已保存；全部失败与用户取消无法区分 | `attachments-export.ts`、`Reader.tsx` | 返回 `{ saved, failed, savedIds, dir }`；按 id 标记成功/失败；`saved=0 && failed>0` 走失败态 |
-| 12 | 0 字节附件能写盘但 `cachedFile` 要求 `size > 0`，永远缓存不成功、反复下载 | `attachments.ts` `cachedFile` | `cachedFile` 只判断文件存在且为普通文件（`.part` 改名保证完整） |
+| 12 | 0 字节附件能写盘但 `cachedFile` 要求 `size > 0`，永远缓存不成功、反复下载 | `attachments.ts` `cachedFile` | `cachedFile` 只判断文件存在且为普通文件（`.part` 改名保证完整）；下载侧另在 `attachment.size === 0` 时直接 `writeEmptyFile` 落空文件，不依赖服务器 `BODY[part]` 返回（见 `docs/sync.md` §7.1） |
 | 13 | 未知大小的图片预览先 `readFile` 再判 8MB，40MB 附件整块进内存 | `attachments-export.ts` `previewAttachment` | 下载完成后先 `stat` 判大小再读 |
 
 ### P2（性能 / 文档 / 测试）
@@ -159,3 +159,4 @@ EML APPEND 前校验缓存存在。
 | --- | --- |
 | 2026-12-15 | 初版：附件系统全量审计与修复方案（P0 ×6 / P1 ×7 / P2 若干） |
 | 2026-12-16 | 架构整改第 2 期：导出层改为 `createAttachmentExporter(deps)`（下载/取消/路径记录/预取抑制/广播注入）、批量执行器改为 `createAttachmentBatchRunner(deps)`，由 `attachments-runtime.ts` 组装；下载任务表与节流抽到 `sync/download-tracker.ts`，附件查询/下载从 manager 拆到 `sync/attachment-service.ts`；纯文件名/重名工具移到 `attachments-fs.ts` 并补单测 |
+| 2026-12-19 | 0 字节附件下载修复：`AttachmentDownloader.run()` 对 `attachment.size === 0` 直接 `writeEmptyFile` 原子落空文件并标 `cached`，不再调 `client.download()`（QQ 企业邮 / 个别 Exchange 网关对空 part 返回 NIL/省略时会无 content 被误判失败）；`attachments-fs.ts` 新增 `writeEmptyFile` 并补单测 |

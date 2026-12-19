@@ -899,6 +899,7 @@
 
 | 版本 | 日期 | 变更 |
 | --- | --- | --- |
+| v0.298 | 2026-12-19 | 0 字节附件下载修复：`attachment.size === 0` 时不向服务器取空 part，直接原子落 0 字节缓存文件并标 `cached`（此前 `cachedFile` 已允许空文件，但下载仍因服务器对空 part 返回 NIL/省略、imapflow `download()` 无 content 而立即标「失败」）；新增 `attachments-fs.ts` `writeEmptyFile` 单测，补充 `docs/sync.md` §7.1 与附件审计记录。 |
 | v0.297 | 2026-12-19 | dev-only 工具生产隔离收口：首次同步模拟/重置与附件分页模拟统一改为构建期 `import.meta.env.DEV` 门控（main / preload / renderer 三侧，新增 `src/shared/env.d.ts` 声明），生产构建整段树摇——不注册 `dev:reset-first-sync` handler、不暴露 preload 方法、不包含 dev 面板、localStorage 预览键与模拟数据生成器；仅共享 IPC 注册表保留惰性通道名/校验 schema 键。dev 行为不变。 |
 | v0.296 | 2026-12-19 | 附件管理页新增 dev-only「附件分页模拟」（工具条下方 DEV 栏）：默认模拟 237 条附件（预设 200 / 237 / 300，可改 1–5000 条），只替换渲染层分页查询，真实展示固定每页 50 条、5 页、末页 37 行的分页与翻页交互，不请求主进程、不改数据库；生产构建不渲染、不读 localStorage。同步修正 FR-09 范围里遗留的「200 条/页滚动追加」描述为固定每页 50 条。 |
 | v0.295 | 2026-12-19 | 首次同步 `inbox`/`folders` 阶段不启动后台正文链（`seedBodies` 仍暂存结构），进入 `backfill` 后由 `startBackfill` 统一开始补正文与历史回溯，避免正文与文件夹头部同步抢带宽/争主连接锁导致文件夹进度看起来卡住；增量同步与回溯期正文接力不变。 |

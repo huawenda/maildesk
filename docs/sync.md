@@ -338,6 +338,11 @@ facts（持久化） + server（本次 SELECT） + caps（连接能力）
   watchdog 判 `stalled` 后整段重下，于是永远卡在同一半。2MB 窗口在 138KB/s 下约 15s，
   远低于阈值；重试时窗口还会对半缩小（最小 256KB），慢链路/未知网关限制也能逐步绕过去。
   失败日志带 `chunkSize / elapsedMs / bytesPerSecond`，下次拿日志就能判断是时长限制还是字节限制。
+- **0 字节附件**（2026-12-19）：`attachment.size === 0` 时不向服务器取 `BODY[part]`，直接经
+  `writeEmptyFile`（先 `.part` 再改名）原子落空文件并走 `cached` 完成链路；空缓存文件同样通过
+  `cachedFile` 的「存在且是普通文件」校验。部分 QQ 企业邮 / Exchange 网关对空 part 返回 NIL 或省略该段，
+  imapflow `download()` 会返回 `{}`（无 content），旧逻辑据此直接返回 null 导致手动下载立即标「失败」。
+  该捷径在缓存命中判断之后、重试循环之前，仍检查取消与 `messageExists`。
 - **「数据已收完但流不结束」兜底**（2026-12-01 公司实测）：个别 Exchange/网关在最后一段数据之后
   不发 FETCH 的结束标记，imapflow 会一直等；此时进度已到 100% 却永远不落盘，60s 后判 `stalled`
   并整段重下。现在下载流外面包一层 `PassThrough`：若已收到字节数 ≥ 附件大小、且 5s 没有新字节，
@@ -886,3 +891,4 @@ FTS5 的触发器挂在 `message` 的 INSERT/DELETE/UPDATE 上；删文件夹必
 | 2026-12-18 | 自动存档：`ArchiveController` 记录运行状态与进度帧，新增 `archive:state`；`ensureArchiveFolder` 认领删除账户后遗留的同邮箱归档目录（路径 `/Archive/*` + `archive_account_id IS NULL`） |
 | 2026-12-18 | 首次同步补全历史进度按真实回溯推进：`FirstSyncController.view/emit` 附带 `backfillDone/backfillTotal`（启用文件夹已落库头部汇总 / max(服务端, 本地)），回溯事件触发 `first-sync` 事件刷新；`FirstSyncCard` 与同步状态页在 backfill 阶段按比例映射到 88%–99% |
 | 2026-12-19 | 首次同步 `inbox`/`folders` 阶段不再 `kickBodyBackfill`：正文补齐推迟到进入 `backfill` 由 `startBackfill` 启动，避免与文件夹头部同步抢带宽/主连接锁；`seedBodies` 保留 |
+| 2026-12-19 | 0 字节附件下载不再依赖服务器返回空 part：`AttachmentDownloader.run()` 在 `attachment.size === 0` 时直接 `writeEmptyFile` 原子落空文件并标 `cached`，避免空 part 返回 NIL/省略时 imapflow `download()` 无 content 被当成失败；新增 `attachments-fs.ts` `writeEmptyFile` 及单测 |

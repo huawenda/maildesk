@@ -67,7 +67,10 @@
 | `components/sync/` | 同步状态页子组件：`SyncAccountCard`（账户卡 + 指标）、`SyncFolderTable`、`SyncEventTimeline`、`sync-format.ts`（纯格式化与状态样式） |
 | `components/attachments/` | 附件页子组件：`AttachmentRow`、`AttachmentsHeader`（含列宽把手）、`AttachmentsFooter`、`AttachmentsRemoveDialog` |
 | `components/message-list/` | 邮件列表子组件：`MessageRow`（`CompactMessageRow` / `StandardMessageRow`）、`GroupHeader`、`VirtualRow`、`CompactHeader`、`MessageListBars`（搜索/多选条）、`MessageListStates`（骨架/空态）；`hooks/use-message-list-columns.ts` 管列宽与 gutter，`lib/message-list-cols.ts` 为纯常量与校验 |
-| `components/MessageList.tsx` / `Reader.tsx` / `HtmlBody.tsx` | 列表编排与阅读器渲染（`MessageList` 已从 1611 行拆到约 540 行；`Reader` / `HtmlBody` 仍为热点文件，新逻辑优先抽纯函数 / 子组件） |
+| `components/reader/` | 阅读器子组件：`ReaderHeader`（主题/发件人/操作/收件人）、`ReaderRecipients`、`AttachmentChips`（附件卡片 + 状态）、`PreviewOverlay`（图片预览层）、`SenderDrawer`（该发件人的邮件抽屉）、`PlainBodyBlock` |
+| `components/message-list/` 之外 | `MessageList.tsx`（约 539 行，列表编排） |
+| `components/html-body/` | `prepareHtml.ts`（DOMPurify 清洗 + 远程图片拦截 + 内联样式处理）、`body-effects.ts`（深色正文滤镜、对比度兜底、滚动框放开、引用折叠、失败图片）；`lib/html-body-css.ts` 为纯 CSS/颜色辅助 |
+| `components/Reader.tsx` / `HtmlBody.tsx` | 阅读器与正文 iframe 编排（`Reader` 约 567 行、`HtmlBody` 约 399 行；iframe 测量与键盘/右键桥接仍留在 `HtmlBody`） |
 | `hooks/` | 页面级状态与数据编排（`use-attachments.ts`、`use-attachment-columns.ts`、`use-sync-feed.ts`、`use-mail-actions.ts` 等） |
 | `lib/` | 可单测纯逻辑：视图模型、分组、格式化、附件状态/选择/列宽、快捷键归一化、dev 模拟 |
 | `components/ui/` | CupertinoUI 生成控件（除既有项目调整外不手改） |
@@ -78,11 +81,10 @@
 
 `npm run check:arch` 会列出超过 800 行的非测试源码。当前热点（2026-12-19）：
 
-- `components/Reader.tsx`、`components/HtmlBody.tsx`（先保实测行为，再抽测量/缩放纯函数）
-- `main/sync/engine.ts`（已拆到约 1150 行；只按明确新职责再拆）
-- `App.tsx`、`shared/types.ts`（契约文件可继续增长，但保持单处定义）
+- `main/sync/engine.ts`（约 1151 行；只按明确新职责再拆）
+- `App.tsx`、`shared/types.ts`（契约/组合根可继续增长，但保持单处定义）
 
-已完成拆分：`SyncStatusPage` → `components/sync/`；`AttachmentsPage` → `components/attachments/`；`MessageList` → `components/message-list/`；`db/messages.ts` → `message-rows.ts` / `message-body.ts` / `search.ts`。
+已完成拆分：`SyncStatusPage` → `components/sync/`；`AttachmentsPage` → `components/attachments/`；`MessageList` → `components/message-list/`；`Reader` → `components/reader/`；`HtmlBody` → `components/html-body/` + `lib/html-body-css.ts`；`db/messages.ts` → `message-rows.ts` / `message-body.ts` / `search.ts`。
 
 约定：
 
@@ -104,4 +106,5 @@
 | 日期 | 内容 |
 | --- | --- |
 | 2026-12-19 | 新建当前架构索引；同期完成架构检查脚本（`scripts/check-architecture.mjs`，并入 `check:docs`）、`SyncStatusPage` / `AttachmentsPage` 子组件拆分、`db/messages.ts` 拆出 `message-rows.ts` / `message-body.ts` / `search.ts` |
+| 2026-12-19 | `Reader.tsx` 1228 → 约 567 行、`HtmlBody.tsx` 793 → 约 399 行：拆出 `components/reader/`（`ReaderHeader` / `ReaderRecipients` / `AttachmentChips` / `PreviewOverlay` / `SenderDrawer` / `PlainBodyBlock`）、`components/html-body/`（`prepareHtml` / `body-effects`）与 `lib/reader.ts` / `lib/html-body-css.ts`，补纯逻辑单测 |
 | 2026-12-19 | `MessageList.tsx` 1611 → 约 540 行：拆出 `components/message-list/`（行组件按紧凑/标准分开、组头、虚拟行、紧凑表头、搜索/多选条、骨架/空态）与 `use-message-list-columns` / `lib/message-list-cols.ts`；补列宽校验单测 |

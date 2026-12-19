@@ -16,8 +16,8 @@
 | 文件 | 职责 |
 | --- | --- |
 | `src/renderer/src/App.tsx` | 组装领域 hooks（`useAccounts` / `useFolders` / `useFolderMessages` / `useMessageBody`）、选中/多选、页签与滚动位置记忆，把 `MessageDetail` 交给阅读器 |
-| `src/renderer/src/components/Reader.tsx` | 页头（主题 / 发件人 / 收件人 / 附件）+ 正文二选一 + 右键菜单 + 发件人抽屉 |
-| `src/renderer/src/components/HtmlBody.tsx` | HTML 清洗、CSP、iframe 组装、对比度兜底、失败图片、引用折叠、尺寸测量 |
+| `src/renderer/src/components/Reader.tsx` + `components/reader/` | 页头（`ReaderHeader` / `ReaderRecipients`）、附件卡片（`AttachmentChips`）、正文二选一（`PlainBodyBlock`）、右键菜单、图片预览（`PreviewOverlay`）、发件人抽屉（`SenderDrawer`） |
+| `src/renderer/src/components/HtmlBody.tsx` + `components/html-body/` + `lib/html-body-css.ts` | HTML 清洗与远程图片拦截（`prepareHtml.ts`）、CSP / 基础样式（`lib/html-body-css.ts`）、iframe 组装与尺寸测量（`HtmlBody.tsx`）、对比度兜底 / 深色滤镜 / 失败图片 / 引用折叠（`body-effects.ts`） |
 | `src/renderer/src/components/MessageList.tsx` | 列表虚拟滚动、分组 / 吸顶、紧凑表格、列宽拖拽 |
 | `src/renderer/src/lib/live.ts` | `summaryToMessage` / `detailToMessage`；纯文本按空行分块 |
 | `src/renderer/src/lib/drag-pause.ts` | 拖动列表分隔线期间冻结正文测量 |
@@ -27,7 +27,7 @@
 1. 选中邮件 → `App` 取 `MessageDetail` → `detailToMessage` 转成视图模型：
    `body`（纯文本按空行分块，块内保留原始换行）与 `bodyHtml`（原串）。
 2. `Reader` 二选一：有 `bodyHtml` 走 `HtmlBody`，否则把 `body` 逐块交给 `PlainBodyBlock`。
-3. `HtmlBody.prepare()`：
+3. `prepareHtml()`（`components/html-body/prepareHtml.ts`）：
    1. `DOMPurify.sanitize(..., { WHOLE_DOCUMENT: true })`，`<style>` 必须保留（营销邮件靠它排版）；
    2. 二次删除 `script / iframe / frame / object / embed / link / meta / base` 与 `javascript:` 地址；
    3. 清理样式：删 `@import`、删非 `data:` 的 `@font-face`；
@@ -46,7 +46,7 @@
 - `sandbox="allow-same-origin"`：只为同源测量和右键换算，**没有** `allow-scripts`；CSP 同时兜底：
   `default-src 'none'`、`script-src 'none'`、`object-src 'none'`、`base-uri 'none'`、`form-action 'none'`、
   `style-src 'unsafe-inline'`，图片与字体在放行态才允许 `*`。
-- `FORBID_TAGS` / `FORBID_ATTR` 见 `HtmlBody.tsx`；`srcset`、`ping`、`target` 会被丢掉。
+- `FORBID_TAGS` / `FORBID_ATTR` 见 `components/html-body/prepareHtml.ts`；`srcset`、`ping`、`target` 会被丢掉。
 - 远程图片默认**放行**（`remoteImages: true`）；设置里关闭后，`prepare()` 把外链图片换成透明占位并计数，顶部提示条给出「已拦截 N 张远程图片 / 显示图片」，设置变化对当前这封立即生效。
 - 链接：页内 `#` 交给 iframe；`http(s)`、协议相对、`mailto:`、`tel:` 走 `mail.app.openExternal`；
   其余相对路径 / `file:` 一律阻止。中键点击链接也阻止，避免新开窗口。
@@ -88,4 +88,5 @@
 | 日期 | 变更 |
 | --- | --- |
 | 2026-11-27 | 建立文档，对应 `HtmlBody` 582 行现状：清洗、CSP、宽度两段式测量、跨文档 RO 禁用、引用折叠与失败图片处理。 |
+| 2026-12-19 | 实现拆分：清洗/prepare 移到 `components/html-body/prepareHtml.ts`，DOM 效果移到 `body-effects.ts`，纯 CSS/颜色移到 `lib/html-body-css.ts`；Reader 展示块移到 `components/reader/`，行为不变。 |
 | 2026-11-28 | 修正 §4：远程图片默认是**放行**（`remoteImages: true`），关闭后才走拦截占位，与实现和 PRD 一致。 |

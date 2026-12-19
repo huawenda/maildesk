@@ -899,6 +899,7 @@
 
 | 版本 | 日期 | 变更 |
 | --- | --- | --- |
+| v0.302 | 2026-12-19 | 架构维护（无行为变化）：`Reader.tsx` 1228 → 约 567 行，拆出 `components/reader/`（`ReaderHeader` / `ReaderRecipients` / `AttachmentChips` / `PreviewOverlay` / `SenderDrawer` / `PlainBodyBlock`）与 `lib/reader.ts`；`HtmlBody.tsx` 793 → 约 399 行，拆出 `components/html-body/prepareHtml.ts` / `body-effects.ts` 与 `lib/html-body-css.ts`；补 `reader.test.ts`、`html-body-css.test.ts`。 |
 | v0.301 | 2026-12-19 | 架构维护（无行为变化）：`MessageList.tsx` 1611 → 约 540 行，拆出 `components/message-list/`（`CompactMessageRow` / `StandardMessageRow` / `MessageRow`、`GroupHeader`、`VirtualRow`、`CompactHeader`、`MessageListBars`、`MessageListStates`）与 `use-message-list-columns` / `lib/message-list-cols.ts`，补列宽校验单测。 |
 | v0.300 | 2026-12-19 | 架构维护（无行为变化）：新增 `scripts/check-architecture.mjs`（并入 `check:docs`）校验跨层 import 方向并提示 >800 行热点文件；新增 `docs/architecture.md` 当前架构索引；拆分 `SyncStatusPage`（`components/sync/`）、`AttachmentsPage`（`components/attachments/` + `use-attachment-columns`）与 `db/messages.ts`（`message-body.ts` / `message-rows.ts` / `search.ts`）。 |
 | v0.299 | 2026-12-19 | 同步状态页底栏与附件管理页底栏高度统一收小到 `h-7`（28px，原先分别为 `h-9`）：同步状态页底栏（日志路径 / 打开目录 / 1s 自动刷新 / 事件循环负载）与附件页底栏（总数 / 页码 / 上一页 / 下一页）保持一致。 |

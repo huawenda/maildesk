@@ -1,21 +1,7 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type UIEvent } from "react"
-import { CaretDown, DownloadSimple, FileArchive, FileImage, FileXls, FileText, Files, Envelope, EnvelopeOpen, SidebarSimple, ArrowSquareOut, PushPin, Trash, DotsThree, ArrowsOutLineHorizontal, FolderSimple, Lightning } from "@phosphor-icons/react"
-import { Check, Copy, X } from "@phosphor-icons/react"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
-  DropdownMenuTrigger
-} from "@/components/ui/dropdown-menu"
+import { useEffect, useMemo, useRef, useState, type UIEvent } from "react"
+import { Envelope } from "@phosphor-icons/react"
 import {
   ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
   ContextMenuTrigger
 } from "@/components/ui/context-menu"
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
@@ -23,38 +9,19 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { HtmlBody } from "@/components/HtmlBody"
 import { MessageContextMenu } from "@/components/MessageContextMenu"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { Spinner } from "@/components/ui/spinner"
-import { Tip } from "@/components/ui/tooltip"
-import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
+import { AttachmentChips, type ReaderTransfer } from "@/components/reader/AttachmentChips"
+import { PlainBodyBlock } from "@/components/reader/PlainBodyBlock"
+import { PreviewOverlay } from "@/components/reader/PreviewOverlay"
+import { ReaderHeader } from "@/components/reader/ReaderHeader"
+import { SenderDrawer } from "@/components/reader/SenderDrawer"
 import { ipcErrorMessage, mail } from "@/lib/ipc"
 import { summaryToMessage } from "@/lib/live"
-import { avatarColor, formatFullTime, formatSize, initials } from "@/lib/format"
-import { attachmentDisplayStatus, type AttachmentDisplayStatus } from "@/lib/attachment-status"
+import { isPreviewableAttachment, type SaveState } from "@/lib/reader"
 import type { Attachment, Message } from "@/lib/message"
-import type { AttachmentStateEvent } from "@shared/types"
 import { cn } from "@/lib/utils"
 import { reportError } from "@/lib/report-error"
 
-const attachmentIcons = {
-  image: FileImage,
-  pdf: FileText,
-  doc: FileText,
-  sheet: FileXls,
-  zip: FileArchive,
-  other: FileText
-} as const
-
 const MAX_VISIBLE_ATTACHMENTS = 3
-
-const PREVIEWABLE_EXT = new Set(["png", "jpg", "jpeg", "gif", "webp", "bmp", "avif"])
-
-/** 能内联预览的判断只看 MIME / 扩展名：不能拿列表图标类型（type）当准绳，
- * 否则 application/octet-stream 的压缩包会走到预览接口被服务器拒绝。 */
-function isPreviewable(attachment: Attachment): boolean {
-  if (attachment.mime?.startsWith("image/")) return true
-  const ext = attachment.name.split(".").pop()?.toLowerCase() ?? ""
-  return PREVIEWABLE_EXT.has(ext)
-}
 
 interface ReaderProps {
   message: Message | null
@@ -101,7 +68,6 @@ interface ReaderProps {
   onScrollTopChange?: (id: string, top: number) => void
 }
 
-type SaveState = "saving" | "saved" | "error"
 
 export function Reader({
   message,
@@ -193,17 +159,13 @@ export function Reader({
   const [senderAddress, setSenderAddress] = useState("")
   const [senderBusy, setSenderBusy] = useState(false)
   const [senderMessages, setSenderMessages] = useState<Message[]>([])
-  const senderListRef = useRef<HTMLDivElement>(null)
   // 附件下载进度（attachmentId → 0–100）与实时状态；三个入口（chips / 下载浮层 / 附件管理页）同一口径
   const [downloadProgress, setDownloadProgress] = useState<Record<string, number>>({})
-  const [transfers, setTransfers] = useState<
-    Record<string, { status: AttachmentStateEvent["status"]; source: "manual" | "prefetch"; error?: string }>
-  >({})
+  const [transfers, setTransfers] = useState<Record<string, ReaderTransfer>>({})
   // 图片附件内联预览：点开时才回 IMAP 取，不预先下载
   const [preview, setPreview] = useState<{ attachment: Attachment; name: string; dataUrl: string } | null>(null)
   const [previewBusy, setPreviewBusy] = useState(false)
   const [previewError, setPreviewError] = useState<string | null>(null)
-  const previewRef = useRef<HTMLDivElement>(null)
 
   // 只保留当前邮件附件的下载状态：自动预取会为别的邮件不断推事件，全记下来会让
   // transfers / downloadProgress 只增不减（2026-12-07）
@@ -306,14 +268,6 @@ export function Reader({
     setSenderOpen(false)
   }, [message, senderOpen, senderAddress])
 
-  // 抽屉里点开另一封后，把当前这封滚进可视区
-  useEffect(() => {
-    if (!senderOpen) return
-    senderListRef.current
-      ?.querySelector<HTMLElement>('[data-current="true"]')
-      ?.scrollIntoView({ block: "nearest" })
-  }, [message?.id, senderOpen])
-
   // 浮层只要处于「加载中 / 出错 / 已加载」任一状态就得能关掉：
   // 预览失败时 preview 是 null，只清 preview 会把错误提示永久钉在屏幕上（用户实测卡死）。
   const previewOpen = Boolean(preview || previewBusy || previewError)
@@ -322,20 +276,6 @@ export function Reader({
     setPreviewError(null)
     setPreviewBusy(false)
   }
-
-  useEffect(() => {
-    if (!previewOpen) return
-    // 预览层是 modal：打开时先把焦点收进来，Tab 才不会跑到背后的列表
-    previewRef.current?.focus()
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return
-      if (event.defaultPrevented || event.isComposing) return
-      event.preventDefault()
-      closePreview()
-    }
-    window.addEventListener("keydown", onKey)
-    return () => window.removeEventListener("keydown", onKey)
-  }, [previewOpen])
 
   function patchSaveState(id: string, state: SaveState | null) {
     setSaveStates((prev) => {
@@ -367,7 +307,7 @@ export function Reader({
   /** 左键/右键「打开」：图片走内联预览，其他附件交给系统默认程序 */
   async function openAttachment(attachment: Attachment) {
     if (!message || !attachment.id) return
-    if (isPreviewable(attachment)) {
+    if (isPreviewableAttachment(attachment)) {
       void openPreview(attachment)
       return
     }
@@ -472,187 +412,24 @@ export function Reader({
             horizontal
           >
             <article className="flex min-h-full w-full select-text flex-col px-6 pb-4 pt-5">
-              <h2 className="text-mac-title-1 font-semibold leading-[30px] tracking-[-0.01em]">
-                {message.subject || "（无主题）"}
-              </h2>
-
-              {/* 头像与右侧两行（姓名/图标、邮箱/时间）整体垂直居中，不要顶对齐 */}
-              <div className="mt-4 flex items-center gap-3">
-                <span
-                  className="flex size-8 shrink-0 items-center justify-center rounded-full text-mac-callout font-semibold text-white"
-                  style={{ backgroundColor: avatarColor(message.fromName || message.fromEmail) }}
-                >
-                  {initials(message.fromName || message.fromEmail)}
-                </span>
-                <div className="min-w-0 flex-1">
-                  {/* 第一行：发件人姓名 + 操作图标；第二行：邮箱地址 + 时间 */}
-                  <div className="flex items-center gap-3">
-                    <span className="min-w-0 truncate text-[14px] font-medium">
-                      {message.fromName || message.fromEmail}
-                    </span>
-                    <div className="ml-auto flex shrink-0 items-center gap-0.5">
-                      <Tip label={message.starred ? "取消置顶 (S)" : "置顶 (S)"}>
-                        <button
-                          aria-label={message.starred ? "取消置顶" : "置顶"}
-                          aria-pressed={message.starred}
-                          onClick={() => onToggleStar(message.id)}
-                          className={cn(
-                            "flex size-7 items-center justify-center rounded-mac-control transition-colors hover:bg-mac-fill-secondary",
-                            message.starred ? "text-mac-accent" : "text-mac-label-secondary hover:text-mac-label"
-                          )}
-                        >
-                          <PushPin
-                            className="size-4"
-                            weight={message.starred ? "fill" : "regular"}
-                          />
-                        </button>
-                      </Tip>
-                      <Tip label="标记未读 (U)">
-                        <button
-                          aria-label="标记未读"
-                          onClick={() => onToggleUnread(message.id)}
-                          className="flex size-7 items-center justify-center rounded-mac-control text-mac-label-secondary transition-colors hover:bg-mac-fill-secondary hover:text-mac-label"
-                        >
-                          {message.unread ? <Envelope className="size-4" /> : <EnvelopeOpen className="size-4" />}
-                        </button>
-                      </Tip>
-                      <Tip label={fitWidth ? "恢复原始宽度" : "适配宽度"}>
-                        <button
-                          aria-label={fitWidth ? "恢复原始宽度" : "适配宽度"}
-                          aria-pressed={fitWidth}
-                          onClick={() => onToggleFitWidth?.()}
-                          disabled={!onToggleFitWidth}
-                          className={cn(
-                            "flex size-7 items-center justify-center rounded-mac-control transition-colors hover:bg-mac-fill-secondary disabled:cursor-default",
-                            fitWidth ? "text-mac-accent" : "text-mac-label-secondary hover:text-mac-label"
-                          )}
-                        >
-                          <ArrowsOutLineHorizontal className="size-4" />
-                        </button>
-                      </Tip>
-                      <DropdownMenu>
-                        <Tip label="更多操作">
-                          <DropdownMenuTrigger asChild>
-                            <button
-                              aria-label="更多操作"
-                              className="flex size-7 items-center justify-center rounded-mac-control text-mac-label-secondary transition-colors hover:bg-mac-fill-secondary hover:text-mac-label data-[popup-open]:bg-mac-fill-secondary data-[popup-open]:text-mac-label"
-                            >
-                              <DotsThree className="size-4" weight="bold" />
-                            </button>
-                          </DropdownMenuTrigger>
-                        </Tip>
-                        <DropdownMenuContent align="end" className="w-52">
-                          <DropdownMenuItem
-                            disabled={message.attachments.length === 0 || saveAllState === "saving"}
-                            onSelect={saveAllAttachments}
-                          >
-                            {saveAllState === "saving" ? (
-                              <>
-                                <Spinner className="size-3.5" />
-                                正在保存附件…
-                              </>
-                            ) : saveAllState === "saved" ? (
-                              <>
-                                <Check className="size-3.5 text-success" />
-                                附件已保存
-                              </>
-                            ) : (
-                              <>
-                                <DownloadSimple className="size-3.5" />
-                                保存全部附件
-                              </>
-                            )}
-                          </DropdownMenuItem>
-                          {onRequestTransfer ? (
-                            <>
-                              <DropdownMenuItem onSelect={() => onRequestTransfer("move", [message.id])}>
-                                <FolderSimple className="size-3.5" />
-                                移动到文件夹…
-                              </DropdownMenuItem>
-                              <DropdownMenuItem onSelect={() => onRequestTransfer("copy", [message.id])}>
-                                <Copy className="size-3.5" />
-                                复制到文件夹…
-                              </DropdownMenuItem>
-                            </>
-                          ) : null}
-                          <DropdownMenuSub>
-                            <DropdownMenuSubTrigger>
-                              <Lightning className="size-3.5" />
-                              快速移动
-                            </DropdownMenuSubTrigger>
-                            <DropdownMenuSubContent className="max-h-[60vh] w-56 overflow-y-auto">
-                              {moveTargets.length === 0 ? (
-                                <DropdownMenuItem disabled>没有其他文件夹</DropdownMenuItem>
-                              ) : null}
-                              {moveTargets.some((folder) => !folder.local) ? (
-                                <DropdownMenuLabel
-                                  className="truncate px-2 py-1 text-mac-subheadline font-medium text-muted-foreground"
-                                  title={ownEmail}
-                                >
-                                  {ownEmail || "当前账户"}
-                                </DropdownMenuLabel>
-                              ) : null}
-                              {moveTargets
-                                .filter((folder) => !folder.local)
-                                .map((folder) => (
-                                  <Fragment key={folder.id}>
-                                    {folder.dividerBefore ? <DropdownMenuSeparator /> : null}
-                                    <DropdownMenuItem onSelect={() => onMove(message.id, folder.id)}>
-                                      {folder.label}
-                                    </DropdownMenuItem>
-                                  </Fragment>
-                                ))}
-                              {moveTargets.some((folder) => folder.local) ? (
-                                <>
-                                  <DropdownMenuSeparator />
-                                  <DropdownMenuLabel className="flex items-center justify-between px-2 py-1 text-mac-subheadline font-medium text-muted-foreground">
-                                    <span>MailDesk</span>
-                                    <span className="text-mac-subheadline font-normal">会删服务器副本</span>
-                                  </DropdownMenuLabel>
-                                  {moveTargets
-                                    .filter((folder) => folder.local)
-                                    .map((folder) => (
-                                      <DropdownMenuItem key={folder.id} onSelect={() => onMove(message.id, folder.id)}>
-                                        {folder.label}
-                                      </DropdownMenuItem>
-                                    ))}
-                                </>
-                              ) : null}
-                            </DropdownMenuSubContent>
-                          </DropdownMenuSub>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem onSelect={() => onDelete(message.id)} className="text-destructive">
-                            <Trash className="size-3.5" />
-                            {permanentDelete ? "永久删除" : "移到已删除"}
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                      <Tip label="查看该发件人的全部邮件">
-                        <button
-                          aria-label="查看该发件人的全部邮件"
-                          onClick={() => void openSenderDrawer()}
-                          className={cn(
-                            "flex size-7 items-center justify-center rounded-md transition-colors hover:bg-row-hover",
-                            senderOpen ? "text-primary" : "text-muted-foreground hover:text-foreground"
-                          )}
-                        >
-                          <SidebarSimple className="size-4" />
-                        </button>
-                      </Tip>
-                    </div>
-                  </div>
-                  <div className="mt-0.5 flex items-center gap-3">
-                    <span className="min-w-0 truncate text-mac-callout text-muted-foreground">
-                      {message.fromEmail}
-                    </span>
-                    <span className="ml-auto shrink-0 text-mac-callout tabular-nums text-muted-foreground">
-                      {formatFullTime(message.date)}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <Recipients message={message} ownName={ownName} ownEmail={ownEmail} />
+              <ReaderHeader
+                message={message}
+                ownName={ownName}
+                ownEmail={ownEmail}
+                fitWidth={fitWidth}
+                saveAllState={saveAllState}
+                senderOpen={senderOpen}
+                moveTargets={moveTargets}
+                permanentDelete={permanentDelete}
+                onToggleStar={() => onToggleStar(message.id)}
+                onToggleUnread={() => onToggleUnread(message.id)}
+                onToggleFitWidth={onToggleFitWidth}
+                onSaveAllAttachments={() => void saveAllAttachments()}
+                onRequestTransfer={onRequestTransfer}
+                onMove={onMove}
+                onDelete={() => onDelete(message.id)}
+                onOpenSenderDrawer={() => void openSenderDrawer()}
+              />
 
               {message.labels.length > 0 || message.attachments.length > 0 ? (
                 <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -661,47 +438,17 @@ export function Reader({
                       {label}
                     </span>
                   ))}
-                  {attachments.map((attachment) => {
-                    const id = attachment.id
-                    const transfer = id ? transfers[id] : undefined
-                    const removed = transfer?.status === "removed"
-                    const active =
-                      transfer?.status === "downloading" || transfer?.status === "prefetching"
-                    const saved =
-                      (id ? saveStates[id] === "saved" : false) ||
-                      (!removed && Boolean(attachment.localPath))
-                    const status = attachmentDisplayStatus({
-                      transferStatus: transfer?.status,
-                      saving: Boolean(id && saveStates[id] === "saving"),
-                      saved,
-                      cached: attachment.cachedAt !== null && !removed
-                    })
-                    const progress =
-                      active || status === "saving"
-                        ? id
-                          ? downloadProgress[id]
-                          : undefined
-                        : undefined
-                    return (
-                      <AttachmentChip
-                        key={attachment.id ?? attachment.name}
-                        attachment={attachment}
-                        status={status}
-                        progress={progress}
-                        onOpen={() => void openAttachment(attachment)}
-                        onSave={() => void saveAttachment(attachment)}
-                        onSaveAll={() => void saveAllAttachments()}
-                      />
-                    )
-                  })}
-                  {hiddenCount > 0 ? (
-                    <button
-                      onClick={() => setShowAllAttachments(true)}
-                      className="flex h-9 items-center rounded-lg border border-dashed border-border px-3 text-mac-subheadline text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
-                    >
-                      +{hiddenCount} 个附件
-                    </button>
-                  ) : null}
+                  <AttachmentChips
+                    attachments={attachments}
+                    hiddenCount={hiddenCount}
+                    transfers={transfers}
+                    saveStates={saveStates}
+                    downloadProgress={downloadProgress}
+                    onShowAll={() => setShowAllAttachments(true)}
+                    onOpen={(attachment) => void openAttachment(attachment)}
+                    onSave={(attachment) => void saveAttachment(attachment)}
+                    onSaveAll={() => void saveAllAttachments()}
+                  />
                 </div>
               ) : null}
 
@@ -790,438 +537,30 @@ export function Reader({
         />
       </ContextMenu>
 
-      <Sheet open={senderOpen} onOpenChange={(open) => { if (!open) setSenderOpen(false) }}>
-        <SheetContent side="right" className="top-[41px]!">
-          <SheetTitle className="sr-only">该发件人的全部邮件</SheetTitle>
-          <div className="flex h-14 shrink-0 items-center gap-3 border-b border-mac-grid px-4">
-            <span
-              className="flex size-7 shrink-0 items-center justify-center rounded-full text-mac-subheadline font-semibold text-white"
-              style={{ backgroundColor: avatarColor(message.fromName || message.fromEmail) }}
-            >
-              {initials(message.fromName || message.fromEmail)}
-            </span>
-            <div className="min-w-0">
-              <div className="truncate text-mac-callout font-medium">
-                {message.fromName || message.fromEmail}
-              </div>
-              <div className="truncate text-mac-subheadline text-mac-label-secondary">{message.fromEmail}</div>
-            </div>
-            <span className="ml-auto shrink-0 text-mac-subheadline tabular-nums text-mac-label-secondary">
-              {senderBusy ? "…" : `${senderMessages.length} 封`}
-            </span>
-          </div>
-          <ScrollArea
-            className="min-h-0 flex-1"
-            viewportRef={senderListRef}
-            viewportClassName="flex flex-col gap-1 p-1.5"
-          >
-            {senderBusy ? (
-              <div className="flex items-center justify-center gap-2 py-8 text-mac-callout text-muted-foreground">
-                <Spinner className="size-3.5" /> 正在查找…
-              </div>
-            ) : senderMessages.length === 0 ? (
-              <Empty className="gap-2 p-0 px-3 py-8 text-mac-callout text-muted-foreground">
-                <EmptyHeader>
-                  <EmptyTitle className="text-mac-callout font-normal text-muted-foreground">
-                    没有找到其他邮件
-                  </EmptyTitle>
-                </EmptyHeader>
-              </Empty>
-            ) : (
-              senderMessages.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  data-current={item.id === message.id ? "true" : undefined}
-                  onClick={() => onNavigate(item)}
-                  className={cn(
-                    "flex w-full flex-col gap-1 rounded-mac-item px-3 py-2 text-left transition-colors",
-                    // 当前邮件与列表选中行同一口径：实色 mac-selection + 白字
-                    item.id === message.id
-                      ? "bg-mac-selection [&_*]:text-white! [&_[data-dot]]:bg-white!"
-                      : "hover:bg-row-hover"
-                  )}
-                >
-                  <div className="flex items-center gap-2">
-                    {item.unread ? <span data-dot className="size-1.5 shrink-0 rounded-full bg-primary" /> : null}
-                    <span
-                      className={cn(
-                        "truncate text-mac-callout",
-                        item.unread ? "font-semibold text-foreground" : "font-medium text-ink-read"
-                      )}
-                    >
-                      {item.subject || "（无主题）"}
-                    </span>
-                  </div>
-                  {/* 抽屉里不再显示正文摘要，改为完整时间（yyyy年M月d日 周X HH:mm）；已读整行压暗一档，与列表一致 */}
-                  <div
-                    className={cn(
-                      "text-mac-subheadline tabular-nums",
-                      item.unread ? "text-muted-foreground" : "text-ink-faint"
-                    )}
-                  >
-                    {formatFullTime(item.date)}
-                  </div>
-                </button>
-              ))
-            )}
-          </ScrollArea>
-        </SheetContent>
-      </Sheet>
+      <SenderDrawer
+        open={senderOpen}
+        fromName={message.fromName}
+        fromEmail={message.fromEmail}
+        busy={senderBusy}
+        messages={senderMessages}
+        currentMessageId={message.id}
+        onOpenChange={(open) => {
+          if (!open) setSenderOpen(false)
+        }}
+        onNavigate={onNavigate}
+      />
 
       {previewOpen ? (
-        <div
-          ref={previewRef}
-          data-slot="attachment-preview"
-          role="dialog"
-          aria-modal="true"
-          aria-label="图片附件预览"
-          tabIndex={-1}
-          className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-black/85 p-8 outline-none backdrop-blur-sm"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) closePreview()
+        <PreviewOverlay
+          preview={preview}
+          busy={previewBusy}
+          error={previewError}
+          onSave={() => {
+            if (preview) void saveAttachment(preview.attachment)
           }}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") {
-              // 顶层消费：不要让全局 Esc 再去清搜索/多选
-              event.preventDefault()
-              event.stopPropagation()
-              closePreview()
-              return
-            }
-            if (event.key !== "Tab") return
-            // 预览层只有「保存 / 关闭」两个按钮；Tab 在层内循环，不跑到背后的列表
-            const items = Array.from(
-              event.currentTarget.querySelectorAll<HTMLElement>("button:not([disabled])")
-            )
-            if (items.length === 0) {
-              event.preventDefault()
-              return
-            }
-            const first = items[0]
-            const last = items[items.length - 1]
-            const active = document.activeElement
-            if (event.shiftKey && (active === first || active === event.currentTarget)) {
-              event.preventDefault()
-              last.focus()
-            } else if (!event.shiftKey && active === last) {
-              event.preventDefault()
-              first.focus()
-            }
-          }}
-        >
-          <div className="max-w-[70vw] truncate text-mac-callout text-white/70">{preview?.name ?? "图片预览"}</div>
-          {previewBusy ? <Spinner className="size-6 text-white/70" /> : null}
-          {previewError ? <div className="text-mac-callout text-destructive">{previewError}</div> : null}
-          {preview ? (
-            <img
-              src={preview.dataUrl}
-              alt={preview.name}
-              className="max-h-[78vh] max-w-[84vw] rounded-lg shadow-2xl ring-1 ring-white/10"
-            />
-          ) : null}
-          <div className="flex items-center gap-2">
-            <button
-              disabled={!preview}
-              onClick={() => preview && void saveAttachment(preview.attachment)}
-              className="flex h-7 items-center gap-1.5 rounded-md bg-white/10 px-3 text-mac-callout text-white transition-colors hover:bg-white/20 disabled:opacity-50"
-            >
-              <DownloadSimple className="size-3.5" />
-              保存
-            </button>
-            <button
-              onClick={closePreview}
-              className="flex h-7 items-center gap-1.5 rounded-md bg-white/10 px-3 text-mac-callout text-white transition-colors hover:bg-white/20"
-            >
-              <X className="size-3.5" />
-              关闭
-            </button>
-          </div>
-        </div>
+          onClose={closePreview}
+        />
       ) : null}
     </section>
   )
-}
-
-function AttachmentChip({
-  attachment,
-  status,
-  progress,
-  onOpen,
-  onSave,
-  onSaveAll
-}: {
-  attachment: Attachment
-  status: AttachmentDisplayStatus
-  /** 下载/保存百分比（0–100），只在进行中时显示 */
-  progress?: number
-  onOpen: () => void
-  onSave: () => void
-  onSaveAll: () => void
-}) {
-  const Icon = attachmentIcons[attachment.type] ?? FileText
-  const savable = Boolean(attachment.id)
-  const active = status === "prefetching" || status === "downloading" || status === "saving"
-  const done = status === "saved" || status === "cached"
-  const failed = status === "error"
-  const hint = !savable
-    ? "演示数据不可打开"
-    : status === "prefetching"
-      ? "正在自动下载"
-      : status === "downloading" || status === "saving"
-        ? "正在下载"
-        : status === "cached"
-          ? "已下载，双击打开"
-          : status === "saved"
-            ? "已保存，双击打开"
-            : "双击打开"
-  // 第二行文案与颜色：下载/保存/已缓存/失败各自给一句状态，剩余空间与大小同款
-  const meta =
-    status === "prefetching"
-      ? progress !== undefined
-        ? `自动下载中 ${progress}%`
-        : "自动下载中…"
-      : status === "downloading"
-        ? progress !== undefined
-          ? `下载中 ${progress}%`
-          : "下载中…"
-        : status === "saving"
-          ? progress !== undefined
-            ? `正在保存 ${progress}%`
-            : "正在保存…"
-          : status === "cached"
-            ? "已下载"
-            : status === "saved"
-              ? "已保存"
-              : failed
-                ? "下载失败"
-                : formatSize(attachment.size)
-  return (
-    <ContextMenu>
-      <ContextMenuTrigger asChild>
-        <button
-          title={`${attachment.name} · ${formatSize(attachment.size)} · ${hint}`}
-          onDoubleClick={savable ? onOpen : undefined}
-          onKeyDown={(event) => {
-            // 卡片视觉上是「双击打开」，但键盘必须能用 Enter / Space（2026-12-03）
-            if (!savable) return
-            if (event.key === "Enter" || event.key === " ") {
-              event.preventDefault()
-              onOpen()
-            }
-          }}
-          disabled={!savable || status === "saving" || status === "downloading"}
-          className={cn(
-            // 附件是「文件卡片」而不是灰胶囊：白底 + 1px 结构线 + 主色淡底图标块，
-            // 两行文字（文件名 / 大小·状态），和邮件正文的白画布拉开层次但不抢眼。
-            "group relative flex h-9 items-center gap-2 overflow-hidden rounded-mac-control border bg-mac-content py-1 pl-1.5 pr-2.5 text-left transition-colors",
-            failed ? "border-mac-red/40" : "border-mac-border",
-            savable && "hover:border-mac-accent/40 hover:bg-mac-fill-quaternary",
-            !savable && "cursor-default"
-          )}
-        >
-          <span
-            className={cn(
-              "flex size-6 shrink-0 items-center justify-center rounded-[5px] transition-colors",
-              failed
-                ? "bg-mac-red/10 text-mac-red"
-                : done
-                  ? "bg-mac-green/10 text-mac-green"
-                  : "bg-mac-accent/10 text-mac-accent",
-              savable && !active && "group-hover:bg-mac-accent/15"
-            )}
-          >
-            {active ? (
-              progress !== undefined ? (
-                <span className="text-mac-caption leading-none tabular-nums">{progress}%</span>
-              ) : (
-                <Spinner className="size-3.5" />
-              )
-            ) : done ? (
-              <Check className="size-3.5" />
-            ) : (
-              <Icon className="size-3.5" />
-            )}
-          </span>
-          <span className="flex min-w-0 flex-col">
-            <span className="max-w-[220px] truncate text-mac-callout leading-[14px] text-mac-label">
-              {attachment.name}
-            </span>
-            <span
-              className={cn(
-                "text-mac-subheadline leading-[13px] tabular-nums",
-                failed
-                  ? "text-mac-red"
-                  : done
-                    ? "text-mac-green"
-                    : active
-                      ? "text-mac-accent"
-                      : "text-mac-label-secondary"
-              )}
-            >
-              {meta}
-            </span>
-          </span>
-          {active && progress !== undefined ? (
-            <span aria-hidden className="absolute inset-x-0 bottom-0 h-[2px] bg-mac-accent/15">
-              <span
-                className="block h-full bg-mac-accent transition-[width] duration-150 ease-out"
-                style={{ width: `${progress}%` }}
-              />
-            </span>
-          ) : null}
-        </button>
-      </ContextMenuTrigger>
-      <ContextMenuContent>
-        <ContextMenuItem disabled={!savable} onSelect={onOpen}>
-          <ArrowSquareOut className="size-4" />
-          {status === "cached" || status === "saved" ? "打开" : "下载并打开"}
-        </ContextMenuItem>
-        <ContextMenuItem disabled={!savable} onSelect={onSave}>
-          <DownloadSimple className="size-4" />
-          保存…
-        </ContextMenuItem>
-        <ContextMenuItem disabled={!savable} onSelect={onSaveAll}>
-          <Files className="size-4" />
-          保存全部…
-        </ContextMenuItem>
-      </ContextMenuContent>
-    </ContextMenu>
-  )
-}
-
-/** 收件人展示用的联系条目：库里的 to/cc 是「姓名 <地址>」字符串。 */
-interface Contact {
-  name: string
-  address: string
-  full: string
-}
-
-function parseContact(value: string): Contact {
-  const match = value.match(/^\s*(.*?)\s*<([^>]+)>\s*$/)
-  if (match) {
-    return {
-      name: match[1].replace(/^["']|["']$/g, "").trim(),
-      address: match[2].trim(),
-      full: value.trim()
-    }
-  }
-  return { name: "", address: value.trim(), full: value.trim() }
-}
-
-const contactLabel = (contact: Contact): string => contact.name || contact.address
-
-/** 折叠态摘要：人少时全列，人多时只给前两位 + 总数，避免几十个地址把头部撑爆。 */
-function summarizeContacts(contacts: Contact[], verb: string): string {
-  if (contacts.length === 0) return `${verb}：无`
-  if (contacts.length <= 3) return `${verb} ${contacts.map(contactLabel).join("、")}`
-  return `${verb} ${contacts.slice(0, 2).map(contactLabel).join("、")} 等 ${contacts.length} 人`
-}
-
-function ContactSection({ label, contacts }: { label: string; contacts: Contact[] }) {
-  const listRef = useRef<HTMLDivElement>(null)
-  return (
-    <section className="mt-2.5 first:mt-0">
-      <div className="mb-1 flex items-baseline gap-1.5">
-        <span className="text-mac-subheadline font-medium text-muted-foreground">{label}</span>
-        <span className="text-mac-subheadline tabular-nums text-muted-foreground/70">{contacts.length}</span>
-      </div>
-      <ScrollArea className="max-h-[260px]" viewportRef={listRef}>
-        {/* 每行只放一位收件人：姓名与地址同一行，长文本各自省略（title 里给完整值） */}
-        <div className="flex flex-col gap-0.5 pb-0.5">
-          {contacts.map((contact, index) => (
-            <div
-              key={`${contact.full}-${index}`}
-              title={contact.full}
-              className="flex min-w-0 items-baseline gap-2 py-0.5"
-            >
-              {contact.name ? (
-                <>
-                  {/* 姓名保持完整、不省略；地址带尖括号，只有超长地址会在括号内省略 */}
-                  <span className="shrink-0 whitespace-nowrap text-mac-subheadline leading-[1.4] text-foreground/90">
-                    {contact.name}
-                  </span>
-                  <span className="flex min-w-0 flex-1 items-baseline text-mac-subheadline leading-[1.4] text-muted-foreground">
-                    <span className="shrink-0">&lt;</span>
-                    <span className="truncate">{contact.address}</span>
-                    <span className="shrink-0">&gt;</span>
-                  </span>
-                </>
-              ) : (
-                <span className="flex min-w-0 items-baseline text-mac-subheadline leading-[1.4] text-foreground/90">
-                  <span className="shrink-0">&lt;</span>
-                  <span className="truncate">{contact.address}</span>
-                  <span className="shrink-0">&gt;</span>
-                </span>
-              )}
-            </div>
-          ))}
-        </div>
-      </ScrollArea>
-    </section>
-  )
-}
-
-function Recipients({ message, ownName, ownEmail }: { message: Message; ownName?: string; ownEmail?: string }) {
-  const [open, setOpen] = useState(false)
-  // 邮件头里收件人常常只有地址或只把地址本地部分当姓名写（QQ/腾讯云通知都是这样），
-  // 自己是收件人时用账户显示名补上；只补「自己」这一条，别人的姓名保持原样，不猜。
-  const isPlaceholderName = (contact: Contact): boolean => {
-    const name = contact.name.trim().toLowerCase()
-    if (!name) return true
-    const address = contact.address.trim().toLowerCase()
-    return name === address || name === address.split("@")[0]
-  }
-  const fillSelf = (contact: Contact): Contact => {
-    if (!ownName || !ownEmail) return contact
-    if (contact.address.trim().toLowerCase() !== ownEmail.trim().toLowerCase()) return contact
-    if (!isPlaceholderName(contact)) return contact
-    return { ...contact, name: ownName, full: `${ownName} <${contact.address}>` }
-  }
-  const to = message.to.map(parseContact).map(fillSelf)
-  const cc = message.cc.map(parseContact).map(fillSelf)
-  const summary = summarizeContacts(to, "发给") + (cc.length > 0 ? ` · 抄送 ${cc.length} 人` : "")
-
-  return (
-    <div className="mt-2 text-mac-callout text-muted-foreground">
-      <button
-        onClick={() => setOpen((value) => !value)}
-        className="flex max-w-full items-center gap-1 rounded transition-colors hover:text-foreground"
-        aria-expanded={open}
-      >
-        <span className="truncate">{summary}</span>
-        <CaretDown className={cn("size-3 shrink-0 transition-transform", open && "rotate-180")} />
-      </button>
-      {open ? (
-        <div className="mt-1.5 rounded-lg bg-muted/50 px-2.5 py-2">
-          <div className="flex items-baseline gap-1.5">
-            <span className="shrink-0 text-mac-subheadline font-medium text-muted-foreground">发件人</span>
-            <span className="min-w-0 truncate text-mac-subheadline text-foreground/90">
-              {message.fromName || message.fromEmail}
-            </span>
-            <span className="min-w-0 truncate text-mac-subheadline text-muted-foreground">
-              &lt;{message.fromEmail}&gt;
-            </span>
-          </div>
-          <ContactSection label="收件人" contacts={to} />
-          {cc.length > 0 ? <ContactSection label="抄送" contacts={cc} /> : null}
-        </div>
-      ) : null}
-    </div>
-  )
-}
-
-/** 纯文本块：整块都以 `>` 开头时按引用渲染（左侧竖线 + 次要文字），其余保留原始换行与缩进。 */
-function PlainBodyBlock({ text }: { text: string }) {
-  const lines = text.split("\n")
-  const isQuote = lines.length > 0 && lines.every((line) => line.trimStart().startsWith(">"))
-  if (isQuote) {
-    const quote = lines.map((line) => line.replace(/^\s*>\s?/, "")).join("\n")
-    return (
-      <blockquote className="border-l-2 border-border pl-3 text-muted-foreground">
-        <span className="whitespace-pre-wrap break-words">{quote}</span>
-      </blockquote>
-    )
-  }
-  return <p className="whitespace-pre-wrap break-words">{text}</p>
 }

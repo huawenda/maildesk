@@ -60,7 +60,7 @@ export function useSyncChrome(input: SyncChromeInput) {
     [hasAccounts, syncState, syncError, syncStartedAt, syncProgress, bodyProgress, backfill, lastSyncAt, folderLabelOfPath]
   )
 
-  const devPreview = useDevFirstSyncOverride()
+  const devPreview = import.meta.env.DEV ? useDevFirstSyncOverride() : null
   const cardProgress: FirstSyncProgress | null =
     firstSyncProgress ??
     (devPreview

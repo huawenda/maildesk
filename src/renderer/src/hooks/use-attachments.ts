@@ -7,6 +7,7 @@ import type {
   DownloadTask
 } from "@shared/types"
 import { mail } from "@/lib/ipc"
+import { listDevAttachments, useDevAttachmentsOverride } from "@/lib/dev-attachments"
 import { reportError } from "@/lib/report-error"
 
 /** 每页固定行数：附件管理页按页取数（offset = page * PAGE_SIZE），不再滚动追加。 */
@@ -56,6 +57,11 @@ export function useAttachments({
   const [progress, setProgress] = useState<Record<string, AttachmentProgressView>>({})
 
   const requestRef = useRef(0)
+  const devOverride = import.meta.env.DEV ? useDevAttachmentsOverride() : null
+  const devOverrideRef = useRef(devOverride)
+  devOverrideRef.current = devOverride
+  const devSignature = devOverride ? String(devOverride.total) : ""
+  const lastDevSignatureRef = useRef(devSignature)
   const [debouncedQuery, setDebouncedQuery] = useState("")
 
   useEffect(() => {
@@ -83,7 +89,9 @@ export function useAttachments({
       const seq = ++requestRef.current
       setLoading(true)
       try {
-        const result = await mail.attachments.list(buildQuery(pageIndex))
+        const query = buildQuery(pageIndex)
+        const dev = import.meta.env.DEV ? devOverrideRef.current : null
+        const result = dev ? listDevAttachments(dev, query) : await mail.attachments.list(query)
         if (seq !== requestRef.current) return
         const maxPage = Math.max(0, Math.ceil(result.total / ATTACHMENTS_PAGE_SIZE) - 1)
         // 当前页因删除/筛选变化已越界：回落到最后一页重取
@@ -120,6 +128,15 @@ export function useAttachments({
     // loadPage 随筛选条件变化；签名相同（如仅 total 变化）不会重复触发
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filterSignature])
+
+  // 开启 / 关闭模拟或改总数：回到第一页重新取
+  useEffect(() => {
+    if (lastDevSignatureRef.current === devSignature) return
+    lastDevSignatureRef.current = devSignature
+    setPage(0)
+    pageRef.current = 0
+    void loadRef.current(0)
+  }, [devSignature])
 
   const refresh = useCallback(() => {
     void loadPage(pageRef.current)

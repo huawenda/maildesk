@@ -46,6 +46,7 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger
 } from "@/components/ui/context-menu"
+import { DevAttachmentsPanel } from "@/components/DevAttachmentsPanel"
 import { useAttachments, type AttachmentProgressView, type AttachmentSort } from "@/hooks/use-attachments"
 import { attachmentDisplayStatus, type AttachmentTransferStatus } from "@/lib/attachment-status"
 import {
@@ -754,6 +755,8 @@ export function AttachmentsPage({
           </>
         )}
       </div>
+
+      {import.meta.env.DEV ? <DevAttachmentsPanel /> : null}
 
       <div
         ref={headerRef}

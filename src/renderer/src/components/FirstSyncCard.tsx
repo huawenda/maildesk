@@ -32,7 +32,7 @@ export function FirstSyncCard({
   onRetry: () => void
   onEditAccount: () => void
 }) {
-  const preview = useDevFirstSyncOverride()
+  const preview = import.meta.env.DEV ? useDevFirstSyncOverride() : null
   const view: FirstSyncView = preview ?? progress
   const activeBodies = preview ? preview.bodies : bodies ?? null
   const paused = Boolean(view.paused)

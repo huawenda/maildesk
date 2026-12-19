@@ -341,8 +341,8 @@ export function registerIpc(): void {
   handle("syncResumeFirst", (accountId) => {
     resumeFirstSync(accountId)
   })
-  // dev-only：首次同步重置工具；生产包不注册该通道
-  if (!app.isPackaged) {
+  // dev-only：首次同步重置工具；构建期门控，生产构建整段不进入产物且不注册该通道
+  if (import.meta.env.DEV) {
     handle("devResetFirstSync", (accountId) => devResetFirstSync(accountId))
   }
 

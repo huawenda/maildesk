@@ -121,7 +121,7 @@ MAILDESK_TEST_PASSWORD=testpass MAILDESK_SYNC_EMAIL=testuser@imapkit.local \
 ### 4.1.1 首次同步进度快速验证（dev，见 `docs/first-sync-progress.md`）
 
 - **开发模式「模拟首次同步进度」**：同步状态页顶部「DEV · 首次同步工具」→「开启模拟预览」，可切换阶段（连接/发现/收件箱/其他文件夹/补全历史/完成/失败）、暂停/错误态，并直接改文件夹计数、回溯计数、文件夹头部 `fetched/total`、正文 `done/total` 与缺正文数；只覆盖渲染层展示，不请求主进程、不动数据库，5 秒内可看全部布局（列表顶部卡片同源）。「关闭模拟」恢复真实数据。
-- **开发模式「重置首次同步」**：同一面板 →「重置首次同步…」→ 二次确认。保留账户、凭据、文件夹勾选与归档规则；清空该账户本机邮件、附件缓存、`first_sync`、文件夹同步游标/对账快照、`sync_pass`、`pending_flag`/`pending_move`、待预取队列并重启引擎，重新走真实首次同步流程（不需要删除并重新添加账户）。通道 `dev:reset-first-sync` 只在 `!app.isPackaged` 时注册 handler，生产入口由 `import.meta.env.DEV` 门控。
+- **开发模式「重置首次同步」**：同一面板 →「重置首次同步…」→ 二次确认。保留账户、凭据、文件夹勾选与归档规则；清空该账户本机邮件、附件缓存、`first_sync`、文件夹同步游标/对账快照、`sync_pass`、`pending_flag`/`pending_move`、待预取队列并重启引擎，重新走真实首次同步流程（不需要删除并重新添加账户）。主进程 handler 注册、preload 方法与渲染层入口均由 `import.meta.env.DEV` 构建期门控，生产构建整段摇掉（不注册 `dev:reset-first-sync`、不暴露 `devResetFirstSync`、不包含重置与模拟代码）。
 - **imapkit 大邮箱场景**：
 
 ```bash
@@ -132,6 +132,12 @@ node scripts/imapkit-ctl.mjs seed Sent 100
 ```
 
 - 单测：`src/main/db/dev-reset.test.ts` 覆盖保留账户/文件夹勾选/归档规则与清空邮件/游标/队列/重置 `first_sync`。
+
+### 4.1.2 附件管理页分页快速验证（dev）
+
+- 附件管理页工具条下方「DEV · 附件分页模拟」→「开启模拟」：默认模拟 237 条附件（预设 200 / 237 / 300，可输入 1–5000），只替换渲染层分页查询，不请求主进程、不改数据库；表格、底栏计数、上一页 / 下一页、翻页回顶与选择清空全部走真实逻辑。「关闭模拟」恢复真实附件。
+- 模拟数据全部为未下载、不属于真实文件夹；下载 / 打开 / 删除等行操作仍发真实 IPC，对模拟行返回不存在。筛选 / 搜索 / 排序在模拟数据集上本地生效。
+- 单测：`src/renderer/src/lib/dev-attachments.test.ts` 覆盖总数钳制、237 条切片与跨页稳定、筛选/搜索语义、三种排序与方向。
 
 ### 4.2 真实 Provider 实测记录
 

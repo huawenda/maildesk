@@ -362,7 +362,7 @@ function Stat({
 }
 
 function AccountCard({ account }: { account: AccountSyncSnapshot }) {
-  const preview = useDevFirstSyncOverride()
+  const preview = import.meta.env.DEV ? useDevFirstSyncOverride() : null
   const progress = preview ? preview.folderProgress : account.progress
   const bodies = preview ? preview.bodies : account.bodies
   const missingBody = preview ? preview.missingBody : account.totals.missingBody

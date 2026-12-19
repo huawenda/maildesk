@@ -899,6 +899,7 @@
 
 | 版本 | 日期 | 变更 |
 | --- | --- | --- |
+| v0.301 | 2026-12-19 | 架构维护（无行为变化）：`MessageList.tsx` 1611 → 约 540 行，拆出 `components/message-list/`（`CompactMessageRow` / `StandardMessageRow` / `MessageRow`、`GroupHeader`、`VirtualRow`、`CompactHeader`、`MessageListBars`、`MessageListStates`）与 `use-message-list-columns` / `lib/message-list-cols.ts`，补列宽校验单测。 |
 | v0.300 | 2026-12-19 | 架构维护（无行为变化）：新增 `scripts/check-architecture.mjs`（并入 `check:docs`）校验跨层 import 方向并提示 >800 行热点文件；新增 `docs/architecture.md` 当前架构索引；拆分 `SyncStatusPage`（`components/sync/`）、`AttachmentsPage`（`components/attachments/` + `use-attachment-columns`）与 `db/messages.ts`（`message-body.ts` / `message-rows.ts` / `search.ts`）。 |
 | v0.299 | 2026-12-19 | 同步状态页底栏与附件管理页底栏高度统一收小到 `h-7`（28px，原先分别为 `h-9`）：同步状态页底栏（日志路径 / 打开目录 / 1s 自动刷新 / 事件循环负载）与附件页底栏（总数 / 页码 / 上一页 / 下一页）保持一致。 |
 | v0.298 | 2026-12-19 | 0 字节附件下载修复：`attachment.size === 0` 时不向服务器取空 part，直接原子落 0 字节缓存文件并标 `cached`（此前 `cachedFile` 已允许空文件，但下载仍因服务器对空 part 返回 NIL/省略、imapflow `download()` 无 content 而立即标「失败」）；新增 `attachments-fs.ts` `writeEmptyFile` 单测，补充 `docs/sync.md` §7.1 与附件审计记录。 |

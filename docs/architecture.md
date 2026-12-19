@@ -66,7 +66,8 @@
 | `App.tsx` / `WorkspacePane.tsx` | 组合根：页签、画布切换、全局弹窗/快捷键接线 |
 | `components/sync/` | 同步状态页子组件：`SyncAccountCard`（账户卡 + 指标）、`SyncFolderTable`、`SyncEventTimeline`、`sync-format.ts`（纯格式化与状态样式） |
 | `components/attachments/` | 附件页子组件：`AttachmentRow`、`AttachmentsHeader`（含列宽把手）、`AttachmentsFooter`、`AttachmentsRemoveDialog` |
-| `components/MessageList.tsx` / `Reader.tsx` / `HtmlBody.tsx` | 列表与阅读器渲染（仍为热点文件；新逻辑优先抽纯函数 / 子组件） |
+| `components/message-list/` | 邮件列表子组件：`MessageRow`（`CompactMessageRow` / `StandardMessageRow`）、`GroupHeader`、`VirtualRow`、`CompactHeader`、`MessageListBars`（搜索/多选条）、`MessageListStates`（骨架/空态）；`hooks/use-message-list-columns.ts` 管列宽与 gutter，`lib/message-list-cols.ts` 为纯常量与校验 |
+| `components/MessageList.tsx` / `Reader.tsx` / `HtmlBody.tsx` | 列表编排与阅读器渲染（`MessageList` 已从 1611 行拆到约 540 行；`Reader` / `HtmlBody` 仍为热点文件，新逻辑优先抽纯函数 / 子组件） |
 | `hooks/` | 页面级状态与数据编排（`use-attachments.ts`、`use-attachment-columns.ts`、`use-sync-feed.ts`、`use-mail-actions.ts` 等） |
 | `lib/` | 可单测纯逻辑：视图模型、分组、格式化、附件状态/选择/列宽、快捷键归一化、dev 模拟 |
 | `components/ui/` | CupertinoUI 生成控件（除既有项目调整外不手改） |
@@ -77,10 +78,11 @@
 
 `npm run check:arch` 会列出超过 800 行的非测试源码。当前热点（2026-12-19）：
 
-- `components/MessageList.tsx`（建议后续按 `MessageRow` / 分组头 / 搜索态 / 列宽 hook 拆）
 - `components/Reader.tsx`、`components/HtmlBody.tsx`（先保实测行为，再抽测量/缩放纯函数）
 - `main/sync/engine.ts`（已拆到约 1150 行；只按明确新职责再拆）
 - `App.tsx`、`shared/types.ts`（契约文件可继续增长，但保持单处定义）
+
+已完成拆分：`SyncStatusPage` → `components/sync/`；`AttachmentsPage` → `components/attachments/`；`MessageList` → `components/message-list/`；`db/messages.ts` → `message-rows.ts` / `message-body.ts` / `search.ts`。
 
 约定：
 
@@ -102,3 +104,4 @@
 | 日期 | 内容 |
 | --- | --- |
 | 2026-12-19 | 新建当前架构索引；同期完成架构检查脚本（`scripts/check-architecture.mjs`，并入 `check:docs`）、`SyncStatusPage` / `AttachmentsPage` 子组件拆分、`db/messages.ts` 拆出 `message-rows.ts` / `message-body.ts` / `search.ts` |
+| 2026-12-19 | `MessageList.tsx` 1611 → 约 540 行：拆出 `components/message-list/`（行组件按紧凑/标准分开、组头、虚拟行、紧凑表头、搜索/多选条、骨架/空态）与 `use-message-list-columns` / `lib/message-list-cols.ts`；补列宽校验单测 |

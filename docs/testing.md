@@ -45,6 +45,7 @@ npm run typecheck                          # node + web 两侧
 | `src/renderer/src/lib/format.test.ts` | 列表时间、紧凑时间、完整时间、文件大小、头像色与首字母 |
 | `src/renderer/src/lib/attachment-status.test.ts` | 附件展示状态优先级（进行中 / 保存中 / 已保存 / 已缓存 / 失败 / 未下载）；行状态映射（唯一副本已丢失 / 等待重试 / 已跳过） |
 | `src/renderer/src/lib/dev-attachments.test.ts` | 附件页分页模拟：总数钳制、237 条按 50 切片与跨页稳定、筛选/搜索语义、排序方向 |
+| `src/renderer/src/lib/message-list-cols.test.ts` | 紧凑列表列宽校验与补齐（非法值回落默认、最小宽度钳制、HMR 缺列补齐） |
 | `src/renderer/src/lib/attachment-selection.test.ts` | 附件管理页多选：单选 / Ctrl 增减 / Shift 区间（正反与小列表回落）/ 全选 / 刷新后 prune |
 | `src/main/db/local-folders.test.ts`（补充） | 按账户归档文件夹：`ensureArchiveFolder` 幂等与隔离、重名后缀、不可重命名、允许删除后重建 |
 | `src/renderer/src/lib/live.test.ts` | 系统文件夹顺序、`\Noselect` 容器、`visibleNavList` 过滤、摘要/详情映射、附件类型 |

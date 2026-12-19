@@ -1,6 +1,6 @@
 # MailDesk 架构审计与整改方案
 
-> 状态：第 1–5 期已实施。第 4 期同步引擎拆分已收尾：`engine.ts` 3,135 → 1,120 行，逻辑拆入连接/同步轮次/消息/归档/清空/预取/回溯/首次同步/对账/生命周期/快照等 18 个引擎领域模块，剩余仅字段声明、构造函数装配、状态切换与薄转发（评审决定不再为行数继续拆）。typecheck / check:docs / 34 文件 230 例单测通过；真实账户回归待用户冒烟
+> 状态：历史设计记录（第 1–5 期已实施；现行架构见 [docs/architecture.md](architecture.md)）。第 4 期同步引擎拆分已收尾：`engine.ts` 3,135 → 1,120 行，逻辑拆入连接/同步轮次/消息/归档/清空/预取/回溯/首次同步/对账/生命周期/快照等 18 个引擎领域模块，剩余仅字段声明、构造函数装配、状态切换与薄转发（评审决定不再为行数继续拆）。typecheck / check:docs / 34 文件 230 例单测通过；真实账户回归待用户冒烟
 > 日期：2026-12-16
 > 涉及分支：`main`
 > 现有实现：见 [docs/sync.md](sync.md)、[docs/data-model.md](data-model.md)、[docs/attachments-page.md](attachments-page.md)、[docs/attachments-audit.md](attachments-audit.md)

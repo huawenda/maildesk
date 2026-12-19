@@ -1,10 +1,10 @@
 # 附件系统审计（2026-12-15）
 
-> 状态：审计完成，P0 / P1 / P2 修复已落地（2026-12-15）。
+> 状态：历史审计记录（2026-12-15 完成，P0 / P1 / P2 修复已落地）；§3 的附件不变量仍然有效，问题表内的文件位置为当时快照，现行代码路径见 `docs/architecture.md`。
 >
 > 范围：`src/main/attachments.ts`、`src/main/attachments-export.ts`、`src/main/sync/attachment-download.ts`、
 > `src/main/sync/archive.ts`、`src/main/sync/engine.ts`（正文/复制/归档调用点）、`src/main/db/attachments.ts`、
-> `src/main/db/messages.ts`（`setMessageBody` / `duplicateMessage`）、`src/main/sync/attachment-service.ts`（下载服务，manager 为兼容门面）、
+> `src/main/db/message-body.ts`（`setMessageBody`）/ `src/main/db/messages.ts`（`duplicateMessage`）、`src/main/sync/attachment-service.ts`（下载服务，manager 为兼容门面）、
 > 以及附件页 / 阅读器的状态投影。行为口径以 PRD FR-04.5 / FR-09 / FR-11 与 `docs/attachments-page.md` 为准。
 
 ## 1. 现状与结论
@@ -112,7 +112,7 @@ EML APPEND 前校验缓存存在。
 | 2 | 保护集合查询失败时 catch 后当作空集合继续删；大 `IN` 可能撞 SQLite 参数上限 | `attachments.ts` prune | 查询分块；查询失败直接跳过本轮 prune（fail-closed） |
 | 3 | prune 不检查 `rm` 是否成功就扣减总量并返回「已删」；`.part` 半截文件也在扫描范围 | `attachments.ts` prune / collectEntries | 只统计真正删除成功的条目；跳过 `.part`；prune 并发去重（同一次运行共享 Promise） |
 | 4 | 归档 / 复制到本地只信 DB 的 `cachedAt`，不检查文件存在就删服务器副本或跳过拷贝 | `sync/archive.ts:114`、`sync/engine.ts` 两处 | 去掉 `cachedAt` 跳过，统一走 `cacheAttachment`/`download`（内部用 `cachedFile` 校验并补下） |
-| 5 | `setMessageBody` 重建附件行使用新随机 id，丢 `cached_at` / `local_path`、留下孤儿缓存目录；新正文没有附件时不删除旧行 | `db/messages.ts` `setMessageBody` | 按 `part`（其次文件名）匹配旧行，保留 id / `local_path` / `cached_at`；空附件列表也删除旧行 |
+| 5 | `setMessageBody` 重建附件行使用新随机 id，丢 `cached_at` / `local_path`、留下孤儿缓存目录；新正文没有附件时不删除旧行 | `db/message-body.ts` `setMessageBody` | 按 `part`（其次文件名）匹配旧行，保留 id / `local_path` / `cached_at`；空附件列表也删除旧行 |
 | 6 | 复制到本地时 `copyAttachmentCache` 失败被忽略，新本地邮件附件永远未下载且无服务器副本可重下 | `sync/engine.ts` copyToLocalFolder / copyToServerFolder | 检查返回值；失败时删除新复制的消息行与缓存；copyToLocal 计为失败，copyToServer 仅删本地镜像行（APPEND 已成功） |
 
 ### P1（状态 / 一致性）
@@ -159,4 +159,5 @@ EML APPEND 前校验缓存存在。
 | --- | --- |
 | 2026-12-15 | 初版：附件系统全量审计与修复方案（P0 ×6 / P1 ×7 / P2 若干） |
 | 2026-12-16 | 架构整改第 2 期：导出层改为 `createAttachmentExporter(deps)`（下载/取消/路径记录/预取抑制/广播注入）、批量执行器改为 `createAttachmentBatchRunner(deps)`，由 `attachments-runtime.ts` 组装；下载任务表与节流抽到 `sync/download-tracker.ts`，附件查询/下载从 manager 拆到 `sync/attachment-service.ts`；纯文件名/重名工具移到 `attachments-fs.ts` 并补单测 |
+| 2026-12-19 | 文档审计：标注历史审计记录与现行不变量；`setMessageBody` 路径更新到 `db/message-body.ts`。 |
 | 2026-12-19 | 0 字节附件下载修复：`AttachmentDownloader.run()` 对 `attachment.size === 0` 直接 `writeEmptyFile` 原子落空文件并标 `cached`，不再调 `client.download()`（QQ 企业邮 / 个别 Exchange 网关对空 part 返回 NIL/省略时会无 content 被误判失败）；`attachments-fs.ts` 新增 `writeEmptyFile` 并补单测 |

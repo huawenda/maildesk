@@ -1,7 +1,7 @@
 # MailDesk
 
 Windows 单平台的桌面邮件客户端：**只收信（IMAP，不发信、不碰 SMTP）**，核心目标是可自由重构的 UI。
-产品与设计规格见 [docs/PRD.md](docs/PRD.md)，同步链路见 [docs/sync.md](docs/sync.md)，正文渲染见 [docs/rendering.md](docs/rendering.md)，数据模型见 [docs/data-model.md](docs/data-model.md)，测试约定见 [docs/testing.md](docs/testing.md)，设计 token 与组件规格见 [DESIGN.md](DESIGN.md)，UI 红线见 [docs/design-rules.md](docs/design-rules.md)，踩坑记录见 [docs/pitfalls.md](docs/pitfalls.md)。
+产品与设计规格见 [docs/PRD.md](docs/PRD.md)，当前架构索引见 [docs/architecture.md](docs/architecture.md)，同步链路见 [docs/sync.md](docs/sync.md)，正文渲染见 [docs/rendering.md](docs/rendering.md)，数据模型见 [docs/data-model.md](docs/data-model.md)，测试约定见 [docs/testing.md](docs/testing.md)，设计 token 与组件规格见 [DESIGN.md](DESIGN.md)，UI 红线见 [docs/design-rules.md](docs/design-rules.md)，踩坑记录见 [docs/pitfalls.md](docs/pitfalls.md)。
 
 ## 已具备的功能
 

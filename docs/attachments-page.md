@@ -371,7 +371,7 @@ onState(cb: (event: AttachmentStateEvent) => void): () => void
 
 ### 6.2 页面组件
 
-新增 `src/renderer/src/components/AttachmentsPage.tsx` + `src/renderer/src/hooks/use-attachments.ts`：
+新增 `src/renderer/src/components/AttachmentsPage.tsx` + `src/renderer/src/hooks/use-attachments.ts`（2026-12-19 展示层拆分后：行/表头/底栏/删除确认在 `src/renderer/src/components/attachments/`，列宽在 `hooks/use-attachment-columns.ts` + `lib/attachment-columns.ts`，`AttachmentsPage.tsx` 仍为页面入口）：
 
 - `useAttachments()`：
   - `query` 状态：`q`（防抖 250ms）、`status`、`accountId`、`sort`/`direction`；
@@ -408,7 +408,7 @@ onState(cb: (event: AttachmentStateEvent) => void): () => void
 | 第一页查询（1 万封 / 3 千附件） | < 80 ms |
 | 缓存状态校验（200 行） | < 40 ms |
 | 滚动 | 55 fps 以上（虚拟滚动 + 固定行高） |
-| 内存 | 每页 200 行，最多保留 5 页（1000 行）后回收 |
+| 内存 | 固定每页 50 行，整页替换；不跨页缓存多页 |
 
 - 切页签不重新拉数据（组件保持挂载；只在首次进入与筛选变化时请求）。
 - 行内进度更新只 `setState` 单行（用 `Map` + 行组件 memo），不整页重渲染。
@@ -445,7 +445,7 @@ onState(cb: (event: AttachmentStateEvent) => void): () => void
 **单测（vitest）**
 
 - 迁移 v11 后旧库能打开、`cached_at` 为空；重复打开不重复迁移。
-- `listAttachments`：状态筛选、账户筛选、文件名/主题/发件人中文搜索、LIKE 转义（`%` `_`）、排序与分页边界。
+- `listAttachments`：状态筛选、文件名/主题/发件人中文搜索、LIKE 转义（`%` `_`）、排序与分页边界（账户筛选已于 2026-12-14 移除）。
 - `listAttachments` 的 id 集合过滤：命中 / 未命中 / 空集合（空集合不查库直接返回空页）、与状态筛选叠加。
 - `setAttachmentCached` / `clearAttachmentCached`；`prune` 返回的 id 能清标记。
 - 只返回启用文件夹的附件。

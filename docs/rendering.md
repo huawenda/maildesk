@@ -61,7 +61,7 @@
   内部变化用 `MutationObserver` + 图片 `load` + `fonts.ready` + 定时补量。
 - **宽度只在「阅读区宽度变了 / 显式重算」时改**：每次回调都做两段式测量会让宽度在 pane 与 content 之间自激。
 - **拖动列表分隔线期间冻结测量**（`drag-pause`），松手后补量一次；否则长邮件每帧重排。
-- **正文右键 1:1 换算**：iframe 不缩放，`clientX/Y + getBoundingClientRect()` 直接就是页面坐标。
+- **正文右键坐标换算**：普通模式 iframe 1:1，`clientX/Y + getBoundingClientRect()` 直接是页面坐标；开启「适配宽度」后 iframe 被 `transform: scale` 缩小，坐标必须乘回 `scaleRef.current`（见 §3）。
 - 应用外壳保持 `user-select: none`，只有 `article` 与 iframe 正文可选中；不要在根节点放开选择。
 
 ## 6. 纯文本分支
@@ -89,4 +89,5 @@
 | --- | --- |
 | 2026-11-27 | 建立文档，对应 `HtmlBody` 582 行现状：清洗、CSP、宽度两段式测量、跨文档 RO 禁用、引用折叠与失败图片处理。 |
 | 2026-12-19 | 实现拆分：清洗/prepare 移到 `components/html-body/prepareHtml.ts`，DOM 效果移到 `body-effects.ts`，纯 CSS/颜色移到 `lib/html-body-css.ts`；Reader 展示块移到 `components/reader/`，行为不变。 |
+| 2026-12-19 | 文档审计：修正 §5「正文右键 1:1 换算」与适配宽度缩放（`scaleRef`）的矛盾。 |
 | 2026-11-28 | 修正 §4：远程图片默认是**放行**（`remoteImages: true`），关闭后才走拦截占位，与实现和 PRD 一致。 |

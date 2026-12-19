@@ -8,7 +8,7 @@ description: |
   （结构 #D9D9D9 / 表格与行 #E9EBEF），hover 与选中全应用只有一套（#F2F4F7 / #E1F0FF）。
   唯一的彩色是主色 #0088FF，以及同步状态用的绿 #127A4E。浮层（菜单 / 弹窗 / 抽屉）是纯白 +
   两档软投影（elevation-menu / elevation-dialog）；画布本身无阴影，只在外圈有一根 1px `{colors.border}` 描边。
-  没有深色主题，没有渐变，没有装饰性插画，动效只动 opacity / transform / width，120–200ms。
+  浅色 / 深色两套主题共用同一批语义 token（深色由 `data-theme="graphite"` 覆盖，取值引用 `macos.css`）；没有渐变，没有装饰性插画，动效只动 opacity / transform / width，120–200ms。
 
   事实来源：`src/renderer/src/styles/globals.css` 的 `:root` 是 token 的唯一落地处，
   本文件是它的机器可读镜像（给设计 agent 读）；改 token 必须两边同步。
@@ -491,7 +491,7 @@ MailDesk 是一个 Windows 单平台的 IMAP 邮件客户端，设计目标是�
 - 空状态、加载态、同步进度都要写清楚（「首次同步进行中」不等于「这个文件夹是空的」）。
 
 ### Don't
-- 不要新增 `dark:` 分支或深浅切换入口；主题只能通过 `:root[data-theme]` 覆盖语义 token。邮件正文只在用户显式打开「深色邮件正文」时允许反色滤镜，其他情况保持源版式。
+- 不要在业务组件里另写零散 `dark:` 覆盖或新增主题切换入口；主题只能通过 `:root[data-theme]` 覆盖语义 token（Cupertino 组件的 `dark:` 由 `<html>.dark` 驱动）。邮件正文只在用户显式打开「深色邮件正文」时允许反色滤镜，其他情况保持源版式。
 - 不要在 `border-border` 上套 `/40` `/60` 分档，也不要用 `white/[0.0x]` 做叠层（浅色下等于没画）。
 - 不要给列表 `section` 加边框 / 阴影 / 圆角（会和画布叠成双份）；画布本身也不加阴影，除「侧栏展开时的左上角」外不加圆角。
 - 不要给弹窗加暗色遮罩或 blur（例外：首次无账户的强制添加流程用 `dimmed`）。

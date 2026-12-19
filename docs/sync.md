@@ -4,7 +4,7 @@
 > 定时器、错误恢复或数据写入的提交，都必须在同一提交里更新对应小节，并在文末「变更记录」追加一条。
 > 只改实现不改文档，视为未完成。
 >
-> 最后同步：2026-11-28
+> 最后同步：2026-12-19
 
 内容分工：产品规格看 `docs/PRD.md`；项目通用规则看 `AGENTS.md`；本文只讲同步链路怎么跑。
 
@@ -44,6 +44,7 @@
 | `src/main/sync/empty-pass.ts` | 清空文件夹执行（服务器分批删除、复查、本地分批删行） |
 | `src/main/sync/work-tracker.ts` | 在途工作追踪（queue/archive/empty/backfill 等分组）与带超时的 drain |
 | `src/main/sync/attachment-download.ts` | 附件下载器：缓存优先、流式落盘、去重、取消、预取（`AttachmentDownloader`） |
+| `src/main/sync/attachment-tail.ts` | 附件流「数据已收完但流不结束」的收尾判定（纯函数，可单测） |
 | `src/main/sync/bodies.ts` | 正文链：缺正文补齐、分块并发下载、内嵌图嵌入（`BodySync`，进度由 engine 快照读取） |
 | `src/main/sync/body-chunks.ts` | 正文 FETCH 分块（按封数与估算字节预算切块，纯函数） |
 | `src/main/sync/reconcile.ts` | 双向对账：枚举 UID/FLAGS、Message-ID 认领移动、补拉/删除/已读回写、游标与计数 |
@@ -60,7 +61,10 @@
 | `src/main/sync/connection.ts` | `buildImapOptions`：测试连接与真实同步共用的连接参数 |
 | `src/main/net/probe.ts` | 「测试连接」= verifyOnly 真实登录，不选箱、不拉信 |
 | `src/main/db/folders.ts` | 文件夹清单、游标、回溯游标、可见性 |
-| `src/main/db/messages.ts` | 邮件 upsert、正文写入、UID 索引、未读统计、搜索 |
+| `src/main/db/messages.ts` | 邮件行 upsert/移动/删除/归档、UID 索引、未读与占用统计 |
+| `src/main/db/message-body.ts` | 正文写入与附件元数据重建、正文缺口/摘要查询、`body_bytes` 维护 |
+| `src/main/db/message-rows.ts` | 消息/附件行类型与摘要映射（`SUMMARY_COLUMNS` / `toSummary` / `toAttachment`） |
+| `src/main/db/search.ts` | FTS5 / LIKE 搜索与计数 |
 | `src/main/db/schema.ts` | 迁移（只追加）；`setting` 表存所有设置与一次性 marker |
 | `src/main/ipc/index.ts` | `sync:*`、`accounts:*`、`folders:*`、`messages:*`、`attachments:*` 入口 |
 | `src/shared/types.ts` | `SyncEvent` / `SyncStatus` / `MailApi` 契约 |
@@ -789,8 +793,8 @@ FTS5 的触发器挂在 `message` 的 INSERT/DELETE/UPDATE 上；删文件夹必
    没有 Message-ID 或 carry 正文为空的邮件仍会重新下载，`message.sync_epoch` 暂未使用。
 3. 无 UIDPLUS 的移动已加 `pending_move`（迁移 v20）：本地行先搬到目标、对账认领/回滚；
    pending 期间不允许二次移动/移动进本地账户，认领前永久删除只清本地（服务器副本可能残留）。
-4. 多账户 / 首装流程还没有自动化验证；跨账户隔离目前靠代码审查。
-5. 故障注入（SELECT/FETCH/事务提交前后断线）与真实 QRESYNC 账户矩阵尚未补。
+4. 多账户并发与跨账户隔离的端到端自动化仍未覆盖；现有单测覆盖单账户首次连接落库、协议回放与数据库层故障注入。
+5. 真实 Provider 的 QRESYNC / 虚假 QRESYNC / 大附件矩阵仍需真机手测（QQ 幽灵 UID、iCloud 等）。
 
 ## 20. 变更记录
 
@@ -891,4 +895,5 @@ FTS5 的触发器挂在 `message` 的 INSERT/DELETE/UPDATE 上；删文件夹必
 | 2026-12-18 | 自动存档：`ArchiveController` 记录运行状态与进度帧，新增 `archive:state`；`ensureArchiveFolder` 认领删除账户后遗留的同邮箱归档目录（路径 `/Archive/*` + `archive_account_id IS NULL`） |
 | 2026-12-18 | 首次同步补全历史进度按真实回溯推进：`FirstSyncController.view/emit` 附带 `backfillDone/backfillTotal`（启用文件夹已落库头部汇总 / max(服务端, 本地)），回溯事件触发 `first-sync` 事件刷新；`FirstSyncCard` 与同步状态页在 backfill 阶段按比例映射到 88%–99% |
 | 2026-12-19 | 首次同步 `inbox`/`folders` 阶段不再 `kickBodyBackfill`：正文补齐推迟到进入 `backfill` 由 `startBackfill` 启动，避免与文件夹头部同步抢带宽/主连接锁；`seedBodies` 保留 |
+| 2026-12-19 | 文档审计修正：模块表补 `attachment-tail.ts` 并把 `db/messages.ts` 行拆为 `messages.ts` / `message-body.ts` / `message-rows.ts` / `search.ts`；更新「最后同步」日期与 §19 未做项。 |
 | 2026-12-19 | 0 字节附件下载不再依赖服务器返回空 part：`AttachmentDownloader.run()` 在 `attachment.size === 0` 时直接 `writeEmptyFile` 原子落空文件并标 `cached`，避免空 part 返回 NIL/省略时 imapflow `download()` 无 content 被当成失败；新增 `attachments-fs.ts` `writeEmptyFile` 及单测 |

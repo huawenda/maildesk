@@ -11,7 +11,7 @@ npx vitest run src/main/db/search.test.ts  # 只跑一个文件
 npm run typecheck                          # node + web 两侧
 ```
 
-## 2. 覆盖范围（34 个文件 / 230 例）
+## 2. 覆盖范围（41 个文件 / 263 例，以 `npm test` 输出为准）
 
 | 文件 | 覆盖 |
 | --- | --- |
@@ -45,6 +45,8 @@ npm run typecheck                          # node + web 两侧
 | `src/renderer/src/lib/format.test.ts` | 列表时间、紧凑时间、完整时间、文件大小、头像色与首字母 |
 | `src/renderer/src/lib/attachment-status.test.ts` | 附件展示状态优先级（进行中 / 保存中 / 已保存 / 已缓存 / 失败 / 未下载）；行状态映射（唯一副本已丢失 / 等待重试 / 已跳过） |
 | `src/renderer/src/lib/dev-attachments.test.ts` | 附件页分页模拟：总数钳制、237 条按 50 切片与跨页稳定、筛选/搜索语义、排序方向 |
+| `src/renderer/src/components/sync/sync-format.test.ts` | 同步状态页纯展示辅助：文件夹标签/回溯/状态/错误文案、扫描轮次映射、状态色阶 |
+| `src/renderer/src/lib/attachment-columns.test.ts` | 附件页列宽常量校验与补齐、列宽求和 |
 | `src/renderer/src/lib/reader.test.ts` | 阅读器纯逻辑：可预览判定（MIME / 扩展名）、联系人解析与摘要、自己姓名占位补齐 |
 | `src/renderer/src/lib/html-body-css.test.ts` | 正文 CSS 辅助：hex/rgb 解析、亮度与对比度、`@import` 与非 data 字体剥离、高度声明剥离、定高阈值、CSP 内容 |
 | `src/renderer/src/lib/message-list-cols.test.ts` | 紧凑列表列宽校验与补齐（非法值回落默认、最小宽度钳制、HMR 缺列补齐） |

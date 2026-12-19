@@ -1,6 +1,6 @@
 # 首次同步进度可视化与开发期快速验证（方案）
 
-> 状态：已实施（2026-12-19；阶段展示改为 Step 样式）
+> 状态：历史设计记录（已实施，2026-12-19；阶段展示改为 Step 样式；现行实现见 `docs/sync.md`，开发工具用法见 `docs/testing.md` §4.1.1）
 > 日期：2026-12-19
 > 适用范围：同步状态页（`SyncStatusPage.tsx`）、列表顶部首次同步卡片（`FirstSyncCard.tsx`）、同步事件 feed（`use-sync-feed.ts`）
 > 相关文档：[PRD](PRD.md) · [同步实现](sync.md) · [初次连接体验](first-connect-experience.md) · [测试约定](testing.md)
@@ -95,7 +95,7 @@
 | 补全数据 | `backfill` | 当前阶段；`ready` 后为完成 | 明细固定两条独立任务条：<br>① `下载正文：bodies.done / bodies.total 封`（有 `bodies` 时显示条；无进度但 `missingBody > 0` 显示「排队中 · 缺 N 封」一行，不画条）<br>② `补全历史：backfillDone / backfillTotal 封`（有总数时显示条） |
 | 完成 | `ready` | 完成态（区块随即收起，仅收尾瞬间可见） | 无 |
 
-`FirstSyncCard`（列表顶部卡片）保留精简版：阶段名 + 总百分比 + 当前动作一行（如「当前：收件箱」「下载正文 65 / 69 封」）+ 已有暂停/重试/查看详情按钮；不再显示文件夹 `done / total` 计数。卡片不展开阶段清单，避免占用列表高度。
+`FirstSyncCard`（列表顶部卡片）保留精简版：阶段名 + 六段离散进度条 + `第 N / 6 步` + 当前动作一行（如「当前：收件箱」「下载正文 65 / 69 封」）+ 已有暂停/重试/查看详情按钮；不再显示文件夹 `done / total` 计数。卡片不展开阶段清单，避免占用列表高度。
 
 ### 4.3 计数口径与边界
 
@@ -123,60 +123,7 @@
 
 ## 5. 开发期快速验证首次同步
 
-目标：改首次同步进度相关 UI 后，**几秒内**能在 dev 里看到各阶段状态，不必重走真实全量首次同步。
-
-### 5.1 开发模式「重置首次同步」
-
-只在开发构建（`import.meta.env.DEV`，main / preload / renderer 三侧均为构建期常量）提供入口，开发版同步状态页标题条右侧（或首次同步区块右上角）增加一个低调的「重置首次同步」按钮（仅 dev 可见）。
-
-行为（两步确认，明确标注会清空本机该账户数据）：
-
-1. 停止该账户当前引擎任务（安全点停止 / `stopAndDrain`），等待收尾。
-2. 重置该账户的首次同步状态：
-   - 删除 `first_sync` 行或重置为 `phase = connecting`、计数字段归零、`paused = 0`、`completed_at = NULL`；
-   - 清空该账户每个文件夹的同步游标与对账事实：`uid_validity`、`uid_next`、`last_synced_uid`、`backfill_uid`、`highest_modseq`、`sync_epoch`、`last_error` 等（保留文件夹清单、启用状态与 `account` 配置/凭据）；
-   - 清空 `sync_pass`、`pending_flag`、`pending_move`、`server_snapshot` 等该账户的同步会话状态；
-   - 清空待预取/待补正文的持久化队列状态（`attachmentPrefetch:<accountId>` 等，复用现有清理函数）。
-3. 清空该账户的本地邮件与附件缓存（默认 **清空**，这样才是完整的首次同步；若只想看进度 UI，可使用 5.3 模拟预览，不需要清库）：
-   - 删除该账户所有文件夹下的 `message` 行（沿用 `removeAccount` 的分批删除方式，走 FTS 触发器与附件缓存清理；不删除账户、归档文件夹、规则）。
-   - 清理对应附件缓存文件与 `attachment` 行（通过现有 `dropMessageCaches` / 分批删除逻辑）。
-4. 保留：账户记录（邮箱、主机、端口、加密方式、用户名、授权码凭据）、文件夹清单与启用勾选、归档规则、设置。
-5. 重启该账户引擎（`startAccountSync` / 重建 engine），界面回到首次同步进行态。
-
-实现约束：
-
-- 只暴露在开发环境：IPC handler 注册、preload 方法与渲染层入口全部用 `import.meta.env.DEV` 构建期门控；生产构建整段摇掉（不注册该通道、不暴露 preload 方法、不包含重置逻辑与模拟模块），不留下可被生产渲染层调用的破坏性接口。
-- 重置逻辑写成可单测的纯 DB 辅助函数（例如 `src/main/db/dev-reset.ts`），与 IPC 分离；单测使用临时库验证「账户/凭据/文件夹保留、邮件/游标/队列清空」。
-- 不改变正常「删除账户」逻辑；两者互不复用破坏性语义，避免误删账户凭据。
-- 重置后由引擎自己的首次同步状态机重新跑全流程，不能用假进度代替真实流程。
-
-### 5.2 本地 imapkit 大邮箱场景
-
-用于验证真实链路与进度推进（不碰公司邮箱）：
-
-- `scripts/imapkit-ctl.mjs` / `scripts/imapkit-server.mjs` 增加或通过脚本批量灌数据：多个文件夹 + 数百封邮件（含 HTML 正文、附件、大正文），让 `bodies` / `backfill` 有足够工作量。
-- 配合 5.1 的重置按钮，开发者可以在本地 `127.0.0.1:1143` 测试账户上反复执行「重置首次同步 → 观察各阶段推进」，几秒一轮；IMAP 延迟可用现有 `IMAPKIT_*` 选项或脚本参数模拟慢链路。
-- 文档与命令写进 [testing.md](testing.md) 的 imapkit 小节。
-
-### 5.3 开发模式「模拟首次同步进度」预览（只改 UI 时用）
-
-仅 dev 可用、不发送任何 IPC、不碰真实数据库：
-
-- 在同步状态页增加一个开发面板开关（或通过 `localStorage["maildesk.devFirstSyncPreview"]` 打开），允许手动选择：
-  - 阶段：`connecting / discovering / inbox / folders / backfill / ready / error`；
-  - 各阶段计数：`foldersDone / foldersTotal`、`messagesFetched`、`progress.fetched/total`、`bodies.done/total`、`backfillDone/backfillTotal`、`paused`、`error`。
-- 选择后只覆盖渲染层首次同步展示的数据（通过 dev-only 上下文/属性注入到 `SyncStatusPage` 与 `FirstSyncCard`），不改主进程状态；关闭开关即恢复真实数据。
-- 生产构建不渲染面板、不读取该 localStorage 键（由 `import.meta.env.DEV` 门控并摇树掉）。
-
-### 5.4 验收标准（开发工具）
-
-- [x] 开发模式下点击「重置首次同步」并确认后，不重新输入账户凭据、不删除账户，该账户重新开始首次同步。
-- [x] 重置后本地邮件、正文/附件缓存、同步游标与首次同步表已清空；账户、文件夹勾选、归档规则仍在。
-- [x] 生产包中不存在重置 IPC / 模拟预览入口（main / preload / renderer 三侧统一由 `import.meta.env.DEV` 构建期门控并树摇，生产产物中不含处理函数、preload 方法、面板文案与模拟数据生成器）。
-- [x] 使用模拟预览可在 5 秒内切换 6 个阶段 + 暂停/错误状态，检查三条进度条与阶段清单的布局，无网络请求。
-- [x] imapkit 大邮箱场景下真实跑一遍，阶段清单与三条进度条的切换和计数口径符合第 4 节。
-
----
+开发期「重置首次同步」/「模拟首次同步进度」与 imapkit 大邮箱场景的现行用法统一维护在 [docs/testing.md](testing.md) §4.1.1，本文不再重复；工具只由 `import.meta.env.DEV` 构建期门控，生产构建不含 handler、preload 方法与模拟模块。
 
 ## 6. 计划改动文件
 

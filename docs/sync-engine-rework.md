@@ -1,6 +1,6 @@
 # MailDesk 同步引擎改造设计
 
-> 状态：设计草案（P1/P2/P3 已实施，真实账户与浸泡验证未做）
+> 状态：历史设计记录（P0–P3 已实施；现行同步实现见 [docs/sync.md](sync.md)）
 > 日期：2026-12-13
 > 实施状态：P0/P1/P2/P3 已落地——迁移 v18 同步事实、`planPass` + QRESYNC/CONDSTORE、启动浅对账；P3 已加删除守卫、UIDVALIDITY carry（v19）、无 UIDPLUS 的 `pending_move`（v20）与数据库层故障注入（断流 / 事务回滚 / 跨重启恢复），`guard` 事件接界面中性提示。同步状态面板已读取持久化扫描事实（每文件夹模式 / 扫描时刻 / 错误 / modseq / 重建次数、待认领移动、最近 12 轮 `sync_pass`），UIDVALIDITY 重建会记成 `reset` 而不是全量，守卫错误保留到下一次健康对账。已引入 imapkit 协议回放（自动 5 例 + 手动假服务器），覆盖 QRESYNC / UIDVALIDITY / 无 UIDPLUS MOVE / 断线，并借此发现并修复了 pending_move 的「增量先插入导致重复行」问题（插入前认领 + `settlePendingMoves` 兜底）。剩余：`message.sync_epoch` 尚未参与查询、pending 行的二次移动仍有边界限制、真实 provider 矩阵与真实账户浸泡未做（QQ 幽灵 UID、iCloud 假 QRESYNC 等需真机手测）。单测 24 个文件 / 161 例。
 > 适用分支：Electron（`main`）

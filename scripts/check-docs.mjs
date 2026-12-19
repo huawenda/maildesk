@@ -29,8 +29,16 @@ const DOC_FILES = [
   "docs/rendering.md",
   "docs/data-model.md",
   "docs/testing.md",
-  "docs/architecture-rework.md"
+  "docs/architecture-rework.md",
+  "docs/architecture.md",
+  "docs/attachments-page.md",
+  "docs/attachments-audit.md",
+  "docs/first-sync-progress.md",
+  "docs/diagnostics.md"
 ]
+
+/** 只参与链接检查、不参与 hex / 现行校验的历史归档。 */
+const LINK_ONLY_FILES = ["docs/PRD-changelog.md"]
 
 const problems = []
 const warnings = []
@@ -38,7 +46,7 @@ const read = (rel) => readFileSync(join(ROOT, rel), "utf8")
 
 // 1. 相对链接 ---------------------------------------------------------------
 let linkCount = 0
-for (const file of DOC_FILES) {
+for (const file of [...DOC_FILES, ...LINK_ONLY_FILES]) {
   const text = read(file)
   for (const match of text.matchAll(/\[[^\]]*\]\(([^)\s]+)\)/g)) {
     const target = match[1]
@@ -87,6 +95,13 @@ for (const file of PATH_DOCS) {
     pathRefs += 1
     if (!existsSync(join(ROOT, token))) problems.push(`${file}: 引用的路径不存在 → ${token}`)
   }
+}
+
+// 1c. docs/*.md 必须纳入链接检查清单（防止新增孤立文档逃出检查）
+const listedDocs = new Set([...DOC_FILES, ...LINK_ONLY_FILES])
+for (const name of readdirSync(join(ROOT, "docs")).filter((entry) => entry.endsWith(".md"))) {
+  const rel = "docs/" + name
+  if (!listedDocs.has(rel)) problems.push(`${rel}: 未纳入 check-docs 的 DOC_FILES / LINK_ONLY_FILES`)
 }
 
 // 2. DESIGN token ↔ globals.css --------------------------------------------

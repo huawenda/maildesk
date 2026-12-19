@@ -10,7 +10,7 @@ import type {
 } from "@shared/types"
 import { logger } from "../log"
 import { getFolder } from "../db/folders"
-import { getMessageLocator } from "../db/messages"
+import { getMessageLocator } from "../db/message-body"
 import {
   clearAttachmentCached,
   clearAttachmentLocalPath,

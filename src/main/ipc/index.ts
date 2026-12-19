@@ -32,17 +32,15 @@ import {
   folderUsage,
   getMessage,
   getMessageSummary,
-  hasUnresolvedInlineImages,
-  needsBody,
   listMessages,
   messageIdsInAccount,
   messageIdsInFolder,
-  searchMessages,
-  countSearchMessages,
   setFlagged,
   setRead,
   unreadCountsByFolder
 } from "../db/messages"
+import { hasUnresolvedInlineImages, needsBody } from "../db/message-body"
+import { countSearchMessages, searchMessages } from "../db/search"
 import { getSettings, setSettings } from "../db/settings"
 import { probeImap } from "../net/probe"
 import { devResetFirstSync } from "../dev-actions"

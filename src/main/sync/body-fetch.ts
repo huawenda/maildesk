@@ -4,7 +4,7 @@
  */
 import type { ImapFlow, MessageStructureObject } from "imapflow"
 import { getFolder } from "../db/folders"
-import { getMessageLocator, hasUnresolvedInlineImages } from "../db/messages"
+import { getMessageLocator, hasUnresolvedInlineImages } from "../db/message-body"
 
 export interface BodyFetchOptions {
   client(): ImapFlow | null

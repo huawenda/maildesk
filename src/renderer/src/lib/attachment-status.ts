@@ -28,6 +28,18 @@ export type AttachmentDisplayStatus =
   | "cached"
   | "error"
 
+/** 附件管理页行状态：显示状态 + 持久队列 / 唯一副本丢失等降级信息。 */
+export type AttachmentRowStatus =
+  | "downloaded"
+  | "queued"
+  | "prefetching"
+  | "downloading"
+  | "error"
+  | "missing"
+  | "retrying"
+  | "skipped"
+  | "lost"
+
 export function attachmentDisplayStatus(input: {
   /** 主进程最近一次 transfer 状态 */
   transferStatus?: AttachmentTransferStatus
@@ -47,4 +59,28 @@ export function attachmentDisplayStatus(input: {
   if (input.cached || transfer === "cached") return "cached"
   if (transfer === "error") return "error"
   return "idle"
+}
+
+export function attachmentRowStatus(
+  item: {
+    cachedAt: number | null
+    localPath: string | null
+    removable: boolean
+    prefetchState?: "retrying" | "skipped" | null
+  },
+  transferStatus?: AttachmentTransferStatus
+): AttachmentRowStatus {
+  const display = attachmentDisplayStatus({
+    transferStatus,
+    cached: item.cachedAt !== null || Boolean(item.localPath)
+  })
+  if (display === "queued" || display === "prefetching" || display === "downloading" || display === "error") {
+    return display
+  }
+  if (display === "cached" || display === "saving" || display === "saved") return "downloaded"
+  // 本地账户 / 归档邮件的附件只剩本地一份：缓存丢了就无法再从服务器补下
+  if (!item.removable) return "lost"
+  if (item.prefetchState === "retrying") return "retrying"
+  if (item.prefetchState === "skipped") return "skipped"
+  return "missing"
 }

@@ -15,12 +15,12 @@ import {
   duplicateMessage,
   getMessage,
   getMessageAttachments,
-  getMessageLocator,
   messageLocators,
   moveMessageRow,
   moveMessageToServerRow,
   nextLocalUid
 } from "../db/messages"
+import { getMessageLocator } from "../db/message-body"
 import { upsertPendingMove } from "../db/pending"
 import {
   attachmentCachePath,

@@ -53,6 +53,7 @@
 - 正文在同步阶段解析后一次写入：`body_text` 供搜索与纯文本渲染，`body_html` 是**未净化**的原始 HTML，
   渲染前必须过 `HtmlBody` 的 DOMPurify/CSP（见 `docs/rendering.md`）。
 - `has_html` / `has_attachments` 是列表用的冗余标记；内嵌 cid 图片**不算附件**（迁移 v6）。
+- 实现分层（2026-12-19）：`db/messages.ts` 保留消息/文件夹行的读写、移动、删除、归档与占用统计；正文与附件元数据写入、正文缺口/摘要回填补齐在 `db/message-body.ts`；搜索 SQL 在 `db/search.ts`；行类型与摘要列映射在 `db/message-rows.ts`（`SUMMARY_COLUMNS` / `toSummary` / `toAttachment`，列表与搜索共用）。
 - `setMessageBody` 在同一个事务里更新正文并重建 `attachment` 元数据：按 `part`（其次文件名）匹配旧行，
   保留其 `id`、`local_path`、`cached_at`（正文重取不会把已下载附件变成未下载）；新正文没有附件时同样清掉旧行；
   `attachments` 为空时只更新正文；旧附件行保留（同步路径不会出现「正文有附件却传空数组」的组合）。
@@ -83,6 +84,7 @@
   「信用管家」搜不到「每日信用管家」；范围搜索本来就要求字面量命中。
   `%`、`_`、`\` 必须转义并带 `ESCAPE '\'`，否则用户搜「50%」会变成通配。
 - 收件人范围同时匹配 `to_json` 与 `cc_json`；发件人匹配 `from_name` + `from_addr`。
+- 搜索实现位于 `src/main/db/search.ts`（`searchMessages` / `countSearchMessages` / `buildSearchPlan`），列表与搜索共用 `src/main/db/message-rows.ts` 的摘要列。
 - **列表与搜索只用摘要列**（`SUMMARY_COLUMNS`，2026-11-29）：`SELECT *` 会把 `body_html`（上限 24MB）
   一起读出来再丢掉，整箱邮件时切文件夹会明显变慢；两处 SQL 都必须用这份列清单，新增摘要字段时同步加进去。
 - FTS 靠三个触发器维护：`message_fts_ai` / `message_fts_ad` / `message_fts_au`。
@@ -145,6 +147,7 @@
 | v19 | UIDVALIDITY 重建 carry：新表 `message_carry`（旧 id、RFC Message-ID、已读/星标、正文、摘要）与 `attachment_carry`（与 `attachment` 同构的元数据副本）。重置前在删除事务里复制，重建时按 RFC Message-ID 认领并复用旧 `message.id`，附件缓存路径不变；认领后删除，回溯到底或 30 天后清理未认领的 |
 | v20 | 无 UIDPLUS 的移动保护：新表 `pending_move`（`message_id` 主键、源/目标文件夹、RFC Message-ID、旧 UID、attempts）。MOVE 无 COPYUID 时本地行先搬到目标（负数合成 UID）并记 pending；目标对账看到同一 Message-ID 回填真实 UID，源箱还能看到则搬回。正文/附件/已读态保留 |
 | — | 2026-11-29 | 无 schema 变更：`listMessages` / `searchMessages` 改用 `SUMMARY_COLUMNS` 只取摘要列，不再 `SELECT *` 读整段 `body_html`（切文件夹提速） |
+| — | 2026-12-19 | 无 schema 变更：拆分数据层实现文件——`messages.ts`（行读写/移动/删除/归档/占用）、`message-body.ts`（正文写入与附件元数据重建、正文缺口/摘要查询）、`message-rows.ts`（行类型与摘要映射）、`search.ts`（搜索 SQL）；行为与 SQL 语义不变 |
 | — | 2026-12-04 | 无 schema 变更：`folderUsage`（邮箱管理）体积口径改为「邮件本体 + 附件」——`LEFT JOIN` 聚合每封邮件的 `attachment.size`（`size IS NOT NULL`）后与本体字节相加；本体口径不变（有缓存正文取 `body_html` / `body_text` 的 UTF-8 字节，无缓存按 `RFC822.SIZE − 附件` 估算） |
 | v21 | 账户级历史回溯边界：`account.sync_days INTEGER`（`NULL` = 全部）。添加账户向导第三步写入，只限制 backfill 继续往前翻的边界，收件箱首屏与增量同步不受影响；不回删已下载邮件。 |
 | v22 | 首次同步阶段进度：新表 `first_sync`（`account_id` 主键、`phase`、`folders_total/done`、`messages_fetched`、`scope_days`、`started_at/updated_at/completed_at`、`error`）。账户创建时写一行 `connecting`，每完成一个阶段推进；中途退出/断网后 `engine.start()` 从该行续跑。`ready` 后保留作历史，普通增量不再读；账户删除级联清理。 |

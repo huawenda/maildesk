@@ -13,7 +13,8 @@ import type {
   AttachmentSaveResult,
   AttachmentStateEvent
 } from "@shared/types"
-import { getAttachment, getMessage, getMessageLocator, isMessageArchived, setAttachmentPath } from "./db/messages"
+import { getAttachment, getMessage, isMessageArchived, setAttachmentPath } from "./db/messages"
+import { getMessageLocator } from "./db/message-body"
 import { getFolder } from "./db/folders"
 import { clearAttachmentLocalState } from "./db/attachments"
 import { attachmentCachePath, cachedFile, removeAttachmentCache, type CachedAttachment } from "./attachments"

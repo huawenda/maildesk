@@ -6,7 +6,8 @@ import type { Account, AttachmentPrefetchState } from "@shared/types"
 import { logger } from "../log"
 import { getSettings } from "../db/settings"
 import { loadPrefetchQueue, savePrefetchQueue, type PrefetchQueueEntry } from "../db/attachment-prefetch"
-import { getMessageAttachments, getMessageLocator, messageIdsByUids, needsBody } from "../db/messages"
+import { getMessageAttachments, messageIdsByUids } from "../db/messages"
+import { getMessageLocator, needsBody } from "../db/message-body"
 
 const DEBUG = Boolean(process.env.MAILDESK_SYNC_DEBUG)
 

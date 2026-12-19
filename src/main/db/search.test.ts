@@ -4,7 +4,8 @@ import { join } from "node:path"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import type { IncomingMessage } from "./messages"
 import { closeDb, openDb, run } from "./index"
-import { saveIncoming, searchMessages, countSearchMessages } from "./messages"
+import { saveIncoming } from "./messages"
+import { searchMessages, countSearchMessages } from "./search"
 
 const dir = mkdtempSync(join(tmpdir(), "maildesk-search-"))
 const ACCOUNT = "acc-1"

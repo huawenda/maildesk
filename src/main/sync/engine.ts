@@ -15,7 +15,7 @@ import type {
   SyncStatus
 } from "@shared/types"
 import { listFolders } from "../db/folders"
-import { getMessageLocator } from "../db/messages"
+import { getMessageLocator } from "../db/message-body"
 import { getSettings } from "../db/settings"
 import {
   abandonIncompletePasses,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { attachmentDisplayStatus } from "./attachment-status"
+import { attachmentDisplayStatus, attachmentRowStatus } from "./attachment-status"
 
 describe("attachmentDisplayStatus", () => {
   it("进行中优先于已缓存/已保存", () => {
@@ -24,5 +24,23 @@ describe("attachmentDisplayStatus", () => {
     expect(
       attachmentDisplayStatus({ transferStatus: "removed", cached: true, saved: true })
     ).toBe("idle")
+  })
+})
+
+describe("attachmentRowStatus", () => {
+  const base = { cachedAt: null, localPath: null, removable: true, prefetchState: null }
+
+  it("进行中 / 排队与缓存状态映射到行状态", () => {
+    expect(attachmentRowStatus(base, "queued")).toBe("queued")
+    expect(attachmentRowStatus(base, "downloading")).toBe("downloading")
+    expect(attachmentRowStatus({ ...base, cachedAt: 1 })).toBe("downloaded")
+    expect(attachmentRowStatus({ ...base, localPath: "/tmp/a.pdf" })).toBe("downloaded")
+  })
+
+  it("未下载按唯一副本与预取队列状态区分 missing / lost / retrying / skipped", () => {
+    expect(attachmentRowStatus(base)).toBe("missing")
+    expect(attachmentRowStatus({ ...base, removable: false })).toBe("lost")
+    expect(attachmentRowStatus({ ...base, prefetchState: "retrying" })).toBe("retrying")
+    expect(attachmentRowStatus({ ...base, prefetchState: "skipped" })).toBe("skipped")
   })
 })

@@ -1,9 +1,17 @@
 import { randomUUID } from "node:crypto"
 import { ipcError } from "@shared/errors"
-import type { Address, Attachment, FolderUsage, MessageDetail, MessageSummary, SearchOptions } from "@shared/types"
+import type { Address, Attachment, FolderUsage, MessageDetail, MessageSummary } from "@shared/types"
 import { all, get, run, transaction } from "./index"
 import { claimCarry, restoreCarry, stageFolderCarry } from "./carry"
 import { deletePendingMove, pendingMovesForTarget, type PendingMove } from "./pending"
+import {
+  SUMMARY_COLUMNS,
+  toAttachment,
+  toSummary,
+  type AttachmentRow,
+  type MessageRow,
+  type MessageSummaryRow
+} from "./message-rows"
 
 /** 同步层交给数据层的原始字段，id / folder_id 由这里补齐。 */
 export interface IncomingMessage {
@@ -24,108 +32,6 @@ export interface IncomingMessage {
   hasAttachments: boolean
   snippet: string | null
 }
-
-interface MessageRow {
-  rowid?: number
-  id: string
-  folder_id: string
-  uid: number
-  message_id: string | null
-  subject: string | null
-  from_name: string | null
-  from_addr: string | null
-  to_json: string | null
-  cc_json: string | null
-  sent_at: number | null
-  size: number | null
-  is_read: number
-  is_flagged: number
-  has_html: number
-  has_attachments: number
-  snippet: string | null
-  body_text: string | null
-  body_html: string | null
-  archived_at: number | null
-}
-
-interface AttachmentRow {
-  id: string
-  message_id: string
-  filename: string | null
-  mime: string | null
-  size: number | null
-  content_id: string | null
-  local_path: string | null
-  part: string | null
-  cached_at: number | null
-}
-
-const parseAddresses = (json: string | null): Address[] => {
-  if (!json) return []
-  try {
-    const value = JSON.parse(json) as unknown
-    if (!Array.isArray(value)) return []
-    return value.filter((item): item is Address => typeof item === "object" && item !== null && "address" in item)
-  } catch {
-    return []
-  }
-}
-
-/** 列表 / 搜索只要摘要列：`SELECT *` 会把 body_html（上限 24MB）也读出来，切文件夹会明显变慢 */
-type MessageSummaryRow = Pick<
-  MessageRow,
-  | "id"
-  | "folder_id"
-  | "uid"
-  | "message_id"
-  | "subject"
-  | "from_name"
-  | "from_addr"
-  | "to_json"
-  | "cc_json"
-  | "sent_at"
-  | "size"
-  | "is_read"
-  | "is_flagged"
-  | "has_html"
-  | "has_attachments"
-  | "snippet"
-  | "archived_at"
->
-const SUMMARY_COLUMNS =
-  "m.id, m.folder_id, m.uid, m.message_id, m.subject, m.from_name, m.from_addr, m.to_json, m.cc_json, " +
-  "m.sent_at, m.size, m.is_read, m.is_flagged, m.has_html, m.has_attachments, m.snippet, m.archived_at"
-const toSummary = (row: MessageSummaryRow): MessageSummary => ({
-  id: row.id,
-  folderId: row.folder_id,
-  uid: row.uid,
-  messageId: row.message_id,
-  subject: row.subject,
-  fromName: row.from_name,
-  fromAddr: row.from_addr,
-  to: parseAddresses(row.to_json),
-  cc: parseAddresses(row.cc_json),
-  sentAt: row.sent_at,
-  size: row.size,
-  isRead: row.is_read === 1,
-  isFlagged: row.is_flagged === 1,
-  hasHtml: row.has_html === 1,
-  hasAttachments: row.has_attachments === 1,
-  snippet: row.snippet,
-  archivedAt: row.archived_at ?? null
-})
-
-const toAttachment = (row: AttachmentRow): Attachment => ({
-  id: row.id,
-  messageId: row.message_id,
-  filename: row.filename,
-  mime: row.mime,
-  size: row.size,
-  contentId: row.content_id,
-  localPath: row.local_path,
-  cachedAt: row.cached_at,
-  part: row.part
-})
 
 /**
  * 一次返回该文件夹的全部邮件（按时间倒序）：本地库已经全量下载，界面不再分页。
@@ -675,26 +581,6 @@ export function folderUsage(accountId: string): FolderUsage[] {
   ).map((row) => ({ folderId: row.folder_id, count: Number(row.count), bytes: Number(row.bytes) }))
 }
 
-/** 历史行还没算过 body_bytes：后台维护链分批回填，避免打开邮箱管理时全表读正文。 */
-export function messagesMissingBodyBytes(
-  accountId: string,
-  limit: number
-): { id: string; bytes: number }[] {
-  return all<{ id: string; body_text: string | null; body_html: string | null }>(
-    `SELECT m.id, m.body_text, m.body_html FROM message m
-     JOIN folder f ON f.id = m.folder_id
-     WHERE f.account_id = ? AND m.body_bytes IS NULL
-       AND (m.body_html IS NOT NULL OR m.body_text IS NOT NULL)
-     LIMIT ?`,
-    accountId,
-    limit
-  ).map((row) => ({ id: row.id, bytes: bodyBytesOf(row.body_text, row.body_html) }))
-}
-
-export function setMessageBodyBytes(id: string, bytes: number): void {
-  run("UPDATE message SET body_bytes = ? WHERE id = ?", bytes, id)
-}
-
 /** 分批删除一个文件夹的本地行（+ FTS 触发器），调用方在批次之间让出事件循环。 */
 export function deleteMessagesInFolderChunk(folderId: string, limit = 800): number {
   const rows = all<{ id: string }>("SELECT id FROM message WHERE folder_id = ? LIMIT ?", folderId, limit)
@@ -712,27 +598,10 @@ export function oldestUid(folderId: string): number | null {
   return row?.uid ?? null
 }
 
-/** 正文懒加载需要知道这条邮件在哪个文件夹、UID 多少。 */
-export function getMessageLocator(id: string): { folderId: string; uid: number; hasBody: boolean } {
-  const row = get<{ folder_id: string; uid: number; body_text: string | null; body_html: string | null; has_html: number }>(
-    "SELECT folder_id, uid, body_text, body_html, has_html FROM message WHERE id = ?",
-    id
-  )
-  if (!row) throw ipcError("not-found", "message")
-  // 声明为 HTML 却只有纯文本，说明是加 body_html 列之前缓存的老邮件，再取一次
-  const missingHtml = row.has_html === 1 && row.body_html === null
-  return { folderId: row.folder_id, uid: row.uid, hasBody: row.body_text !== null && !missingHtml }
-}
-
 /** 附件删除保护：归档邮件的附件是服务器上已经删掉的唯一副本。 */
 export function isMessageArchived(id: string): boolean {
   const row = get<{ archived_at: number | null }>("SELECT archived_at FROM message WHERE id = ?", id)
   return Boolean(row?.archived_at)
-}
-
-/** 库里的正文是否完整：缺纯文本，或缺 HTML 正文（老数据只缓存了纯文本）都算缺。 */
-export function needsBody(id: string): boolean {
-  return !getMessageLocator(id).hasBody
 }
 
 /** 同步层用 BODYSTRUCTURE 重新判定后回写「有没有附件」。 */
@@ -759,77 +628,6 @@ export function messageIdsByUids(folderId: string, uids: number[]): Map<number, 
   return result
 }
 
-/** 从一批 id 里挑出还没有正文的（重复同步时不要覆盖已有正文与附件本地路径）。 */
-export function idsNeedingBody(ids: string[]): Set<string> {
-  if (ids.length === 0) return new Set()
-  const placeholders = ids.map(() => "?").join(",")
-  const rows = all<{ id: string }>(
-    `SELECT id FROM message
-     WHERE id IN (${placeholders}) AND (body_text IS NULL OR (has_html = 1 AND body_html IS NULL))`,
-    ...ids
-  )
-  return new Set(rows.map((row) => row.id))
-}
-
-/** 摘要缺失但正文已在库里（老数据）：本地就能补，不必再联网。 */
-export function messagesMissingSnippet(
-  limit: number
-): { id: string; bodyText: string | null; bodyHtml: string | null }[] {
-  return all<{ id: string; body_text: string | null; body_html: string | null }>(
-    `SELECT id, body_text, body_html FROM message
-     WHERE (snippet IS NULL OR snippet = '')
-       AND body_text IS NOT NULL AND TRIM(body_text) <> ''
-     LIMIT ?`,
-    limit
-  ).map((row) => ({ id: row.id, bodyText: row.body_text, bodyHtml: row.body_html }))
-}
-
-export function setSnippet(id: string, snippet: string): void {
-  run("UPDATE message SET snippet = ? WHERE id = ?", snippet, id)
-}
-
-/**
- * 一次同步开始时先数一下本账户有多少封缺正文，给进度条用。
- * 必须按账户取：多账户同时 bootstrap 时，拿全库计数会让两个引擎抢同一批行、
- * 甚至用 A 的连接去开 B 的文件夹（INBOX 这类路径两边都存在，会写错正文）。
- */
-export function countMessagesNeedingBody(accountId: string, days = 0): number {
-  const cutoff = days > 0 ? Date.now() - days * 24 * 60 * 60 * 1000 : null
-  const row = get<{ c: number }>(
-    `SELECT COUNT(*) AS c FROM message m
-     JOIN folder f ON f.id = m.folder_id
-     WHERE f.account_id = ? AND f.enabled = 1
-       AND (m.body_text IS NULL OR (m.has_html = 1 AND m.body_html IS NULL))
-       ${cutoff === null ? "" : "AND (m.sent_at IS NULL OR m.sent_at >= ?)"}`,
-    accountId,
-    ...(cutoff === null ? [] : [cutoff])
-  )
-  return Number(row?.c ?? 0)
-}
-
-/**
- * 本账户还没有本地正文的邮件（含「声明有 HTML 但只缓存了纯文本」的老数据）。
- * 启动后的正文补齐按这个列表往前推，补完之后点开任何一封都不会再回服务器。
- */
-export function messagesNeedingBody(
-  accountId: string,
-  limit: number,
-  days = 0
-): { id: string; folderId: string; uid: number }[] {
-  const cutoff = days > 0 ? Date.now() - days * 24 * 60 * 60 * 1000 : null
-  return all<{ id: string; folder_id: string; uid: number }>(
-    `SELECT m.id, m.folder_id, m.uid FROM message m
-     JOIN folder f ON f.id = m.folder_id
-     WHERE f.account_id = ? AND f.enabled = 1
-       AND (m.body_text IS NULL OR (m.has_html = 1 AND m.body_html IS NULL))
-       ${cutoff === null ? "" : "AND (m.sent_at IS NULL OR m.sent_at >= ?)"}
-     ORDER BY COALESCE(m.sent_at, 0) DESC LIMIT ?`,
-    accountId,
-    ...(cutoff === null ? [] : [cutoff]),
-    limit
-  ).map((row) => ({ id: row.id, folderId: row.folder_id, uid: row.uid }))
-}
-
 /** 旧版本把正文内嵌图算成附件：取出本账户还没按新规则复核过的邮件（有标记但没解析过附件）。 */
 export function messagesNeedingAttachmentFlags(
   accountId: string,
@@ -845,95 +643,6 @@ export function messagesNeedingAttachmentFlags(
     accountId,
     limit
   ).map((row) => ({ id: row.id, folderId: row.folder_id, uid: row.uid }))
-}
-
-/** 正文实际字节数：HTML 优先，其次纯文本（与邮箱管理占用口径一致）。 */
-const bodyBytesOf = (bodyText: string | null, bodyHtml: string | null): number =>
-  Buffer.byteLength(bodyHtml ?? bodyText ?? "", "utf8")
-
-/** 写入正文与附件元数据；snippet 只在传入时覆盖（选填：同步预下载时顺手补摘要）。 */
-export function setMessageBody(
-  id: string,
-  bodyText: string,
-  bodyHtml: string | null,
-  hasHtml: boolean,
-  attachments: Attachment[] = [],
-  snippet?: string | null
-): void {
-  transaction(() => {
-    run(
-      "UPDATE message SET body_text = ?, body_html = ?, body_bytes = ?, has_html = ?, has_attachments = ?, snippet = COALESCE(?, snippet) WHERE id = ?",
-      bodyText,
-      bodyHtml,
-      bodyBytesOf(bodyText, bodyHtml),
-      boolean(hasHtml),
-      boolean(attachments.length > 0),
-      snippet?.trim() ? snippet : null,
-      id
-    )
-    // 按 part（其次文件名）复用旧附件行：保留 id（缓存目录按 id 建）、local_path 与 cached_at，
-    // 避免正文重取时把已下载附件变成「未下载」并留下孤儿缓存目录（2026-12-15）。
-    // 新正文没有附件时也要清掉旧行，不能把上一版的附件留在库里。
-    const previous = all<{
-      id: string
-      filename: string | null
-      part: string | null
-      local_path: string | null
-      cached_at: number | null
-    }>("SELECT id, filename, part, local_path, cached_at FROM attachment WHERE message_id = ?", id)
-    const byPart = new Map<string, (typeof previous)[number]>()
-    const byName = new Map<string, (typeof previous)[number]>()
-    for (const row of previous) {
-      if (row.part && !byPart.has(row.part)) byPart.set(row.part, row)
-      if (row.filename && !byName.has(row.filename)) byName.set(row.filename, row)
-    }
-    run("DELETE FROM attachment WHERE message_id = ?", id)
-    const used = new Set<string>()
-    for (const item of attachments) {
-      const match =
-        (item.part ? byPart.get(item.part) : undefined) ??
-        (item.filename ? byName.get(item.filename) : undefined)
-      const reusable = match && !used.has(match.id) ? match : undefined
-      if (reusable) used.add(reusable.id)
-      run(
-        "INSERT INTO attachment (id, message_id, filename, mime, size, content_id, local_path, part, cached_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        item.id || reusable?.id || randomUUID(),
-        id,
-        item.filename,
-        item.mime,
-        item.size,
-        item.contentId,
-        reusable?.local_path ?? item.localPath ?? null,
-        item.part,
-        reusable?.cached_at ?? null
-      )
-    }
-  })
-}
-
-/** 正文 HTML 原样读出（补内嵌图时只改这一列，不重写 attachment 表）。 */
-export function getMessageBodyHtml(id: string): string | null {
-  return get<{ html: string | null }>("SELECT body_html AS html FROM message WHERE id = ?", id)?.html ?? null
-}
-
-/** 只更新正文 HTML：内嵌图补齐用，避免 setMessageBody 重插附件丢掉已下载的 local_path。 */
-export function setMessageHtml(id: string, html: string): void {
-  run(
-    "UPDATE message SET body_html = ?, body_bytes = ?, has_html = 1 WHERE id = ?",
-    html,
-    Buffer.byteLength(html, "utf8"),
-    id
-  )
-}
-
-/** 正文里还残留 cid: 引用，说明有内嵌图当初没取到；打开时尝试补一次。 */
-export function hasUnresolvedInlineImages(id: string): boolean {
-  return Boolean(
-    get<{ hit: number }>(
-      "SELECT 1 AS hit FROM message WHERE id = ? AND has_html = 1 AND body_html LIKE '%cid:%'",
-      id
-    )
-  )
 }
 
 /** 归档候选：只挑已读、未星标、已超过月数、且还没归档过的邮件。 */
@@ -1047,79 +756,4 @@ export function protectedMessageIds(ids: string[]): Set<string> {
     for (const row of rows) result.add(row.id)
   }
   return result
-}
-
-/** FTS5 查询串按字面量匹配，避免用户输入被当成语法（未闭合引号会直接报错）。 */
-const toFtsQuery = (q: string) => `"${q.replace(/"/g, '""')}"`
-
-const SCOPE_COLUMNS: Record<NonNullable<SearchOptions["scope"]>, string[]> = {
-  // 默认「全部字段」：发件人 / 收件人+抄送 / 标题 / 正文一起匹配，避免用户第一搜就空
-  all: ["m.from_name", "m.from_addr", "m.to_json", "m.cc_json", "m.subject", "m.body_text"],
-  // 发件人 / 收件人是两个独立范围；收件人一并匹配抄送（cc_json），按自己的地址搜信才搜得全
-  from: ["m.from_name", "m.from_addr"],
-  to: ["m.to_json", "m.cc_json"],
-  subject: ["m.subject"],
-  body: ["m.body_text"]
-}
-
-interface SearchPlan {
-  from: string
-  where: string
-  params: (string | number)[]
-  fts: boolean
-}
-
-/** 搜索条件只构建一次：结果查询与总数查询必须用同一套 WHERE，避免「找到 N 封」和列表不一致。 */
-function buildSearchPlan(q: string, opts: SearchOptions): SearchPlan {
-  const filters: string[] = []
-  const params: (string | number)[] = []
-  if (opts.folderId) {
-    filters.push("m.folder_id = ?")
-    params.push(opts.folderId)
-  } else {
-    // 全局搜索不包含「已删除」（2026-12-19）：删除搜索结果（移入回收站）后，
-    // 搜「全部」不该把刚删掉的邮件又找回来；指定 folderId 时仍可搜回收站。
-    filters.push("COALESCE(f.role, '') <> 'trash'")
-  }
-  if (opts.accountId) {
-    filters.push("f.account_id = ?")
-    params.push(opts.accountId)
-  }
-
-  if (opts.scope) {
-    const columns = SCOPE_COLUMNS[opts.scope]
-    // LIKE 的 % _ \ 要转义，用户搜「50%」时才不会变成通配
-    const like = "%" + q.replace(/[\\%_]/g, "\\$&") + "%"
-    filters.push("(" + columns.map((column) => `${column} LIKE ? ESCAPE '\\'`).join(" OR ") + ")")
-    for (let index = 0; index < columns.length; index += 1) params.push(like)
-    return {
-      from: "message m JOIN folder f ON f.id = m.folder_id",
-      where: filters.join(" AND "),
-      params,
-      fts: false
-    }
-  }
-
-  // 不限定范围时走 FTS5 全字段；中文子串想命中请带 scope
-  return {
-    from: "message_fts JOIN message m ON m.rowid = message_fts.rowid JOIN folder f ON f.id = m.folder_id",
-    where: `message_fts MATCH ?${filters.length ? " AND " + filters.join(" AND ") : ""}`,
-    params: [toFtsQuery(q), ...params],
-    fts: true
-  }
-}
-
-export function searchMessages(q: string, opts: SearchOptions = {}): MessageSummary[] {
-  const limit = opts.limit ?? 50
-  const plan = buildSearchPlan(q, opts)
-  const sql = `SELECT ${SUMMARY_COLUMNS} FROM ${plan.from}
-    WHERE ${plan.where}
-    ORDER BY ${plan.fts ? "rank" : "m.sent_at DESC"} LIMIT ?`
-  return all<MessageSummaryRow>(sql, ...plan.params, limit).map(toSummary)
-}
-
-export function countSearchMessages(q: string, opts: SearchOptions = {}): number {
-  const plan = buildSearchPlan(q, opts)
-  const sql = `SELECT COUNT(*) AS total FROM ${plan.from} WHERE ${plan.where}`
-  return all<{ total: number }>(sql, ...plan.params)[0]?.total ?? 0
 }

@@ -10,7 +10,8 @@ import {
   listAttachments,
   setAttachmentCached
 } from "./attachments"
-import { protectedMessageIds, setMessageBody } from "./messages"
+import { protectedMessageIds } from "./messages"
+import { setMessageBody } from "./message-body"
 import { loadPrefetchQueue, savePrefetchQueue } from "./attachment-prefetch"
 
 const dir = mkdtempSync(join(tmpdir(), "maildesk-attachments-"))

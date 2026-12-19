@@ -2,15 +2,15 @@ import { logger } from "../log"
 import type { ImapFlow, MessageStructureObject } from "imapflow"
 import type { Folder, SyncEvent } from "@shared/types"
 import { getFolder } from "../db/folders"
+import { messageIdsByUids } from "../db/messages"
 import {
   countMessagesNeedingBody,
   getMessageBodyHtml,
   idsNeedingBody,
-  messageIdsByUids,
   messagesNeedingBody,
   setMessageBody,
   setMessageHtml
-} from "../db/messages"
+} from "../db/message-body"
 import { getSettings } from "../db/settings"
 import {
   attachmentsFromParts,

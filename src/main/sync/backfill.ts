@@ -7,14 +7,16 @@ import type { Account, Folder, SyncEvent } from "@shared/types"
 import { logger } from "../log"
 import {
   countFolder,
-  messagesMissingBodyBytes,
-  messagesMissingSnippet,
   oldestUid,
   saveIncomingWithCarry,
-  setMessageBodyBytes,
-  setSnippet,
   type IncomingMessage
 } from "../db/messages"
+import {
+  messagesMissingBodyBytes,
+  messagesMissingSnippet,
+  setMessageBodyBytes,
+  setSnippet
+} from "../db/message-body"
 import { clearFolderCarry } from "../db/carry"
 import { updateBackfillUid, updateFolderCounts, listFolders } from "../db/folders"
 import { toIncoming, toSnippet } from "./parse"

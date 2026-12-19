@@ -4,13 +4,12 @@ import { join } from "node:path"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import type { IncomingMessage } from "./messages"
 import { all, closeDb, openDb, run } from "./index"
+import { folderUsage, saveIncoming } from "./messages"
 import {
-  folderUsage,
   messagesMissingBodyBytes,
-  saveIncoming,
   setMessageBody,
   setMessageBodyBytes
-} from "./messages"
+} from "./message-body"
 
 const dir = mkdtempSync(join(tmpdir(), "maildesk-usage-"))
 const ACCOUNT = "acc-usage"

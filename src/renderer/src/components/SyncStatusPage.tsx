@@ -1,707 +1,35 @@
 import { reportError } from "@/lib/report-error"
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
-import { ArrowsClockwise, CaretRight, CheckCircle, CopySimple, Folder, FolderOpen, Pulse, WarningCircle, WifiSlash } from "@phosphor-icons/react"
-import type {
-  AccountSyncSnapshot,
-  FolderSyncSnapshot,
-  SyncMode,
-  SyncOverview,
-  SyncState
-} from "@shared/types"
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
+import { ArrowsClockwise, CopySimple, FolderOpen, Pulse } from "@phosphor-icons/react"
+import type { SyncOverview } from "@shared/types"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { FirstSyncProgressBlock } from "@/components/FirstSyncProgressBlock"
 import { DevFirstSyncPanel } from "@/components/DevFirstSyncPanel"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { ScrollArea } from "@/components/ui/scroll-area"
+import { SyncAccountCard } from "@/components/sync/SyncAccountCard"
+import { SyncEventTimeline } from "@/components/sync/SyncEventTimeline"
+import { SyncFolderTable } from "@/components/sync/SyncFolderTable"
+import {
+  ACTIVE_STATES,
+  MODE_LABEL,
+  SECURITY_LABEL,
+  STATE_LABEL,
+  SYNC_ACCOUNT_KEY,
+  folderSnapshotLabel,
+  passErrorLabel,
+  passKindLabel,
+  readStoredAccount,
+  stateDotClass
+} from "@/components/sync/sync-format"
 import { ipcErrorMessage, mail } from "@/lib/ipc"
-import { folderRoleLabel } from "@/lib/live"
-import { FIRST_SYNC_PHASE_LABEL, type FirstSyncView } from "@/lib/first-sync"
-import { useDevFirstSyncOverride } from "@/lib/dev-first-sync"
-import { getSyncLog, subscribeSyncLog, type SyncEventLogEntry } from "@/lib/sync-log"
+import { getSyncLog, subscribeSyncLog } from "@/lib/sync-log"
 import { syncEventAccountId } from "@/lib/sync-events"
 import { cn } from "@/lib/utils"
-
-/** IMAP 路径的最后一段（自建文件夹在侧栏也是按这一段显示）。 */
-const pathLeaf = (path: string): string => path.split(/[\\/]/).filter(Boolean).pop() ?? path
-
-/**
- * 文件夹展示名按「侧栏口径」：系统文件夹用中文角色名，自建文件夹只取路径最后一段。
- * 必须只看这个账户自己的文件夹——同步页可以查看非当前侧栏账户，不能借用侧栏映射。
- */
-const folderSnapshotLabel = (folder: Pick<FolderSyncSnapshot, "path" | "name" | "role">): string =>
-  folderRoleLabel(folder.role) ?? (pathLeaf(folder.path) || folder.name)
 
 interface SyncStatusPageProps {
   /** 页签是否处于激活状态：只有激活时才轮询 overview，切走就停 */
   active: boolean
-}
-
-const SECURITY_LABEL: Record<string, string> = {
-  tls: "TLS",
-  starttls: "STARTTLS",
-  "tls-insecure": "TLS（不校验证书）",
-  "starttls-insecure": "STARTTLS（不校验证书）",
-  none: "不加密"
-}
-
-const STATE_LABEL: Record<SyncState, string> = {
-  disconnected: "未连接",
-  connecting: "正在连接",
-  selecting: "正在打开文件夹",
-  fetching: "正在下载邮件",
-  idling: "已同步",
-  error: "同步出错"
-}
-
-const ACTIVE_STATES: SyncState[] = ["connecting", "selecting", "fetching"]
-
-/** 最近一次扫描走的增量模式：确认 QRESYNC/CONDSTORE 是否真的生效就看这里。 */
-const MODE_LABEL: Record<SyncMode, string> = {
-  qresync: "增量 QRESYNC",
-  condstore: "增量 CONDSTORE",
-  full: "全量扫描",
-  reset: "UID 重建",
-  noop: "无变化"
-}
-
-/** 文件夹表：`table-auto` 各列按内容自适应宽度，文件夹列（`w-full` + `max-w-0`）吃剩余空间并截断长名称。 */
-const MODE_SHORT: Record<SyncMode, string> = {
-  qresync: "QRESYNC",
-  condstore: "CONDSTORE",
-  full: "全量",
-  reset: "重建",
-  noop: "无变化"
-}
-
-const PASS_KIND_LABEL: Record<string, string> = {
-  bootstrap: "首屏",
-  delta: "增量",
-  reconcile: "对账",
-  backfill: "回溯",
-  archive: "归档",
-  empty: "清空"
-}
-
-const passKindLabel = (kind: string): string => PASS_KIND_LABEL[kind] ?? kind
-
-const passErrorLabel = (error: string): string => (error === "interrupted" ? "进程中断" : error)
-
-const timeAgo = (timestamp: number): string => {
-  const minutes = Math.max(0, Math.round((Date.now() - timestamp) / 60_000))
-  if (minutes < 1) return "刚刚"
-  if (minutes < 60) return `${minutes} 分钟前`
-  const hours = Math.round(minutes / 60)
-  return hours < 24 ? `${hours} 小时前` : `${Math.round(hours / 24)} 天前`
-}
-
-const clock = (timestamp: number): string =>
-  new Date(timestamp).toLocaleTimeString("zh-CN", { hour12: false })
-
-/** 绝对时刻（悬停提示用）：yyyy/m/d hh:mm:ss，和设置页的同步时间口径一致 */
-const fullTime = (timestamp: number): string => {
-  const date = new Date(timestamp)
-  const pad = (value: number) => String(value).padStart(2, "0")
-  return `${date.getFullYear()}/${date.getMonth() + 1}/${date.getDate()} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
-}
-
-/** 定时器剩余时间：超过一分钟显示 m:ss，否则显示 Ns。 */
-const countdown = (at?: number): string => {
-  if (!at) return "—"
-  const left = Math.max(0, at - Date.now())
-  const seconds = Math.ceil(left / 1000)
-  if (seconds < 60) return `${seconds}s`
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`
-}
-
-/** 状态胶囊 / 徽章共用的一行排版 */
-const CHIP = "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-[2px] text-[11px] font-medium leading-4"
-
-const statePillClass = (state: SyncState): string => {
-  if (state === "error") return "bg-destructive/10 text-destructive"
-  if (state === "idling") return "bg-success/10 text-success"
-  if (ACTIVE_STATES.includes(state)) return "bg-primary/10 text-primary"
-  return "bg-foreground/[0.06] text-mac-label-secondary"
-}
-
-/** 账户卡左侧的状态图标瓦片：形状 + 颜色一起表达状态，不靠文字也能扫一眼分辨。 */
-const stateTileClass = (state: SyncState): string => {
-  if (state === "error") return "bg-destructive/10 text-destructive"
-  if (state === "idling") return "bg-success/10 text-success"
-  if (ACTIVE_STATES.includes(state)) return "bg-primary/10 text-primary"
-  return "bg-foreground/[0.05] text-muted-foreground"
-}
-
-/** 账户切换器上的状态圆点：和状态胶囊同一套语义色。 */
-const stateDotClass = (state: SyncState): string => {
-  if (state === "error") return "bg-destructive"
-  if (state === "idling") return "bg-success"
-  if (ACTIVE_STATES.includes(state)) return "bg-primary"
-  return "bg-muted-foreground/40"
-}
-
-/** 文件夹表「回溯」列的色阶：完成绿、进行中主色、其余弱化。 */
-const backfillTone = (folder: AccountSyncSnapshot["folders"][number]): string => {
-  if (folder.backfill) return "font-medium text-primary"
-  const label = folderBackfillLabel(folder)
-  if (label === "完成") return "text-success"
-  if (label === "未开始" || label === "待补") return "text-muted-foreground"
-  return "text-muted-foreground/60"
-}
-
-const SYNC_ACCOUNT_KEY = "maildesk.syncStatus.account"
-
-function readStoredAccount(): string | null {
-  try {
-    return window.localStorage.getItem(SYNC_ACCOUNT_KEY)
-  } catch {
-    return null
-  }
-}
-
-const folderBackfillLabel = (folder: AccountSyncSnapshot["folders"][number]): string => {
-  if (folder.backfill) return `${folder.backfill.done} / ${folder.backfill.total}`
-  if (folder.backfillUid === null) {
-    // 本地与服务端都是空的箱子没有历史可补，游标会一直是 null，不该显示成「未开始」
-    return folder.localCount === 0 && folder.serverCount === 0 ? "无历史" : "未开始"
-  }
-  if (folder.backfillUid < 1) return "完成"
-  return "待补"
-}
-
-const folderStatusLabel = (folder: AccountSyncSnapshot["folders"][number]): string => {
-  if (folder.busy === "fetching") return "下载中"
-  if (folder.busy === "backfilling") return "补全中"
-  if (folder.lastSyncAt) return timeAgo(folder.lastSyncAt)
-  return folder.enabled ? "待同步" : "未启用"
-}
-
-/** 删除守卫被拒时 `last_error` 是 `guard:*`；面板要能看到它，而不是只留在日志里。 */
-const folderErrorLabel = (error: string): string => {
-  if (error.startsWith("guard:")) return "已拦截删除"
-  return "同步异常"
-}
-
-const folderErrorTitle = (error: string): string => {
-  if (error === "guard:empty") return "已阻止一次批量删除（服务器返回空列表）"
-  if (error === "guard:mass") return "已阻止一次批量删除（缺失过半）"
-  if (error === "guard:incomplete") return "已阻止一次批量删除（扫描不完整）"
-  return error
-}
-
-function FolderTable({ account }: { account: AccountSyncSnapshot }) {
-  const folders = account.folders.filter((folder) => folder.enabled)
-
-  if (folders.length === 0) {
-    return (
-      <section className="rounded-xl bg-foreground/[0.05] px-4 py-3 text-mac-subheadline text-mac-label-secondary">
-        没有启用的文件夹
-      </section>
-    )
-  }
-  return (
-    <section className="overflow-hidden rounded-xl bg-foreground/[0.05]">
-      <table className="w-full table-auto whitespace-nowrap border-separate border-spacing-0 text-mac-subheadline">
-        {/* 表头用一层淡底，和卡片白底拉开层级 */}
-        <thead className="text-mac-label-secondary">
-        <tr>
-          <th className="h-8 w-full pl-7 pr-2 text-left align-middle text-mac-caption font-semibold leading-8">文件夹</th>
-          <th className="h-8 px-2 text-center align-middle text-mac-caption font-semibold leading-8">本地</th>
-          <th
-            className="h-8 px-2 text-center align-middle text-mac-caption font-semibold leading-8"
-            title="本次会话最近一次 SELECT / STATUS 看到的服务端封数；重启后第一次扫描前为空"
-          >
-            服务端
-          </th>
-          <th className="h-8 px-2 text-center align-middle text-mac-caption font-semibold leading-8">未读</th>
-          <th className="h-8 px-2 text-center align-middle text-mac-caption font-semibold leading-8">回溯</th>
-          <th className="h-8 px-2 text-center align-middle text-mac-caption font-semibold leading-8">模式</th>
-          <th className="h-8 px-2 text-center align-middle text-mac-caption font-semibold leading-8">状态</th>
-        </tr>
-      </thead>
-      <tbody>
-        {folders.map((folder) => {
-          const folderDiff = folder.serverCount === null ? null : folder.serverCount - folder.localCount
-          return (
-          <tr key={folder.id} className="transition-colors hover:bg-foreground/[0.04] [&>td]:border-t [&>td]:border-foreground/[0.07]">
-            <td className="h-7 max-w-0 px-2 align-middle leading-7" title={folder.path}>
-              <span className="flex min-w-0 items-center gap-1.5">
-                <Folder className="size-3.5 shrink-0 text-muted-foreground/60" />
-                <span className="truncate">{folderSnapshotLabel(folder)}</span>
-              </span>
-            </td>
-            <td
-              className={cn(
-                "h-7 whitespace-nowrap px-2 text-center align-middle tabular-nums leading-7",
-                folderDiff !== null && folderDiff < 0 ? "text-muted-foreground" : "text-foreground/80"
-              )}
-              title={
-                folderDiff !== null && folderDiff < 0 ? `本地比服务端多 ${-folderDiff} 封，等待对账清理` : undefined
-              }
-            >
-              {folder.localCount}
-            </td>
-            <td
-              className={cn(
-                "h-7 whitespace-nowrap px-2 text-center align-middle tabular-nums leading-7",
-                folderDiff !== null && folderDiff > 0 ? "font-semibold text-primary" : "text-muted-foreground"
-              )}
-              title={folderDiff !== null && folderDiff > 0 ? `服务端比本地多 ${folderDiff} 封，等待拉取` : undefined}
-            >
-              {folder.serverCount ?? "—"}
-            </td>
-            <td
-              className={cn(
-                "h-7 whitespace-nowrap px-2 text-center align-middle tabular-nums leading-7",
-                folder.unreadCount > 0 ? "text-foreground/80" : "text-muted-foreground/60"
-              )}
-            >
-              {folder.unreadCount}
-            </td>
-            <td
-              className={cn(
-                "h-7 truncate whitespace-nowrap px-2 text-center align-middle tabular-nums leading-7",
-                backfillTone(folder)
-              )}
-              title={folderBackfillLabel(folder)}
-            >
-              {folderBackfillLabel(folder)}
-            </td>
-            <td
-              className="h-7 truncate whitespace-nowrap px-2 text-center align-middle leading-7"
-              title={
-                folder.syncMode
-                  ? `最近扫描：${MODE_LABEL[folder.syncMode]}${
-                      folder.lastScanAt ? ` · ${fullTime(folder.lastScanAt)}` : ""
-                    }${folder.highestModseq ? ` · modseq ${folder.highestModseq}` : " · 服务器无 modseq"}${
-                      folder.syncEpoch > 0 ? ` · UID 重建 ${folder.syncEpoch} 次` : ""
-                    }`
-                  : "还没有扫描过这个文件夹"
-              }
-              aria-label={
-                folder.syncMode
-                  ? `最近扫描模式 ${MODE_LABEL[folder.syncMode]}`
-                  : "还没有扫描过这个文件夹"
-              }
-            >
-              {folder.syncMode ? (
-                <span
-                  className={cn(
-                    "inline-flex h-5 items-center rounded-[5px] px-1.5 text-[11px] font-medium",
-                    folder.syncMode === "qresync" || folder.syncMode === "condstore"
-                      ? "bg-primary/10 text-primary"
-                      : folder.syncMode === "noop"
-                        ? "text-mac-label-secondary"
-                        : "bg-foreground/[0.06] text-mac-label-secondary"
-                  )}
-                >
-                  {MODE_SHORT[folder.syncMode]}
-                </span>
-              ) : (
-                <span className="text-muted-foreground/60">—</span>
-              )}
-            </td>
-            <td
-              className={cn(
-                "h-7 truncate whitespace-nowrap px-2 text-center align-middle leading-7",
-                folder.busy
-                  ? "font-medium text-primary"
-                  : folder.lastError
-                    ? "font-medium text-destructive"
-                    : "text-muted-foreground"
-              )}
-              title={
-                folder.busy
-                  ? folder.busy === "fetching"
-                    ? "正在下载这个文件夹的新邮件"
-                    : "正在后台补全这个文件夹的历史邮件"
-                  : folder.lastError
-                    ? folderErrorTitle(folder.lastError)
-                    : folder.lastSyncAt
-                      ? `上次同步：${fullTime(folder.lastSyncAt)}`
-                      : folder.enabled
-                        ? "等待首次同步"
-                        : "未启用"
-              }
-            >
-              {folder.busy || !folder.lastError ? folderStatusLabel(folder) : folderErrorLabel(folder.lastError)}
-            </td>
-          </tr>
-          )
-        })}
-        </tbody>
-      </table>
-    </section>
-  )
-}
-
-function Stat({
-  label,
-  value,
-  tone,
-  title
-}: {
-  label: string
-  value: ReactNode
-  tone?: string
-  title?: string
-}) {
-  return (
-    <div
-      className="min-w-0 rounded-[10px] bg-card px-3 py-2.5 shadow-[0_1px_2px_rgb(0_0_0/0.06),0_0_0_0.5px_rgb(0_0_0/0.04)]"
-      title={title}
-    >
-      <div className="truncate text-mac-caption text-mac-label-secondary">{label}</div>
-      <div
-        className={cn("mt-0.5 truncate text-[15px] font-semibold leading-5 tracking-[-0.015em] tabular-nums text-mac-label", tone)}
-      >
-        {value}
-      </div>
-    </div>
-  )
-}
-
-function AccountCard({ account }: { account: AccountSyncSnapshot }) {
-  const preview = import.meta.env.DEV ? useDevFirstSyncOverride() : null
-  const progress = preview ? preview.folderProgress : account.progress
-  const bodies = preview ? preview.bodies : account.bodies
-  const missingBody = preview ? preview.missingBody : account.totals.missingBody
-  const firstView: FirstSyncView | null = preview
-    ? {
-        phase: preview.phase,
-        foldersTotal: preview.foldersTotal,
-        foldersDone: preview.foldersDone,
-        messagesFetched: preview.messagesFetched,
-        backfillDone: preview.backfillDone,
-        backfillTotal: preview.backfillTotal,
-        paused: preview.paused,
-        error: preview.error
-      }
-    : account.firstSync
-      ? {
-          phase: account.firstSync.phase,
-          foldersTotal: account.firstSync.foldersTotal,
-          foldersDone: account.firstSync.foldersDone,
-          messagesFetched: account.firstSync.messagesFetched,
-          backfillDone: account.firstSync.backfillDone,
-          backfillTotal: account.firstSync.backfillTotal,
-          paused: account.firstSync.paused,
-          error: account.firstSync.error
-        }
-      : null
-  const folderLabelOf = (path: string): string => {
-    const folder = account.folders.find((item) => item.path === path)
-    return folder ? folderSnapshotLabel(folder) : pathLeaf(path)
-  }
-  // 本地 / 服务端汇总：服务端比本地多 = 还有没拉下来的邮件，用主色标出来
-  const localTotal = account.folders.reduce((sum, folder) => sum + (folder.enabled ? folder.localCount : 0), 0)
-  const serverKnown = account.folders.filter((folder) => folder.enabled && folder.serverCount !== null).length
-  const serverTotal = account.folders.reduce(
-    (sum, folder) => sum + (folder.enabled && folder.serverCount !== null ? folder.serverCount : 0),
-    0
-  )
-  const pendingFetch = serverTotal - localTotal
-  // 最近一轮文件夹扫描（持久化记录）：模式能直接回答「这台服务器有没有走 QRESYNC」。
-  // 对账轮没有文件夹（folderId 为空），不能拿来代表引擎模式。
-  const lastPass = account.recentPasses.find((pass) => pass.folderId !== "")
-  const lastPassFolder = lastPass ? account.folders.find((folder) => folder.id === lastPass.folderId) : undefined
-  const lastPassMode = lastPass ? (lastPass.mode ? MODE_LABEL[lastPass.mode] : "未知") : ""
-  const lastPassTitle = lastPass
-    ? `${lastPassFolder ? folderSnapshotLabel(lastPassFolder) : lastPass.folderId} · ${lastPassMode} · ${clock(
-        lastPass.startedAt
-      )}${lastPass.durationMs === null ? " · 进行中" : ` · ${lastPass.durationMs} ms`}${
-        lastPass.added !== null ? ` · 新增 ${lastPass.added}` : ""
-      }${lastPass.fetched !== null ? ` · 取头 ${lastPass.fetched}` : ""}${
-        lastPass.error ? ` · ${passErrorLabel(lastPass.error)}` : ""
-      }`
-    : undefined
-  const guardBlocked = account.folders.some((folder) => folder.lastError?.startsWith("guard:"))
-  const modeTone =
-    lastPass?.mode === "qresync" || lastPass?.mode === "condstore"
-      ? "bg-primary/10 text-primary"
-      : "bg-muted text-muted-foreground"
-  const stateActive = ACTIVE_STATES.includes(account.state)
-  const StateIcon =
-    account.state === "error"
-      ? WarningCircle
-      : account.state === "idling"
-        ? CheckCircle
-        : account.state === "disconnected"
-          ? WifiSlash
-          : Pulse
-  return (
-    <section className="flex min-h-0 flex-col rounded-xl bg-foreground/[0.05] px-5 pb-5 pt-4">
-      <div className="flex items-start gap-3">
-        <span
-          className={cn(
-            "flex size-9 shrink-0 items-center justify-center rounded-[10px]",
-            stateTileClass(account.state)
-          )}
-          aria-hidden
-        >
-          <StateIcon className={cn("size-[18px]", stateActive && "animate-spin")} />
-        </span>
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="truncate text-mac-title-3 font-semibold text-mac-label">
-              {account.displayName || account.email}
-            </span>
-            <span className={cn(CHIP, statePillClass(account.state))}>
-              <span className={cn("size-1.5 rounded-full", stateDotClass(account.state))} aria-hidden />
-              {STATE_LABEL[account.state]}
-            </span>
-            {firstView ? (
-              <span
-                className={cn(
-                  CHIP,
-                  firstView.paused
-                    ? "bg-foreground/[0.06] text-mac-label-secondary"
-                    : "bg-primary/10 text-primary"
-                )}
-              >
-                {firstView.paused
-                  ? "首次同步 · 已暂停"
-                  : `首次同步 · ${FIRST_SYNC_PHASE_LABEL[firstView.phase]}`}
-              </span>
-            ) : null}
-            {lastPass ? (
-              <span
-                className={cn(CHIP, modeTone)}
-                title={lastPassTitle}
-                aria-label={`最近扫描模式：${lastPassMode}`}
-              >
-                {lastPassMode}
-              </span>
-            ) : null}
-            {guardBlocked ? (
-              <span
-                className={cn(CHIP, "bg-destructive/10 text-destructive")}
-                title="删除守卫拦下了一次可疑的批量删除，本地邮件未改动"
-              >
-                已拦截删除
-              </span>
-            ) : null}
-            {account.backfilling || account.reconciling ? (
-              <span className={cn(CHIP, "bg-foreground/[0.06] text-mac-label-secondary")}>
-                {account.backfilling ? "后台补全" : "后台对账"}
-              </span>
-            ) : null}
-            {account.archiving ? (
-              <span className={cn(CHIP, "bg-primary/10 text-primary")}>归档中</span>
-            ) : null}
-            {account.emptying ? (
-              <span className={cn(CHIP, "bg-primary/10 text-primary")}>清空中</span>
-            ) : null}
-            {account.nextRetryAt !== undefined ? (
-              <span className={cn(CHIP, "bg-destructive/10 text-destructive")}>
-                重连 {countdown(account.nextRetryAt)}
-              </span>
-            ) : null}
-          </div>
-          <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-mac-subheadline text-mac-label-secondary">
-            <span className="truncate">{account.email}</span>
-            <span className="text-mac-label-tertiary">·</span>
-            <span className="tabular-nums">
-              {account.host}:{account.port}
-            </span>
-            <span className="text-mac-label-tertiary">·</span>
-            <span>{SECURITY_LABEL[account.security] ?? account.security}</span>
-          </div>
-        </div>
-        {account.state === "error" || account.state === "disconnected" ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() =>
-              void mail.sync
-                .reconnect(account.accountId)
-                .catch((error) => reportError("重连失败", error))
-            }
-            className="h-6 shrink-0 rounded-md px-2.5"
-          >
-            <ArrowsClockwise className="size-3" /> 重连
-          </Button>
-        ) : null}
-      </div>
-
-      {account.error ? (
-        <div className="mt-3 rounded-xl bg-destructive/[0.08] px-3.5 py-2.5 text-[12px] text-destructive">
-          {account.error}
-        </div>
-      ) : null}
-
-      {firstView ? (
-        <FirstSyncProgressBlock
-          view={firstView}
-          folderProgress={progress}
-          folderLabelOf={folderLabelOf}
-          bodies={bodies}
-          missingBody={missingBody}
-        />
-      ) : null}
-
-      <div className="mt-3.5 grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-5">
-        <Stat
-          label="上次同步"
-          value={account.lastSyncAt ? timeAgo(account.lastSyncAt) : "—"}
-          title={account.lastSyncAt ? fullTime(account.lastSyncAt) : undefined}
-        />
-        <Stat label="本地" value={`${localTotal} 封`} title="已启用的文件夹里本地已落库的邮件总数" />
-        <Stat
-          label="服务端"
-          value={serverKnown > 0 ? `${serverTotal} 封` : "—"}
-          tone={pendingFetch > 0 ? "font-medium text-primary" : undefined}
-          title={
-            serverKnown === 0
-              ? "本次会话还没扫描过服务端"
-              : pendingFetch > 0
-                ? `服务端比本地多 ${pendingFetch} 封，正在/等待拉取`
-                : pendingFetch < 0
-                  ? `本地比服务端多 ${-pendingFetch} 封，等待对账清理`
-                  : "本地与服务端一致"
-          }
-        />
-        <Stat label="未读" value={account.totals.unread} />
-        <Stat label="缺正文" value={account.totals.missingBody} />
-        <Stat label="队列" value={account.pendingTasks} title="还没跑完的同步队列任务数" />
-        <Stat label="待推送" value={account.pendingFlags} title="待推送到服务器的已读 / 未读" />
-        <Stat
-          label="待认领移动"
-          value={account.pendingMoves}
-          tone={account.pendingMoves > 0 ? "font-medium text-primary" : undefined}
-          title="无 UIDPLUS 的移动已在本机改好文件夹，等待对账在目标箱回填真实 UID"
-        />
-        <Stat label="轮询" value={countdown(account.nextPollAt)} title="定时轻量检查新邮件" />
-        <Stat label="对账" value={countdown(account.nextReconcileAt)} title="定时与服务端核对删除 / 移动 / 已读" />
-      </div>
-    </section>
-  )
-}
-
-function EventRow({
-  entry,
-  accountOf,
-  folderOf,
-  pathOf
-}: {
-  entry: SyncEventLogEntry
-  accountOf: (accountId?: string) => string
-  folderOf: (folderId: string) => string
-  pathOf: (path: string) => string
-}) {
-  const event = entry.event
-  let text = ""
-  let tone: "muted" | "active" | "error" | "success" = "muted"
-  switch (event.type) {
-    case "state": {
-      const folder = event.status.folder ? `（${pathOf(event.status.folder)}）` : ""
-      text = `状态 → ${STATE_LABEL[event.status.state]}${folder}${
-        event.status.error ? `（${event.status.error}）` : ""
-      }`
-      tone =
-        event.status.state === "error"
-          ? "error"
-          : event.status.state === "idling"
-            ? "success"
-            : ACTIVE_STATES.includes(event.status.state)
-              ? "active"
-              : "muted"
-      break
-    }
-    case "progress":
-      text = `${pathOf(event.folder)} 下载 ${event.fetched} / ${event.total ?? "?"}`
-      tone = "active"
-      break
-    case "bodies":
-      text = `正文 ${event.done} / ${event.total}${event.finished ? " · 完成" : ""}`
-      tone = "active"
-      break
-    case "messages": {
-      const folder = folderOf(event.folderId)
-      text =
-        event.added > 0
-          ? `${folder} 新增 ${event.added} 封`
-          : event.bodiesDone
-            ? `${folder} 正文已写入`
-            : `${folder} 列表已刷新`
-      break
-    }
-    case "reconcile":
-      text = `对账：新增 ${event.added} · 删除 ${event.removed} · 移动 ${event.moved} · 已读 ${event.flags}${
-        event.folders ? ` · 文件夹 ${event.folders}` : ""
-      }`
-      break
-    case "guard":
-      text = `已阻止 ${pathOf(event.folder)} 的批量删除（${
-        event.reason === "empty"
-          ? "服务器返回空列表"
-          : event.reason === "mass"
-            ? "缺失过半"
-            : "扫描不完整"
-      }）`
-      tone = "error"
-      break
-    case "recipients":
-      text = `收件人姓名修正 ${event.updated} 封`
-      break
-    case "backfill":
-      text = `补全 ${pathOf(event.folder)} ${event.done} / ${event.total}${event.finished ? " · 完成" : ""}`
-      tone = "active"
-      break
-    case "folders":
-      text = `文件夹清单已更新 · 新增 ${event.added} · 删除 ${event.removed}`
-      tone = event.removed > 0 ? "error" : "muted"
-      break
-    case "first-sync": {
-      const folder = event.folder ? `（${pathOf(event.folder)}）` : ""
-      text = `首次同步 → ${FIRST_SYNC_PHASE_LABEL[event.phase]}${folder} · ${event.foldersDone} / ${event.foldersTotal} · 已落库 ${event.messagesFetched} 封${
-        event.paused ? " · 已暂停" : ""
-      }`
-      tone = event.done ? "success" : event.error ? "error" : "active"
-      break
-    }
-    case "archive":
-      text = `归档：成功 ${event.archived} 封 · 跳过 ${event.skipped} 封 · 失败 ${event.failed} 封`
-      tone = event.failed > 0 ? "error" : event.archived > 0 ? "success" : "muted"
-      break
-  }
-  const accountId = syncEventAccountId(event)
-  const account = accountOf(accountId)
-  return (
-    <div className="flex gap-2.5 py-[3px] text-mac-subheadline leading-5">
-      <span className="w-14 shrink-0 pt-px text-right font-mono text-[11px] tabular-nums text-muted-foreground/80">
-        {clock(entry.at)}
-      </span>
-      <span className="relative flex w-1.5 shrink-0 justify-center self-stretch" aria-hidden>
-        <span
-          className={cn(
-            "mt-[7px] size-1.5 rounded-full",
-            tone === "error"
-              ? "bg-destructive"
-              : tone === "success"
-                ? "bg-success"
-                : tone === "active"
-                  ? "bg-primary"
-                  : "bg-muted-foreground/35"
-          )}
-        />
-      </span>
-      <span
-        className={cn(
-          "min-w-0 flex-1",
-          tone === "error"
-            ? "text-destructive"
-            : tone === "muted"
-              ? "text-muted-foreground"
-              : "text-foreground"
-        )}
-      >
-        {account ? <span className="text-muted-foreground">{account} · </span> : null}
-        {text}
-      </span>
-    </div>
-  )
 }
 
 export function SyncStatusPage({ active }: SyncStatusPageProps) {
@@ -713,9 +41,7 @@ export function SyncStatusPage({ active }: SyncStatusPageProps) {
   const [version, setVersion] = useState("")
   const [copied, setCopied] = useState(false)
   const [selectedAccountId, setSelectedAccountId] = useState<string | null>(readStoredAccount)
-  const [eventsOpen, setEventsOpen] = useState(false)
   const pageRef = useRef<HTMLDivElement>(null)
-  const timelineRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (!active) return
@@ -988,65 +314,20 @@ export function SyncStatusPage({ active }: SyncStatusPageProps) {
                       accountEmail={activeAccount.email}
                     />
                   ) : null}
-                  <AccountCard key={activeAccount.accountId} account={activeAccount} />
+                  <SyncAccountCard key={activeAccount.accountId} account={activeAccount} />
                   {/* 文件夹表与同步信息是同级卡片：表格不再嵌在账户卡里（2026-12-14） */}
-                  <FolderTable account={activeAccount} />
+                  <SyncFolderTable account={activeAccount} />
                 </>
               ) : null}
             </>
           )}
 
-          <section className="flex min-h-0 flex-col overflow-hidden rounded-xl bg-foreground/[0.05]">
-            <button
-              type="button"
-              onClick={() => setEventsOpen((open) => !open)}
-              className="flex shrink-0 items-center gap-2 px-4 py-2.5 text-left transition-colors hover:bg-foreground/[0.04]"
-              aria-expanded={eventsOpen}
-            >
-              <span
-                className={cn(
-                  "flex size-5 shrink-0 items-center justify-center rounded-[6px] transition-colors",
-                  eventsOpen ? "bg-primary/10 text-primary" : "bg-foreground/[0.06] text-mac-label-secondary"
-                )}
-              >
-                <CaretRight
-                  className={cn("size-3 shrink-0 transition-transform", eventsOpen && "rotate-90")}
-                />
-              </span>
-              <span className="text-mac-body font-medium text-foreground">最近事件</span>
-              <span className="rounded-full bg-foreground/[0.06] px-1.5 py-0.5 text-mac-caption tabular-nums text-mac-label-secondary">
-                {scopedEvents.length} 条 · 仅本次会话
-              </span>
-            </button>
-            {eventsOpen ? (
-              <>
-                <ScrollArea
-                  className="max-h-[320px] min-h-[64px] border-t border-foreground/[0.07]"
-                  viewportRef={timelineRef}
-                  viewportClassName="px-4 pb-3 pt-2"
-                >
-                  <div>
-                    {scopedEvents.length === 0 ? (
-                      <div className="py-2 text-mac-caption text-mac-label-secondary">还没有收到同步事件</div>
-                    ) : (
-                      [...scopedEvents]
-                        .slice(-80)
-                        .reverse()
-                        .map((entry, index) => (
-                          <EventRow
-                            key={`${entry.at}-${index}`}
-                            entry={entry}
-                            accountOf={(id) => (id ? accountIndex.get(id) ?? id : "")}
-                            folderOf={(id) => folderIndex.byId.get(id) ?? id}
-                            pathOf={(path) => folderIndex.byPath.get(path) ?? path}
-                          />
-                        ))
-                    )}
-                  </div>
-                </ScrollArea>
-              </>
-            ) : null}
-          </section>
+          <SyncEventTimeline
+            events={scopedEvents}
+            accountNameOf={(id) => (id ? accountIndex.get(id) ?? id : "")}
+            folderNameOf={(id) => folderIndex.byId.get(id) ?? id}
+            folderPathOf={(path) => folderIndex.byPath.get(path) ?? path}
+          />
         </div>
       </ScrollArea>
 
@@ -1064,25 +345,25 @@ export function SyncStatusPage({ active }: SyncStatusPageProps) {
           <FolderOpen className="size-3" /> 打开目录
         </Button>
         <span className="ml-auto flex shrink-0 items-center gap-2.5">
-        <span className="flex items-center gap-1.5 tabular-nums">
-          <span className="size-1.5 rounded-full bg-success animate-pulse" aria-hidden />
-          1s 自动刷新
-        </span>
-        {overview && overview.eventLoop.samples > 0 ? (
-          <span
-            className={cn(
-              "rounded-full bg-foreground/[0.06] px-2 py-0.5 text-mac-caption tabular-nums",
-              overview.eventLoop.p95 > 50 && "bg-destructive/10 font-medium text-destructive"
-            )}
-            title={`主进程事件循环延迟（最近 ${Math.round(
-              overview.eventLoop.windowMs / 1000
-            )}s）：p50 ${overview.eventLoop.p50}ms · p95 ${overview.eventLoop.p95}ms · p99 ${
-              overview.eventLoop.p99
-            }ms · max ${overview.eventLoop.max}ms`}
-          >
-            事件循环 p95 {overview.eventLoop.p95}ms
+          <span className="flex items-center gap-1.5 tabular-nums">
+            <span className="size-1.5 rounded-full bg-success animate-pulse" aria-hidden />
+            1s 自动刷新
           </span>
-        ) : null}
+          {overview && overview.eventLoop.samples > 0 ? (
+            <span
+              className={cn(
+                "rounded-full bg-foreground/[0.06] px-2 py-0.5 text-mac-caption tabular-nums",
+                overview.eventLoop.p95 > 50 && "bg-destructive/10 font-medium text-destructive"
+              )}
+              title={`主进程事件循环延迟（最近 ${Math.round(
+                overview.eventLoop.windowMs / 1000
+              )}s）：p50 ${overview.eventLoop.p50}ms · p95 ${overview.eventLoop.p95}ms · p99 ${
+                overview.eventLoop.p99
+              }ms · max ${overview.eventLoop.max}ms`}
+            >
+              事件循环 p95 {overview.eventLoop.p95}ms
+            </span>
+          ) : null}
         </span>
       </div>
     </div>

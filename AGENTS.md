@@ -13,6 +13,7 @@ Windows 单平台的桌面邮件客户端，只走 IMAP 收信，不发信、不
 - `docs/diagnostics.md` 是服务器健康诊断的历史设计与实现记录；该功能已于 2026-12-03 从源码下线（入口、IPC、`net/diagnostics.ts`、`ServerDiagnosticsDialog` 均删除），如无用户明确要求不要据此重建。
 - `docs/sync-engine-rework.md` 是同步引擎改造的设计依据（状态机、事实模型、验收标准）；`docs/first-connect-experience.md` 是初次连接账户的体验改造方案（向导、首次同步阶段、进度可视化）；`docs/first-sync-progress.md` 是首次同步进度可视化改版与开发期快速验证（重置首次同步 / 模拟进度预览）的方案。动同步链路、首次同步界面或添加账户流程前先读它们。
 - `docs/architecture-rework.md` 是 2026-12-16 架构审计与分期整改方案（IPC 契约类型化、`manager`/附件解耦、渲染层拆分、同步引擎拆分、停机与错误收口）。改 IPC 契约（`src/shared/contract.ts`）或拆分上述模块前先读它。
+- `docs/architecture.md` 是当前架构索引（分层、依赖方向、目录职责、热点文件与放置新代码的约定）。改跨层 import、拆分模块或新增目录前先读它；`npm run check:arch`（已包含在 `npm run check:docs` 中）校验跨层依赖并列出超过 800 行的热点文件。
 - `docs/data-model.md` 是 SQLite 实现说明（表身份、事务、搜索、迁移纪律与删除级联）；改 `src/main/db/**` 或加迁移时必须同步它并追加「迁移记录」。
 - `docs/testing.md` 是单测约定（哪些能进 vitest、临时库与 `window.mail` 桩、覆盖清单）；加测试前先读。
 - 有疑问不要猜产品意图，直接问用户；但实现细节（组件拆分、命名、状态管理）自己定，不要反问。
@@ -31,7 +32,8 @@ M4 已落地：`dompurify`（正文清洗）、`electron-log`（`src/main/log.ts
 ```bash
 npm run dev        # 主进程 + 渲染进程 HMR
 npm run typecheck  # node 与 web 两侧；改完代码必须跑
-npm run check:docs # 文档一致性：相对链接、引用的仓库路径、DESIGN token 镜像、IPC 通道对齐
+npm run check:docs # 文档一致性：相对链接、引用的仓库路径、DESIGN token 镜像、IPC 通道对齐 + 架构依赖检查
+npm run check:arch # 仅架构依赖方向与热点文件（>800 行 warning）
 npm test           # vitest：解析 / 分组 / 格式化 / 迁移与事务（不需要 Electron）
 npm run build      # typecheck + 构建到 out/
 npm run package    # Windows NSIS 安装包到 release/
@@ -94,7 +96,7 @@ docs/                PRD、sync、rendering、data-model、testing、design-rule
 - 只有这三种情况才用自动化截图（`MAILDESK_CAPTURE` / `MAILDESK_CAPTURE_LIGHT`）：需要像素级比对、用户肉眼无法确认、以及 debug（白屏/溢出/渲染错误）。
 - 每次改完跑 `npm run typecheck`；结构性改动再跑 `npm run build`。
 - 改到纯逻辑（`src/main/sync/parse.ts`、`lib/grouping.ts`、`lib/format.ts`、数据库迁移/事务）时先补或改 `*.test.ts` 再跑 `npm test`，别只靠真实邮箱手测；测试写法与边界见 `docs/testing.md`。
-- 改过 `PRD.md` / `DESIGN.md` / `AGENTS.md` / `README.md` / `sync.md` / `rendering.md` / `data-model.md` / `testing.md` 或 `channels.ts` / `ipc/index.ts` 后，跑 `npm run check:docs`（相对链接、AGENTS/design-rules 引用的路径、DESIGN token 与 `globals.css` 的一致性、PRD 目录与取值表、文档正文色值、通道与 handler 对齐）。
+- 改过 `PRD.md` / `DESIGN.md` / `AGENTS.md` / `README.md` / `sync.md` / `rendering.md` / `data-model.md` / `testing.md` / `architecture.md` 或 `channels.ts` / `ipc/index.ts` 后，跑 `npm run check:docs`（相对链接、AGENTS/design-rules 引用的路径、DESIGN token 与 `globals.css` 的一致性、PRD 目录与取值表、文档正文色值、通道与 handler 对齐、架构依赖方向与热点文件）。
 - 改同步层（`src/main/sync/**`、`src/main/db/messages.ts` 的同步相关函数、`SyncEvent` 契约）后，除 typecheck 外必须更新 `docs/sync.md`：改对应行为小节，并在「变更记录」追加一条。
 - 改数据库 schema、迁移、删除级联或搜索 SQL（`src/main/db/**`）后，必须更新 `docs/data-model.md`：改对应小节，并在「迁移记录」追加一条。
 - 后台 `npm run dev` 属于用户资产：不要随手 kill。截图脚本与 dev 冲突（单实例锁），需要时先停 dev，截完立即重启并告知用户。

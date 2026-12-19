@@ -8,7 +8,7 @@ import type {
   SyncState
 } from "@shared/types"
 import { listFolders } from "../db/folders"
-import { countMessagesNeedingBody } from "../db/messages"
+import { countMessagesNeedingBody } from "../db/message-body"
 import { countPendingMovesForAccount } from "../db/pending"
 import { folderSyncStates, recentSyncPassSummaries } from "../db/sync-state"
 

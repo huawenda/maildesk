@@ -20,12 +20,12 @@ import {
   deleteMessagesInFolderChunk,
   duplicateMessage,
   getMessageAttachments,
-  getMessageLocator,
   messageIdsInFolder,
   messageLocators,
   moveMessageRow,
   nextLocalUid
 } from "../db/messages"
+import { getMessageLocator } from "../db/message-body"
 import { getArchiveRule, saveArchiveRule } from "../db/archive"
 import {
   attachmentCachePath,

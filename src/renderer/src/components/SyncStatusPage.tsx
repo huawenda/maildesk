@@ -1050,7 +1050,7 @@ export function SyncStatusPage({ active }: SyncStatusPageProps) {
         </div>
       </ScrollArea>
 
-      <div className="flex h-9 shrink-0 items-center gap-2 border-t border-mac-separator bg-mac-content-alternate px-4 text-mac-subheadline text-mac-label-secondary">
+      <div className="flex h-7 shrink-0 items-center gap-2 border-t border-mac-separator bg-mac-content-alternate px-4 text-mac-subheadline text-mac-label-secondary">
         <span className="truncate font-mono text-[11px]" title={logPath}>
           {logPath ? `日志 ${logPath}` : "日志路径读取中…"}
         </span>

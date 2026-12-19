@@ -302,7 +302,10 @@ export async function syncFolderOnce(
         // 首次同步 / 一次几百封：几百个正文在慢链路上能卡几十秒，别挡在「已同步」和下一个文件夹前面。
         // 交给后台正文链（多连接并行），列表先可用；刚拿到的 BODYSTRUCTURE 一并塞过去。
         ctx.seedBodies(folder.id, bodyItems)
-        ctx.kickBodyBackfill()
+        // 首次同步的 inbox / folders 阶段先不启动正文链（2026-12-19）：正文与文件夹头部同时跑
+        // 会抢带宽，worker 连不上时还会和主连接抢 mailbox lock，让文件夹头部进度看起来卡住；
+        // 等 folders 阶段结束进入 backfill，由 startBackfill → bodyBackfillLoop 统一开始补正文。
+        if (!ctx.firstSyncActive()) ctx.kickBodyBackfill()
       }
     }
     ctx.markFolderSynced(folder.id)

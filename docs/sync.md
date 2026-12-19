@@ -282,6 +282,7 @@ facts（持久化） + server（本次 SELECT） + caps（连接能力）
 - 尺寸口径：一律取 BODYSTRUCTURE 的 octets，base64 按 76 字符 + CRLF 折算
   `(size − ceil(size/78)×2) × 3/4`。
 - **正文下载走后台链 + 多连接并行**（首次同步 / 历史回溯的主力）：
+  首发顺序（2026-12-19）：**首次同步的 `inbox` / `folders` 阶段不启动正文链**（`sync-pass` 只在 `!firstSyncActive()` 时 `kickBodyBackfill`，`seedBodies` 仍照常暂存结构）；等 `folders` 阶段结束进入 `backfill`，由 `startBackfill()` 的 `bodyBackfillLoop()` 开始补正文，随后再跑历史回溯。避免正文下载与文件夹头部同步抢带宽 / 争主连接锁，导致文件夹阶段进度卡住；增量同步与历史回溯期间的正文接力不变。
   - 触发：`syncFolder` 一批正文超过 `INLINE_BODY_LIMIT`、`backfillBatch` 每批头部落库后、
     启动时的 `backgroundUpkeep`；`bodyRunning` 保证同一时刻只有一条链。
   - 每轮 `messagesNeedingBody(account, BODY_BATCH=500, bodyPrefetchDays)`，按 `sent_at DESC` 最近优先；
@@ -884,3 +885,4 @@ FTS5 的触发器挂在 `message` 的 INSERT/DELETE/UPDATE 上；删文件夹必
 | 2026-12-18 | 正文进度按封更新：`BodySync.fetch` 每封落库经 `noteBodySaved()` 推进 `done`（150ms 节流），启动/每批结束/收尾按「done + 当前缺口」校准 `total`；同步轮次 `progress.fetched/total` 的 total 取 max(expected, fetched) 且不小于 fetched |
 | 2026-12-18 | 自动存档：`ArchiveController` 记录运行状态与进度帧，新增 `archive:state`；`ensureArchiveFolder` 认领删除账户后遗留的同邮箱归档目录（路径 `/Archive/*` + `archive_account_id IS NULL`） |
 | 2026-12-18 | 首次同步补全历史进度按真实回溯推进：`FirstSyncController.view/emit` 附带 `backfillDone/backfillTotal`（启用文件夹已落库头部汇总 / max(服务端, 本地)），回溯事件触发 `first-sync` 事件刷新；`FirstSyncCard` 与同步状态页在 backfill 阶段按比例映射到 88%–99% |
+| 2026-12-19 | 首次同步 `inbox`/`folders` 阶段不再 `kickBodyBackfill`：正文补齐推迟到进入 `backfill` 由 `startBackfill` 启动，避免与文件夹头部同步抢带宽/主连接锁；`seedBodies` 保留 |

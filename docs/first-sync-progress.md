@@ -99,6 +99,7 @@
 
 ### 4.3 计数口径与边界
 
+- **顺序（2026-12-19 调整）**：首次同步的 `inbox`/`folders` 阶段只同步头部并暂存 BODYSTRUCTURE，不启动后台正文链；进入 `补全数据` 阶段才由 `startBackfill` 开始下载正文（随后历史回溯）。因此文件夹阶段不会出现「正文在跑、头部进度停住」的抢带宽/抢锁现象。
 - **收件箱 / 其他文件夹的头部进度**：`progress { folder, fetched, total }`，`total` 为 `max(expected, fetched)`；UID 空洞拉完后由同步轮次把 `total` 补成 `fetched`，不会出现 `done > total`。
 - **下载正文**：`bodies { done, total }`，按每封正文真正写库推进；`total = done + 当前仍缺正文数`，阶段启动 / 每批结束 / 收尾都会校准。
 - **补全历史**：`backfillDone / backfillTotal`，按全部启用文件夹汇总 `本地已落库头部封数 / max(服务端封数, 本地封数)`，回溯到底的文件夹计入完成；`first-sync` 事件与 `sync:overview` 快照都返回该字段。

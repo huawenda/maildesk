@@ -118,6 +118,21 @@ MAILDESK_TEST_PASSWORD=testpass MAILDESK_SYNC_EMAIL=testuser@imapkit.local \
 
 **边界**：imapkit 是严格 RFC 服务器，不是 provider 模拟器。QQ 幽灵 UID、iCloud 假 QRESYNC、163 限流这类怪癖仍需真实账户；删除守卫的「服务器返回空列表」也靠单测与真实事故复现，不用 imapkit 手测。
 
+### 4.1.1 首次同步进度快速验证（dev，见 `docs/first-sync-progress.md`）
+
+- **开发模式「模拟首次同步进度」**：同步状态页顶部「DEV · 首次同步工具」→「开启模拟预览」，可切换阶段（连接/发现/收件箱/其他文件夹/补全历史/完成/失败）、暂停/错误态，并直接改文件夹计数、回溯计数、文件夹头部 `fetched/total`、正文 `done/total` 与缺正文数；只覆盖渲染层展示，不请求主进程、不动数据库，5 秒内可看全部布局（列表顶部卡片同源）。「关闭模拟」恢复真实数据。
+- **开发模式「重置首次同步」**：同一面板 →「重置首次同步…」→ 二次确认。保留账户、凭据、文件夹勾选与归档规则；清空该账户本机邮件、附件缓存、`first_sync`、文件夹同步游标/对账快照、`sync_pass`、`pending_flag`/`pending_move`、待预取队列并重启引擎，重新走真实首次同步流程（不需要删除并重新添加账户）。通道 `dev:reset-first-sync` 只在 `!app.isPackaged` 时注册 handler，生产入口由 `import.meta.env.DEV` 门控。
+- **imapkit 大邮箱场景**：
+
+```bash
+npm run imapkit
+node scripts/imapkit-ctl.mjs seed INBOX 300          # 默认主题前缀「种子邮件」，可传第三个参数
+node scripts/imapkit-ctl.mjs seed Sent 100
+# 在 MailDesk 添加本地账户（127.0.0.1:1143、不加密、testuser / testpass），配合「重置首次同步」反复验证
+```
+
+- 单测：`src/main/db/dev-reset.test.ts` 覆盖保留账户/文件夹勾选/归档规则与清空邮件/游标/队列/重置 `first_sync`。
+
 ### 4.2 真实 Provider 实测记录
 
 #### Gmail（2026-12-16，账号 `tiamo.huawenda@gmail.com`，`imap.gmail.com:993` TLS，应用专用密码）
@@ -174,3 +189,4 @@ MAILDESK_TEST_PASSWORD=testpass MAILDESK_SYNC_EMAIL=testuser@imapkit.local \
 | 2026-12-16 | 架构整改第 4 期：新增 `work-tracker.test.ts`（5 例），总数 33 个文件 / 228 例。 |
 | 2026-12-16 | 架构整改第 5 期：新增 `statement-cache.test.ts`（2 例），总数 34 个文件 / 230 例。 |
 | 2026-12-16 | 补充 imapkit 无界面 selftest 用法与 `MAILDESK_TEST_SECURITY` / `MAILDESK_TEST_USERNAME` 覆盖说明。 |
+| 2026-12-19 | 首次同步进度可视化改版与开发期快速验证（重置首次同步 / 模拟进度预览 / imapkit `seed`）实施完成；新增 `dev-reset.test.ts`，总数 35 文件 / 236 例。 |

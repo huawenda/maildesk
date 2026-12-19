@@ -1,38 +1,23 @@
 import { FolderOpen, Pause, Play, WarningCircle } from "@phosphor-icons/react"
-import type { FirstSyncPhase } from "@shared/types"
 import { Button } from "@/components/ui/button"
-import { Progress } from "@/components/ui/progress"
 import { Spinner } from "@/components/ui/spinner"
 import type { FirstSyncProgress } from "@/hooks/use-sync-feed"
+import { useDevFirstSyncOverride } from "@/lib/dev-first-sync"
+import {
+  FIRST_SYNC_PHASE_LABEL,
+  firstSyncSteps,
+  firstSyncStepNumber,
+  type FirstSyncView
+} from "@/lib/first-sync"
 import { cn } from "@/lib/utils"
 
-const PHASE_LABEL: Record<FirstSyncPhase, string> = {
-  connecting: "正在连接",
-  discovering: "正在发现文件夹",
-  inbox: "正在下载收件箱",
-  folders: "正在下载其他文件夹",
-  backfill: "补全历史",
-  ready: "已完成",
-  error: "同步失败"
-}
-
-/** 阶段 → 进度条百分比（真实计数之外的阶段给区间值，不做假精确）。 */
-const PHASE_PERCENT: Record<FirstSyncPhase, number> = {
-  connecting: 3,
-  discovering: 8,
-  inbox: 15,
-  folders: 15,
-  backfill: 88,
-  ready: 100,
-  error: 15
-}
-
 /**
- * 首次同步卡片：停在列表顶部一行，说明「现在在哪一步、还剩几个文件夹、已经落库多少」。
- * 数字全部来自持久化的 first_sync 与本地库，完成后由事件收起。
+ * 首次同步卡片：停在列表顶部一行，用离散六步条显示「第几步 + 当前阶段 + 当前动作」。
+ * 完整阶段清单在同步状态页；这里保持精简，完成后由事件收起。
  */
 export function FirstSyncCard({
   progress,
+  bodies,
   onOpenSync,
   onPause,
   onResume,
@@ -40,31 +25,34 @@ export function FirstSyncCard({
   onEditAccount
 }: {
   progress: FirstSyncProgress
+  bodies?: { done: number; total: number } | null
   onOpenSync: () => void
   onPause: () => void
   onResume: () => void
   onRetry: () => void
   onEditAccount: () => void
 }) {
-  const paused = Boolean(progress.paused)
-  const failed = !paused && (progress.phase === "error" || Boolean(progress.error))
-  const folderProgress =
-    progress.phase === "folders" && progress.foldersTotal > 0
-      ? (progress.foldersDone / progress.foldersTotal) * 70
-      : 0
-  const backfillRatio =
-    progress.phase === "backfill" &&
-    progress.backfillTotal &&
-    progress.backfillTotal > 0
-      ? (progress.backfillDone ?? 0) / progress.backfillTotal
-      : null
-  const percent =
-    progress.phase === "folders"
-      ? Math.min(95, 15 + folderProgress)
-      : backfillRatio !== null
-        ? Math.min(99, 88 + backfillRatio * 11)
-        : PHASE_PERCENT[progress.phase]
-  const title = failed ? "首次同步遇到问题" : paused ? "已暂停" : PHASE_LABEL[progress.phase]
+  const preview = useDevFirstSyncOverride()
+  const view: FirstSyncView = preview ?? progress
+  const activeBodies = preview ? preview.bodies : bodies ?? null
+  const paused = Boolean(view.paused)
+  const failed = !paused && (view.phase === "error" || Boolean(view.error))
+  const steps = firstSyncSteps(view)
+  const stepNumber = firstSyncStepNumber(view)
+  const title = failed ? "遇到问题" : paused ? "已暂停" : FIRST_SYNC_PHASE_LABEL[view.phase]
+  const action = failed
+    ? view.error ?? "同步中断，稍后会自动重试"
+    : paused
+      ? "已暂停，继续后从当前进度接着同步"
+      : view.phase === "backfill"
+        ? activeBodies
+          ? `正在下载正文 ${Math.min(activeBodies.done, activeBodies.total)} / ${activeBodies.total} 封`
+          : view.backfillTotal && view.backfillTotal > 0
+            ? `正在补全历史 ${Math.min(view.backfillDone ?? 0, view.backfillTotal)} / ${view.backfillTotal} 封`
+            : "正在补全历史"
+        : progress.folder && !preview
+          ? `当前：${progress.folder}`
+          : `已落库 ${view.messagesFetched} 封`
 
   return (
     <div
@@ -84,36 +72,35 @@ export function FirstSyncCard({
           首次同步 · {title}
         </span>
         <span className="ml-auto shrink-0 tabular-nums text-mac-caption text-mac-label-secondary">
-          {Math.round(percent)}%
+          第 {stepNumber} / {steps.length} 步
         </span>
       </div>
 
-      <Progress
-        value={percent}
-        aria-label="首次同步进度"
-        className={cn(
-          "mt-2 [&_[data-slot=progress-track]]:h-1 [&_[data-slot=progress-track]]:bg-primary/15 [&_[data-slot=progress-track]]:shadow-none",
-          failed
-            ? "[&_[data-slot=progress-indicator]]:bg-destructive"
-            : paused
-              ? "[&_[data-slot=progress-indicator]]:bg-muted-foreground"
-              : "[&_[data-slot=progress-indicator]]:bg-primary"
-        )}
-      />
+      <ol className="mt-2 flex items-center gap-1" aria-label="首次同步步骤">
+        {steps.map((step) => (
+          <li key={step.id} className="min-w-0 flex-1" title={step.label}>
+            <span
+              className={cn(
+                "block h-1 rounded-full transition-colors",
+                step.state === "done"
+                  ? "bg-success/70"
+                  : step.state === "active"
+                    ? paused
+                      ? "bg-muted-foreground/60"
+                      : "bg-primary"
+                    : step.state === "error"
+                      ? "bg-destructive"
+                      : "bg-foreground/10"
+              )}
+              aria-hidden
+            />
+            <span className="sr-only">{step.label}</span>
+          </li>
+        ))}
+      </ol>
 
       <div className="mt-1.5 flex items-center gap-2 text-mac-caption text-mac-label-secondary">
-        <span className="min-w-0 flex-1 truncate">
-          {failed
-            ? progress.error ?? "同步中断，稍后会自动重试"
-            : paused
-              ? "已暂停，继续后从当前进度接着同步"
-              : progress.folder
-                ? `当前：${progress.folder}`
-                : "已落库 " + progress.messagesFetched + " 封"}
-        </span>
-        {!paused && !failed && progress.messagesFetched > 0 && progress.folder ? (
-          <span className="shrink-0 tabular-nums">已落库 {progress.messagesFetched} 封</span>
-        ) : null}
+        <span className="min-w-0 flex-1 truncate">{action}</span>
         {paused ? (
           <Button type="button" variant="outline" className="h-6 shrink-0 px-2" onClick={onResume}>
             <Play className="size-3.5" />

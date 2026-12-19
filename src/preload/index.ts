@@ -114,6 +114,7 @@ const api: MailApi = {
     reconnect: (accountId) => invoke("syncReconnect", accountId),
     pauseFirstSync: (accountId) => invoke("syncPauseFirst", accountId),
     resumeFirstSync: (accountId) => invoke("syncResumeFirst", accountId),
+    devResetFirstSync: (accountId) => invoke("devResetFirstSync", accountId),
     onEvent: (cb) => subscribe("syncEvent", cb)
   },
   notify: {

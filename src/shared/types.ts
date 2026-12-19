@@ -795,6 +795,8 @@ export interface MailApi {
     pauseFirstSync(accountId: string): Promise<void>
     /** 恢复首次同步（从暂停时的阶段继续） */
     resumeFirstSync(accountId: string): Promise<void>
+    /** dev-only：保留账户/凭据/文件夹勾选，清空本机邮件与缓存后重新首次同步（生产不注册 handler） */
+    devResetFirstSync(accountId: string): Promise<{ removedMessages: number }>
     /** 订阅同步事件，返回取消订阅函数。 */
     onEvent(cb: (event: SyncEvent) => void): () => void
   }

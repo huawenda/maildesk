@@ -2,6 +2,7 @@ import { useMemo } from "react"
 import type { FirstSyncProgress } from "@/hooks/use-sync-feed"
 import { FirstSyncCard } from "@/components/FirstSyncCard"
 import { SyncStatusLabel } from "@/components/SyncStatusLabel"
+import { useDevFirstSyncOverride } from "@/lib/dev-first-sync"
 import { mail } from "@/lib/ipc"
 import { reportError } from "@/lib/report-error"
 
@@ -59,11 +60,28 @@ export function useSyncChrome(input: SyncChromeInput) {
     [hasAccounts, syncState, syncError, syncStartedAt, syncProgress, bodyProgress, backfill, lastSyncAt, folderLabelOfPath]
   )
 
+  const devPreview = useDevFirstSyncOverride()
+  const cardProgress: FirstSyncProgress | null =
+    firstSyncProgress ??
+    (devPreview
+      ? {
+          phase: devPreview.phase,
+          foldersTotal: devPreview.foldersTotal,
+          foldersDone: devPreview.foldersDone,
+          messagesFetched: devPreview.messagesFetched,
+          backfillDone: devPreview.backfillDone,
+          backfillTotal: devPreview.backfillTotal,
+          ...(devPreview.error ? { error: devPreview.error } : {}),
+          ...(devPreview.paused ? { paused: true } : {})
+        }
+      : null)
+
   const firstSyncBanner = useMemo(
     () =>
-      hasAccounts && firstSyncProgress ? (
+      hasAccounts && cardProgress ? (
         <FirstSyncCard
-          progress={firstSyncProgress}
+          progress={cardProgress}
+          bodies={bodyProgress}
           onOpenSync={openSync}
           onPause={() => {
             if (activeAccountId)
@@ -88,7 +106,7 @@ export function useSyncChrome(input: SyncChromeInput) {
           }}
         />
       ) : null,
-    [hasAccounts, firstSyncProgress, activeAccountId, openSync, openEditAccount]
+    [hasAccounts, cardProgress, bodyProgress, activeAccountId, openSync, openEditAccount]
   )
 
   return { syncLabel, firstSyncBanner }

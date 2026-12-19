@@ -5,6 +5,7 @@
  * 先在一个终端 `npm run imapkit`，再在另一个终端：
  *   node scripts/imapkit-ctl.mjs sessions
  *   node scripts/imapkit-ctl.mjs add INBOX "新邮件" ["正文"]
+ *   node scripts/imapkit-ctl.mjs seed INBOX 300 [主题前缀]   （批量灌邮件，测首次同步进度）
  *   node scripts/imapkit-ctl.mjs flag 2 seen|unseen|flagged|unflagged [INBOX]
  *   node scripts/imapkit-ctl.mjs expunge 3|all [INBOX]
  *   node scripts/imapkit-ctl.mjs move 2 Archive [INBOX]
@@ -60,10 +61,24 @@ const message = (id, subject, body) =>
     body ?? `这是 imapkit 新增的邮件：${subject}`
   ].join("\r\n") + "\r\n"
 
+const htmlMessage = (id, subject, body) =>
+  [
+    `From: 测试发件人 <sender-${id}@example.com>`,
+    "To: 收件人 <testuser@imapkit.local>",
+    `Subject: ${subject}`,
+    `Message-ID: <${id}@imapkit.local>`,
+    "Date: Mon, 01 Dec 2025 10:00:00 +0000",
+    "MIME-Version: 1.0",
+    'Content-Type: text/html; charset="utf-8"',
+    "",
+    `<h1>${subject}</h1><p>${body}</p>`
+  ].join("\r\n") + "\r\n"
+
 function usage() {
   console.log(`用法：node scripts/imapkit-ctl.mjs <命令> [...]
   sessions
   add <mailbox> <subject> [body]
+  seed <mailbox> <count> [subjectPrefix]
   flag <uid|all> <seen|unseen|flagged|unflagged> [mailbox=INBOX]
   expunge <uid|all> [mailbox=INBOX]
   move <uid> <target> [mailbox=INBOX]
@@ -93,6 +108,21 @@ try {
         flags: []
       })
       console.log(JSON.stringify(result, null, 2))
+      break
+    }
+    case "seed": {
+      const [mailbox = "INBOX", countRaw = "200", prefix = "种子邮件"] = args
+      const count = Math.max(1, Math.min(2000, Number(countRaw) || 0))
+      const stamp = Date.now()
+      const body = "用于验证首次同步正文进度与历史回溯的批量测试内容。".repeat(12)
+      for (let index = 0; index < count; index += 1) {
+        const id = `seed-${stamp}-${index}`
+        await api("POST", `/v1/mailboxes/${encodePath(mailbox)}/messages`, {
+          raw: htmlMessage(id, `${prefix} #${index + 1}`, body),
+          flags: index % 3 === 0 ? ["\\Seen"] : []
+        })
+      }
+      console.log(JSON.stringify({ mailbox, seeded: count, prefix }, null, 2))
       break
     }
     case "flag": {

@@ -45,6 +45,7 @@ import {
 } from "../db/messages"
 import { getSettings, setSettings } from "../db/settings"
 import { probeImap } from "../net/probe"
+import { devResetFirstSync } from "../dev-actions"
 import { discoverImap, takeDiscovery } from "../net/discovery"
 import { refreshTrayTooltip } from "../tray"
 import {
@@ -340,6 +341,10 @@ export function registerIpc(): void {
   handle("syncResumeFirst", (accountId) => {
     resumeFirstSync(accountId)
   })
+  // dev-only：首次同步重置工具；生产包不注册该通道
+  if (!app.isPackaged) {
+    handle("devResetFirstSync", (accountId) => devResetFirstSync(accountId))
+  }
 
   handle("settingsGet", () => getSettings())
   handle("settingsSet", (patch) => {

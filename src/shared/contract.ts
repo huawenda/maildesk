@@ -114,6 +114,7 @@ export interface InvokeResults {
   archiveRun: ArchiveResult
   archiveStop: boolean
   archiveState: ArchiveState
+  devResetFirstSync: { removedMessages: number }
 
   messagesList: MessageSummary[]
   messagesGet: MessageDetail
@@ -209,6 +210,7 @@ export const INVOKE = {
   archiveRun: { payload: idSchema },
   archiveStop: { payload: idSchema },
   archiveState: { payload: idSchema },
+  devResetFirstSync: { payload: idSchema },
 
   messagesList: { payload: listQuerySchema },
   messagesGet: { payload: idSchema },

@@ -44,6 +44,8 @@ export const CH = {
   archiveStop: "archive:stop",
   archiveState: "archive:state",
 
+  devResetFirstSync: "dev:reset-first-sync",
+
   messagesList: "messages:list",
   messagesGet: "messages:get",
   messagesSummary: "messages:summary",

@@ -3,20 +3,21 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactN
 import { ArrowsClockwise, CaretRight, CheckCircle, CopySimple, Folder, FolderOpen, Pulse, WarningCircle, WifiSlash } from "@phosphor-icons/react"
 import type {
   AccountSyncSnapshot,
-  FirstSyncPhase,
-  FirstSyncSnapshot,
   FolderSyncSnapshot,
   SyncMode,
   SyncOverview,
   SyncState
 } from "@shared/types"
 import { Alert, AlertDescription } from "@/components/ui/alert"
+import { FirstSyncProgressBlock } from "@/components/FirstSyncProgressBlock"
+import { DevFirstSyncPanel } from "@/components/DevFirstSyncPanel"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
-import { Progress } from "@/components/ui/progress"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { ipcErrorMessage, mail } from "@/lib/ipc"
 import { folderRoleLabel } from "@/lib/live"
+import { FIRST_SYNC_PHASE_LABEL, type FirstSyncView } from "@/lib/first-sync"
+import { useDevFirstSyncOverride } from "@/lib/dev-first-sync"
 import { getSyncLog, subscribeSyncLog, type SyncEventLogEntry } from "@/lib/sync-log"
 import { syncEventAccountId } from "@/lib/sync-events"
 import { cn } from "@/lib/utils"
@@ -54,37 +55,6 @@ const STATE_LABEL: Record<SyncState, string> = {
 }
 
 const ACTIVE_STATES: SyncState[] = ["connecting", "selecting", "fetching"]
-
-const FIRST_SYNC_PHASE_LABEL: Record<FirstSyncPhase, string> = {
-  connecting: "正在连接",
-  discovering: "正在发现文件夹",
-  inbox: "正在下载收件箱",
-  folders: "正在下载其他文件夹",
-  backfill: "补全历史",
-  ready: "已完成",
-  error: "失败"
-}
-
-const FIRST_SYNC_PERCENT: Record<FirstSyncPhase, number> = {
-  connecting: 3,
-  discovering: 8,
-  inbox: 15,
-  folders: 15,
-  backfill: 88,
-  ready: 100,
-  error: 15
-}
-
-/** 与列表顶部卡片同一套口径：文件夹阶段按 done/total 推进到 ~85%，补全历史阶段按真实回溯进度推进到 99%。 */
-const firstSyncPercent = (first: FirstSyncSnapshot): number => {
-  if (first.phase === "folders" && first.foldersTotal > 0) {
-    return Math.min(95, 15 + (first.foldersDone / first.foldersTotal) * 70)
-  }
-  if (first.phase === "backfill" && first.backfillTotal && first.backfillTotal > 0) {
-    return Math.min(99, 88 + ((first.backfillDone ?? 0) / first.backfillTotal) * 11)
-  }
-  return FIRST_SYNC_PERCENT[first.phase]
-}
 
 /** 最近一次扫描走的增量模式：确认 QRESYNC/CONDSTORE 是否真的生效就看这里。 */
 const MODE_LABEL: Record<SyncMode, string> = {
@@ -392,14 +362,37 @@ function Stat({
 }
 
 function AccountCard({ account }: { account: AccountSyncSnapshot }) {
-  const progress = account.progress
-  const bodies = account.bodies
-  const progressFolder = progress ? account.folders.find((folder) => folder.path === progress.folder) : undefined
-  const progressLabel = progress
-    ? progressFolder
-      ? folderSnapshotLabel(progressFolder)
-      : pathLeaf(progress.folder)
-    : ""
+  const preview = useDevFirstSyncOverride()
+  const progress = preview ? preview.folderProgress : account.progress
+  const bodies = preview ? preview.bodies : account.bodies
+  const missingBody = preview ? preview.missingBody : account.totals.missingBody
+  const firstView: FirstSyncView | null = preview
+    ? {
+        phase: preview.phase,
+        foldersTotal: preview.foldersTotal,
+        foldersDone: preview.foldersDone,
+        messagesFetched: preview.messagesFetched,
+        backfillDone: preview.backfillDone,
+        backfillTotal: preview.backfillTotal,
+        paused: preview.paused,
+        error: preview.error
+      }
+    : account.firstSync
+      ? {
+          phase: account.firstSync.phase,
+          foldersTotal: account.firstSync.foldersTotal,
+          foldersDone: account.firstSync.foldersDone,
+          messagesFetched: account.firstSync.messagesFetched,
+          backfillDone: account.firstSync.backfillDone,
+          backfillTotal: account.firstSync.backfillTotal,
+          paused: account.firstSync.paused,
+          error: account.firstSync.error
+        }
+      : null
+  const folderLabelOf = (path: string): string => {
+    const folder = account.folders.find((item) => item.path === path)
+    return folder ? folderSnapshotLabel(folder) : pathLeaf(path)
+  }
   // 本地 / 服务端汇总：服务端比本地多 = 还有没拉下来的邮件，用主色标出来
   const localTotal = account.folders.reduce((sum, folder) => sum + (folder.enabled ? folder.localCount : 0), 0)
   const serverKnown = account.folders.filter((folder) => folder.enabled && folder.serverCount !== null).length
@@ -457,18 +450,18 @@ function AccountCard({ account }: { account: AccountSyncSnapshot }) {
               <span className={cn("size-1.5 rounded-full", stateDotClass(account.state))} aria-hidden />
               {STATE_LABEL[account.state]}
             </span>
-            {account.firstSync ? (
+            {firstView ? (
               <span
                 className={cn(
                   CHIP,
-                  account.firstSync.paused
+                  firstView.paused
                     ? "bg-foreground/[0.06] text-mac-label-secondary"
                     : "bg-primary/10 text-primary"
                 )}
               >
-                {account.firstSync.paused
+                {firstView.paused
                   ? "首次同步 · 已暂停"
-                  : `首次同步 · ${FIRST_SYNC_PHASE_LABEL[account.firstSync.phase]}`}
+                  : `首次同步 · ${FIRST_SYNC_PHASE_LABEL[firstView.phase]}`}
               </span>
             ) : null}
             {lastPass ? (
@@ -538,37 +531,14 @@ function AccountCard({ account }: { account: AccountSyncSnapshot }) {
         </div>
       ) : null}
 
-      {account.firstSync ? (
-        <div
-          className="mt-3 rounded-[10px] bg-card px-3.5 py-3 shadow-[0_1px_2px_rgb(0_0_0/0.06),0_0_0_0.5px_rgb(0_0_0/0.04)]"
-        >
-          <div className="flex flex-wrap items-center gap-2 text-mac-subheadline">
-            <span className="font-semibold text-foreground">首次同步</span>
-            <span
-              className={cn(
-                "rounded-full px-2 py-[2px] text-[11px] font-medium leading-4",
-                account.firstSync.paused
-                  ? "bg-foreground/[0.06] text-muted-foreground"
-                  : "bg-primary/10 text-primary"
-              )}
-            >
-              {account.firstSync.paused ? "已暂停" : FIRST_SYNC_PHASE_LABEL[account.firstSync.phase]}
-            </span>
-            <span className="ml-auto shrink-0 tabular-nums text-muted-foreground">
-              {Math.round(firstSyncPercent(account.firstSync))}%
-            </span>
-          </div>
-          <Progress
-            value={firstSyncPercent(account.firstSync)}
-            aria-label="首次同步进度"
-            className={cn(
-              "mt-2 [&_[data-slot=progress-track]]:h-1.5 [&_[data-slot=progress-track]]:rounded-full [&_[data-slot=progress-track]]:bg-primary/15 [&_[data-slot=progress-track]]:shadow-none [&_[data-slot=progress-indicator]]:rounded-full",
-              account.firstSync.paused
-                ? "[&_[data-slot=progress-indicator]]:bg-muted-foreground"
-                : "[&_[data-slot=progress-indicator]]:bg-primary"
-            )}
-          />
-        </div>
+      {firstView ? (
+        <FirstSyncProgressBlock
+          view={firstView}
+          folderProgress={progress}
+          folderLabelOf={folderLabelOf}
+          bodies={bodies}
+          missingBody={missingBody}
+        />
       ) : null}
 
       <div className="mt-3.5 grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-5">
@@ -605,44 +575,6 @@ function AccountCard({ account }: { account: AccountSyncSnapshot }) {
         <Stat label="轮询" value={countdown(account.nextPollAt)} title="定时轻量检查新邮件" />
         <Stat label="对账" value={countdown(account.nextReconcileAt)} title="定时与服务端核对删除 / 移动 / 已读" />
       </div>
-
-      {progress ? (
-        <div className="mt-2">
-          <div className="flex items-center justify-between text-mac-subheadline text-muted-foreground">
-            <span className="min-w-0 truncate">{progressLabel}</span>
-            <span className="shrink-0 tabular-nums">
-              {progress.fetched} / {progress.total || "?"}
-            </span>
-          </div>
-          <Progress
-            value={Math.min(100, progress.total ? Math.round((progress.fetched / progress.total) * 100) : 0)}
-            aria-label={`${progressLabel}进度`}
-            className="mt-1.5 [&_[data-slot=progress-track]]:h-1.5 [&_[data-slot=progress-track]]:rounded-full [&_[data-slot=progress-track]]:bg-primary/15 [&_[data-slot=progress-track]]:shadow-none [&_[data-slot=progress-indicator]]:rounded-full [&_[data-slot=progress-indicator]]:bg-primary"
-          />
-        </div>
-      ) : null}
-
-      {/* 正文补齐：跑着就画进度条；只有缺口没进度时明确告诉用户「还在排队」 */}
-      {bodies ? (
-        <div className="mt-1.5">
-          <div className="flex items-center justify-between text-mac-subheadline text-muted-foreground">
-            <span>下载正文</span>
-            <span className="tabular-nums">
-              {bodies.done} / {bodies.total}
-            </span>
-          </div>
-          <Progress
-            value={Math.min(100, bodies.total ? Math.round((bodies.done / bodies.total) * 100) : 0)}
-            aria-label="正文下载进度"
-            className="mt-1.5 [&_[data-slot=progress-track]]:h-1.5 [&_[data-slot=progress-track]]:rounded-full [&_[data-slot=progress-track]]:bg-primary/15 [&_[data-slot=progress-track]]:shadow-none [&_[data-slot=progress-indicator]]:rounded-full [&_[data-slot=progress-indicator]]:bg-primary"
-          />
-        </div>
-      ) : account.totals.missingBody > 0 ? (
-        <div className="mt-1.5 flex items-center justify-between text-mac-subheadline text-muted-foreground">
-          <span>下载正文</span>
-          <span className="tabular-nums">排队中 · 缺 {account.totals.missingBody} 封</span>
-        </div>
-      ) : null}
     </section>
   )
 }
@@ -1050,6 +982,12 @@ export function SyncStatusPage({ active }: SyncStatusPageProps) {
               ) : null}
               {activeAccount ? (
                 <>
+                  {import.meta.env.DEV ? (
+                    <DevFirstSyncPanel
+                      accountId={activeAccount.accountId}
+                      accountEmail={activeAccount.email}
+                    />
+                  ) : null}
                   <AccountCard key={activeAccount.accountId} account={activeAccount} />
                   {/* 文件夹表与同步信息是同级卡片：表格不再嵌在账户卡里（2026-12-14） */}
                   <FolderTable account={activeAccount} />

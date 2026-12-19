@@ -11,7 +11,7 @@ Windows 单平台的桌面邮件客户端，只走 IMAP 收信，不发信、不
 - `docs/design-rules.md` 是「设计红线」的全文（从 AGENTS 拆出）；`docs/pitfalls.md` 是「已知坑」全文（从 AGENTS 拆出）；`docs/rendering.md` 是阅读器正文渲染的实现说明（清洗 → CSP → iframe → 测量）。动 UI 前读第一个，动渲染前读第三个，动同步/打包/截图前按关键词查第二个。
 - `docs/attachments-page.md` 是附件管理页（侧栏入口 + 画布单例页签）的设计与实现说明：状态判定、缓存标记、IPC 与分页查询；`docs/attachments-audit.md` 是附件系统（缓存 / 预取 / LRU / 复制 / 归档 / 事件）的审计与不变量，改附件相关逻辑前先读它。改附件管理相关 UI / 主进程逻辑前先读它。
 - `docs/diagnostics.md` 是服务器健康诊断的历史设计与实现记录；该功能已于 2026-12-03 从源码下线（入口、IPC、`net/diagnostics.ts`、`ServerDiagnosticsDialog` 均删除），如无用户明确要求不要据此重建。
-- `docs/sync-engine-rework.md` 是同步引擎改造的设计依据（状态机、事实模型、验收标准）；`docs/first-connect-experience.md` 是初次连接账户的体验改造方案（向导、首次同步阶段、进度可视化）。动同步链路或添加账户流程前先读它们。
+- `docs/sync-engine-rework.md` 是同步引擎改造的设计依据（状态机、事实模型、验收标准）；`docs/first-connect-experience.md` 是初次连接账户的体验改造方案（向导、首次同步阶段、进度可视化）；`docs/first-sync-progress.md` 是首次同步进度可视化改版与开发期快速验证（重置首次同步 / 模拟进度预览）的方案。动同步链路、首次同步界面或添加账户流程前先读它们。
 - `docs/architecture-rework.md` 是 2026-12-16 架构审计与分期整改方案（IPC 契约类型化、`manager`/附件解耦、渲染层拆分、同步引擎拆分、停机与错误收口）。改 IPC 契约（`src/shared/contract.ts`）或拆分上述模块前先读它。
 - `docs/data-model.md` 是 SQLite 实现说明（表身份、事务、搜索、迁移纪律与删除级联）；改 `src/main/db/**` 或加迁移时必须同步它并追加「迁移记录」。
 - `docs/testing.md` 是单测约定（哪些能进 vitest、临时库与 `window.mail` 桩、覆盖清单）；加测试前先读。

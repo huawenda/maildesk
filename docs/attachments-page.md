@@ -71,7 +71,7 @@
 ├ 行 h-8（虚拟滚动）───────────────────────────────────────────┤
 │ 📄 报价单.pdf     2.3MB  已下载  回复：Q4 报价… 张三   收件箱  11-28 │
 ├──────────────────────────────────────────────────────────────┤
-│ 已显示 200 / 1,234（滚动到底自动加载下一页）                    │
+│ 共 1,234 条 · 每页 50 条               [上一页] 第 1 / 25 页 [下一页] │
 └──────────────────────────────────────────────────────────────┘
 ```
 
@@ -112,13 +112,13 @@
   - 下载：只把未下载、非进行中、非已丢失的行交给主进程；主进程逐项校验后按顺序串行调 `downloadAttachment`，已下载 / 进行中 / 已丢失跳过。
   - 保存到…：主进程弹一次目录选择框（取消则不发任务），逐项 `existingLocalFile ?? downloadAttachment` 后 `uniquePath` 复制并写 `local_path` / `recordDownloadPath`；`已丢失` 跳过。
   - 删除本地副本：只把已下载且 `removable` 的行交给主进程；UI 先弹 Alert 确认（标题「删除 N 个附件的本地副本？」，描述「已另存到其他位置的文件不受影响」），主进程再逐项走 `deleteAttachment`（唯一副本保护、取消预取、写 `skipAttachmentIds`、广播 `removed`）。
-  - 切换筛选、文件夹、排序或搜索词清空选择；翻页保留；刷新后剔除已不在列表的 id；完成后底栏显示「已取消 · 完成 N · 跳过 K · 失败 M」（零值项省略）。批量任务只存在于当前会话（重启不续跑）。
+  - 切换筛选、文件夹、排序或搜索词清空选择；翻页清空选择；刷新后剔除已不在列表的 id；完成后底栏显示「已取消 · 完成 N · 跳过 K · 失败 M」（零值项省略）。批量任务只存在于当前会话（重启不续跑）。
   - **优先级**：批量任务开始时调用 `pauseAutoPrefetchForBatch()`，所有账户暂停启动新的自动预取邮件（正在跑的那封允许收尾）；结束（完成 / 取消 / 异常）后 `resumeAutoPrefetchAfterBatch()` 恢复队列。主进程并发固定为 1。
 - 空态：
   - 没有账户：沿用「还没有配置账户」引导；
   - 有账户但没有附件：「这个邮箱还没有附件」；
   - 有筛选条件但无结果：「没有匹配的附件」，附带「清除筛选」按钮。
-- 加载态用骨架行（3–5 行），不用整页 spinner；翻页加载在底部显示一行「正在加载…」。
+- 加载态用骨架行（3–5 行），不用整页 spinner；翻页请求期间「上一页 / 下一页」禁用，**分页固定每页 50 行**（`ATTACHMENTS_PAGE_SIZE`），底栏显示「共 N 条 · 每页 50 条」与「第 x / y 页」、上一页 / 下一页按钮（2026-12-19）；翻页后列表滚回顶部，不再滚动到底自动追加。
 - 时间列显示 `yyyy/m/d hh:mm`（与设置里的同步时间同口径，`tabular-nums`），悬停给秒级绝对时间。
 - 所有文案中文；状态必须带文字，不能只靠颜色。
 
@@ -362,17 +362,17 @@ onState(cb: (event: AttachmentStateEvent) => void): () => void
 
 - `useAttachments()`：
   - `query` 状态：`q`（防抖 250ms）、`status`、`accountId`、`sort`/`direction`；
-  - 分页：`PAGE_SIZE = 200`，`items` 追加；筛选/排序变化时 `offset = 0` 并丢弃旧请求（请求序号防串页）；
+  - 分页：固定 `ATTACHMENTS_PAGE_SIZE = 50`，按页取 `offset = page * 50` / `limit = 50` 并整体替换 `items`；筛选/排序/搜索变化回到第 1 页；页码越界（删除后总数变少）自动回落到最后一页；请求序号防串页；
   - 实时：订阅 `attachments.onState`，按 `attachmentId` 覆盖本地状态；
     订阅 `attachments.onProgress`（`source === "prefetch"` 也收），更新百分比；
     订阅 `sync.onEvent`（`messages` / `reconcile`）时对当前页做一次静默刷新（防抖 1s）；
-  - 返回 `{ items, total, loading, loadingMore, error, refresh, loadMore, ... }`。
+  - 返回 `{ items, total, page, pageSize, pageCount, setPage, loading, failed, refresh, ... }`。
 - 状态合并：`DB status`（cachedAt/localPath）→ 叠加 `stateMap`（prefetching/downloading/cached/error）→ 显示状态。
 - 表格用 `@tanstack/react-virtual`（项目已有依赖），行高固定 32px；滚动容器是 `ScrollArea`，`viewportRef` 同时作为虚拟列表的 `getScrollElement`。
 - 工具条控件复用：
   - 搜索 `<SearchField>`（`components/ui/search-field`，`size="lg"`，白底 + 发丝边，左侧放大镜图标）；
   - 状态 `<Tabs>`（`variant="default"` 分段控件，全部 / 已下载 / 下载中 / 未下载）；「下载中」筛选下订阅
-    `attachments.onState` / `attachments.onDownloads`，**进行中 id 集合的签名变化时**防抖 300ms 重查第一页
+    `attachments.onState` / `attachments.onDownloads`，**进行中 id 集合的签名变化时**防抖 300ms 重查当前页
     （进度事件不改签名，不会反复重查）；
   - 账户筛选已删除（2026-12-14），文件夹下拉按账户分组承担账户维度；
   - 搜索 `<SearchField>` 固定在工具条最右（`ml-auto`）；工具条不再放「共 N 个附件」计数与刷新按钮（计数保留在底部状态栏）。
@@ -399,7 +399,7 @@ onState(cb: (event: AttachmentStateEvent) => void): () => void
 
 - 切页签不重新拉数据（组件保持挂载；只在首次进入与筛选变化时请求）。
 - 行内进度更新只 `setState` 单行（用 `Map` + 行组件 memo），不整页重渲染。
-- 搜索防抖 250ms；翻页请求同一时刻只有一个（`loadingMore` 标记）。
+- 搜索防抖 250ms；翻页 / 筛选请求用递增序号丢弃过期响应，同一时刻只采用最后一次结果。
 
 ## 8. 边界与坑
 

@@ -9,7 +9,8 @@ import type {
 import { mail } from "@/lib/ipc"
 import { reportError } from "@/lib/report-error"
 
-const PAGE_SIZE = 200
+/** 每页固定行数：附件管理页按页取数（offset = page * PAGE_SIZE），不再滚动追加。 */
+export const ATTACHMENTS_PAGE_SIZE = 50
 
 export type AttachmentSort = NonNullable<AttachmentListQuery["sort"]>
 
@@ -21,10 +22,10 @@ export interface AttachmentProgressView {
 /**
  * 附件管理页的数据层：分页查询 + 筛选/排序 + 实时状态。
  *
- * - 第一页由筛选条件驱动；「加载更多」按 offset 追加，筛选变化时丢弃旧请求（序号防串页）。
+ * - 分页：固定每页 `ATTACHMENTS_PAGE_SIZE` 行；筛选/排序/搜索变化回到第 1 页。
  * - `attachments:state` / `attachments:progress` / `attachments:downloads` 三路事件只更新
  *   当前页里存在的行（Map 按 attachmentId），不整页重取。
- * - 同步事件（新邮件 / 对账新增）触发一次防抖静默刷新。
+ * - 同步事件（新邮件 / 对账新增）触发一次防抖静默刷新当前页。
  */
 export function useAttachments({
   query: controlledQuery,
@@ -41,11 +42,13 @@ export function useAttachments({
   const [folderId, setFolderId] = useState("")
   const [sort, setSort] = useState<AttachmentSort>("time")
   const [direction, setDirection] = useState<"asc" | "desc">("desc")
+  const [page, setPage] = useState(0)
+  const pageRef = useRef(0)
+  pageRef.current = page
 
   const [items, setItems] = useState<AttachmentListItem[]>([])
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(true)
-  const [loadingMore, setLoadingMore] = useState(false)
   const [failed, setFailed] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
 
@@ -53,7 +56,6 @@ export function useAttachments({
   const [progress, setProgress] = useState<Record<string, AttachmentProgressView>>({})
 
   const requestRef = useRef(0)
-  const searchingRef = useRef(false)
   const [debouncedQuery, setDebouncedQuery] = useState("")
 
   useEffect(() => {
@@ -62,64 +64,78 @@ export function useAttachments({
   }, [query])
 
   const buildQuery = useCallback(
-    (offset: number): AttachmentListQuery => ({
+    (pageIndex: number): AttachmentListQuery => ({
       q: debouncedQuery || undefined,
       status,
       folderId: folderId || undefined,
-      offset,
-      limit: PAGE_SIZE,
+      offset: pageIndex * ATTACHMENTS_PAGE_SIZE,
+      limit: ATTACHMENTS_PAGE_SIZE,
       sort,
       direction
     }),
     [debouncedQuery, status, folderId, sort, direction]
   )
 
-  const load = useCallback(
-    async (offset: number, replace: boolean) => {
+  const loadRef = useRef<(pageIndex: number) => Promise<void>>(async () => undefined)
+
+  const loadPage = useCallback(
+    async (pageIndex: number) => {
       const seq = ++requestRef.current
-      if (replace) setLoading(true)
-      else setLoadingMore(true)
+      setLoading(true)
       try {
-        const page = await mail.attachments.list(buildQuery(offset))
+        const result = await mail.attachments.list(buildQuery(pageIndex))
         if (seq !== requestRef.current) return
-        // 一页可能上千行，追加交给 transition：滚动与筛选控件保持即时响应
+        const maxPage = Math.max(0, Math.ceil(result.total / ATTACHMENTS_PAGE_SIZE) - 1)
+        // 当前页因删除/筛选变化已越界：回落到最后一页重取
+        if (pageIndex > maxPage) {
+          setPage(maxPage)
+          await loadRef.current(maxPage)
+          return
+        }
+        // 50 行一页仍交给 transition：翻页与筛选控件保持即时响应
         startTransition(() => {
-          setItems((current) => (replace ? page.items : [...current, ...page.items]))
-          setTotal(page.total)
+          setItems(result.items)
+          setTotal(result.total)
           setFailed(false)
         })
       } catch {
         if (seq === requestRef.current) {
           setFailed(true)
-          if (replace) setItems([])
+          setItems([])
         }
       } finally {
-        if (seq === requestRef.current) {
-          setLoading(false)
-          setLoadingMore(false)
-        }
+        if (seq === requestRef.current) setLoading(false)
       }
     },
     [buildQuery]
   )
+  loadRef.current = loadPage
 
-  // 筛选 / 排序变化：从第一页重新取
+  // 筛选 / 排序 / 搜索变化：回到第一页重新取
+  const filterSignature = `${debouncedQuery}\u0000${status}\u0000${folderId}\u0000${sort}\u0000${direction}`
   useEffect(() => {
-    searchingRef.current = true
-    void load(0, true).finally(() => {
-      searchingRef.current = false
-    })
-  }, [load])
+    setPage(0)
+    pageRef.current = 0
+    void loadPage(0)
+    // loadPage 随筛选条件变化；签名相同（如仅 total 变化）不会重复触发
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filterSignature])
 
   const refresh = useCallback(() => {
-    void load(0, true)
-  }, [load])
+    void loadPage(pageRef.current)
+  }, [loadPage])
 
-  const loadMore = useCallback(() => {
-    if (loading || loadingMore || searchingRef.current) return
-    if (items.length >= total) return
-    void load(items.length, false)
-  }, [load, loading, loadingMore, items.length, total])
+  const goToPage = useCallback(
+    (next: number) => {
+      const maxPage = Math.max(0, Math.ceil(total / ATTACHMENTS_PAGE_SIZE) - 1)
+      const clamped = Math.max(0, Math.min(next, maxPage))
+      if (clamped === pageRef.current) return
+      pageRef.current = clamped
+      setPage(clamped)
+      void loadPage(clamped)
+    },
+    [loadPage, total]
+  )
 
   const markItemCached = useCallback((attachmentId: string, cachedAt: number) => {
     setItems((current) =>
@@ -217,7 +233,7 @@ export function useAttachments({
     }
   }, [markItemCached, markItemRemoved])
 
-  // 同步有新邮件 / 对账新增时静默刷新当前列表（防抖 1s，避免一次同步刷十次）
+  // 同步有新邮件 / 对账新增时静默刷新当前页（防抖 1s，避免一次同步刷十次）
   useEffect(() => {
     let timer: number | null = null
     const off = mail.sync.onEvent((event) => {
@@ -225,21 +241,19 @@ export function useAttachments({
       if (timer !== null) window.clearTimeout(timer)
       timer = window.setTimeout(() => {
         timer = null
-        void load(0, true)
+        void loadRef.current(pageRef.current)
       }, 1000)
     })
     return () => {
       off()
       if (timer !== null) window.clearTimeout(timer)
     }
-  }, [load])
+  }, [])
 
   // 「下载中」筛选的集合在主进程内存里：传输开始/结束都要重查一次，否则行不会进出列表。
   // 只在「进行中 id 集合」变化时重查——进度事件每秒推 5 次，签名不变就不会触发。
   const statusRef = useRef(status)
   statusRef.current = status
-  const loadRef = useRef(load)
-  loadRef.current = load
   useEffect(() => {
     const active = new Map<string, string>()
     let signature = ""
@@ -256,7 +270,7 @@ export function useAttachments({
       if (timer !== null) window.clearTimeout(timer)
       timer = window.setTimeout(() => {
         timer = null
-        void loadRef.current(0, true)
+        void loadRef.current(pageRef.current)
       }, 300)
     }
 
@@ -333,15 +347,17 @@ export function useAttachments({
     clearFilters,
     items,
     total,
+    page,
+    pageSize: ATTACHMENTS_PAGE_SIZE,
+    pageCount: Math.max(1, Math.ceil(total / ATTACHMENTS_PAGE_SIZE)),
+    setPage: goToPage,
     loading,
-    loadingMore,
     failed,
     notice,
     setNotice,
     progress,
     live,
     refresh,
-    markItemRemoved,
-    loadMore
+    markItemRemoved
   }
 }

@@ -234,16 +234,18 @@ export function AttachmentsPage({
     clearFilters,
     items,
     total,
+    page,
+    pageSize,
+    pageCount,
+    setPage,
     loading,
-    loadingMore,
     failed,
     notice,
     setNotice,
     progress,
     live,
     refresh,
-    markItemRemoved,
-    loadMore
+    markItemRemoved
   } = useAttachments({ query, onQueryChange })
 
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -290,12 +292,12 @@ export function AttachmentsPage({
     }
   }, [active])
 
-  // 滚动接近底部就自动翻下一页；请求本身在 hook 里去重
+  // 翻页后回到列表顶部，不沿用上一页的滚动位置
   useEffect(() => {
-    const last = virtualRows[virtualRows.length - 1]
-    if (!last) return
-    if (last.index >= items.length - 10) loadMore()
-  }, [virtualRows, items.length, loadMore])
+    const element = scrollRef.current
+    savedScroll.current = 0
+    if (element) element.scrollTop = 0
+  }, [page])
 
   useEffect(() => {
     if (!notice) return
@@ -459,7 +461,7 @@ export function AttachmentsPage({
   useEffect(() => {
     setSelectedIds([])
     setAnchorId(null)
-  }, [status, folderId, sort, direction, query])
+  }, [status, folderId, sort, direction, query, page])
 
   // Ctrl+A 选中全部已加载行 / Esc 清空选择（只在附件页签激活且无模态层 / 菜单时生效）。
   // 用捕获阶段抢在 App 的全局 useHotkeys 之前消费，避免 Ctrl+A 落到浏览器全选文本。
@@ -885,7 +887,6 @@ export function AttachmentsPage({
             if (active && (programmatic === null || Math.abs(element.scrollTop - programmatic) > 1)) {
               savedScroll.current = element.scrollTop
             }
-            if (element.scrollHeight - element.scrollTop - element.clientHeight < 480) loadMore()
           }
         }}
       >
@@ -1005,12 +1006,36 @@ export function AttachmentsPage({
         )}
       </ScrollArea>
 
-      <div className="flex h-7 shrink-0 items-center justify-between border-t border-table-line px-4 text-mac-caption text-mac-label-secondary">
-        <span className="tabular-nums">
-          已显示 {items.length} / {total}
-          {loadingMore ? " · 正在加载…" : ""}
+      <div className="flex h-9 shrink-0 items-center gap-3 border-t border-table-line px-4 text-mac-caption text-mac-label-secondary">
+        <span className="shrink-0 tabular-nums">
+          共 {total} 条 · 每页 {pageSize} 条
         </span>
-        {notice ? <span className="text-mac-caption text-mac-label-secondary">{notice}</span> : null}
+        {notice ? <span className="min-w-0 flex-1 truncate">{notice}</span> : <span className="flex-1" />}
+        <div className="flex shrink-0 items-center gap-1">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-6 rounded-md px-2"
+            disabled={page <= 0 || loading}
+            onClick={() => setPage(page - 1)}
+          >
+            上一页
+          </Button>
+          <span className="min-w-[4.5rem] text-center tabular-nums">
+            第 {page + 1} / {pageCount} 页
+          </span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-6 rounded-md px-2"
+            disabled={page >= pageCount - 1 || loading}
+            onClick={() => setPage(page + 1)}
+          >
+            下一页
+          </Button>
+        </div>
       </div>
 
       <AlertDialog

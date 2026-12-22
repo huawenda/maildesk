@@ -40,6 +40,8 @@ electron-builder 二进制建议走镜像：
 
 两个产物目前**没有代码签名**，首次运行会被 SmartScreen 拦一下（更多信息 → 仍要运行）。
 
+云端出包：`.github/workflows/windows-package.yml` 会在 `windows-latest` 上跑 typecheck / 单测 / check:docs 后执行 `npm run package`。可在 GitHub Actions 页面手动点 **Run workflow**，产物在该次运行的 **Artifacts → MailDesk-Windows** 下载；推送 `v*` 标签时自动创建 GitHub Release 并附上两个 exe。
+
 ## 数据位置
 
 - 安装版 / dev：`%APPDATA%\maildesk\`（`maildesk.db`、`maildesk.db-wal`、`logs\main.log`、`window-state.json`）。

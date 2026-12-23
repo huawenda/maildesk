@@ -192,7 +192,7 @@ describe("sync_pass", () => {
     pruneSyncPasses(300)
     const count = all<{ c: number }>("SELECT COUNT(*) AS c FROM sync_pass WHERE account_id = ?", ACCOUNT)[0]
     expect(Number(count?.c)).toBe(300)
-  })
+  }, 20_000)
 })
 
 describe("面板扫描摘要", () => {

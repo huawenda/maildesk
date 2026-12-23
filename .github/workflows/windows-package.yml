@@ -38,7 +38,7 @@ jobs:
       - name: Docs and architecture checks
         run: npm run check:docs
 
-      - name: Build NSIS installer and portable exe
+      - name: Build portable exe
         run: npm run package
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"

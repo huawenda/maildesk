@@ -15,10 +15,8 @@ extraResources:
 win:
   icon: build/icon.ico
   target:
-    - target: nsis
-      arch:
-        - x64
-    # 免安装绿色版：单 exe，双击即用（数据保存在 exe 同目录的 MailDesk-data）
+    # 默认只出免安装绿色版：单 exe，双击即用（数据保存在 exe 同目录的 MailDesk-data）。
+    # NSIS 安装包需显式执行 `npm run package:installer`（CLI `--win nsis` 覆盖本配置）。
     - target: portable
       arch:
         - x64

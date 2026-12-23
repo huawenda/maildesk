@@ -37,7 +37,7 @@ npm run check:docs # 文档一致性：相对链接、引用的仓库路径、DE
 npm run check:arch # 仅架构依赖方向与热点文件（>800 行 warning）
 npm test           # vitest：解析 / 分组 / 格式化 / 迁移与事务（不需要 Electron）
 npm run build      # typecheck + 构建到 out/
-npm run package    # Windows NSIS 安装包到 release/
+npm run package    # 默认只出 Windows 免安装绿色版到 release/（package:installer 才出 NSIS 安装包）
 ```
 
 **Electron 二进制**：国内直连 GitHub 会卡死。装依赖后若 `node_modules/electron/dist` 为空，执行

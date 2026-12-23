@@ -26,11 +26,12 @@ Windows 单平台的桌面邮件客户端：**只收信（IMAP，不发信、不
 
 ## 打包
 
-    npm run package            # Windows 安装包（NSIS）+ 免安装绿色版，输出到 release/（最慢）
-    npm run package:portable   # 只打绿色版 MailDesk-<版本>-portable.exe
+    npm run package            # 默认只打免安装绿色版 MailDesk-<版本>-portable.exe（输出到 release/）
+    npm run package:portable   # 同上（显式名称）
+    npm run package:installer  # 需要时额外打 NSIS 安装包 MailDesk-<版本>-setup.exe
     npm run package:dir        # 只解包到 release/win-unpacked，不压缩（最快，用于验证）
 
-耗时主要在把约 400MB 的 `win-unpacked` 压成 ~110MB 的安装包（nsis 与 portable 各压一遍），
+耗时主要在把约 400MB 的 `win-unpacked` 压成 ~110MB 的便携版（需要安装包时 `package:installer` 会再打一遍），
 以及 Windows Defender 的实时扫描；typecheck / vite 构建只需几秒。国内构建时 Electron 与
 electron-builder 二进制建议走镜像：
 
@@ -40,7 +41,7 @@ electron-builder 二进制建议走镜像：
 
 两个产物目前**没有代码签名**，首次运行会被 SmartScreen 拦一下（更多信息 → 仍要运行）。
 
-云端出包：`.github/workflows/windows-package.yml` 会在 `windows-latest` 上跑 typecheck / 单测 / check:docs 后执行 `npm run package`。可在 GitHub Actions 页面手动点 **Run workflow**，产物在该次运行的 **Artifacts → MailDesk-Windows** 下载；推送 `v*` 标签时自动创建 GitHub Release 并附上两个 exe。
+云端出包：`.github/workflows/windows-package.yml` 会在 `windows-latest` 上跑 typecheck / 单测 / check:docs 后执行 `npm run package`。可在 GitHub Actions 页面手动点 **Run workflow**，产物在该次运行的 **Artifacts → MailDesk-Windows** 下载；推送 `v*` 标签时自动创建 GitHub Release 并附上便携版 exe。
 
 ## 数据位置
 

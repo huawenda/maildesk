@@ -16,8 +16,9 @@
     "imapkit:ctl": "node scripts/imapkit-ctl.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
-    "package": "npm run build && electron-builder --win --config electron-builder.yml",
+    "package": "npm run build && electron-builder --win portable --config electron-builder.yml",
     "package:portable": "npm run build && electron-builder --win portable --config electron-builder.yml",
+    "package:installer": "npm run build && electron-builder --win nsis --config electron-builder.yml",
     "package:dir": "npm run build && electron-builder --win --dir --config electron-builder.yml",
     "check:arch": "node scripts/check-architecture.mjs"
   },
